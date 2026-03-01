@@ -352,7 +352,7 @@ export default function HomeScreen() {
                     {team.goal_difference > 0 ? '+' : ''}{team.goal_difference}
                   </Text>
                   <Text style={styles.rowVP}>{team.weighted_points.toFixed(0)}</Text>
-                </View>
+                </TouchableOpacity>
               ))}
             </View>
 
