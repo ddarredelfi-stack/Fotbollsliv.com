@@ -147,20 +147,67 @@ export default function MerScreen() {
         <View style={styles.menuSection}>
           <Text style={styles.sectionTitle}>Konto</Text>
           
-          <TouchableOpacity 
-            style={styles.menuItem}
-            onPress={() => router.push('/login')}
-            data-testid="login-menu-btn"
-          >
-            <View style={[styles.menuIcon, { backgroundColor: '#1e3a5f' }]}>
-              <Ionicons name="person" size={20} color="#ffc107" />
-            </View>
-            <View style={styles.menuContent}>
-              <Text style={styles.menuText}>Logga in / Registrera</Text>
-              <Text style={styles.menuSubtext}>Hantera ditt konto</Text>
-            </View>
-            <Ionicons name="chevron-forward" size={20} color="#6b7280" />
-          </TouchableOpacity>
+          {user ? (
+            <>
+              <TouchableOpacity 
+                style={styles.menuItem}
+                onPress={() => router.push('/login')}
+                data-testid="profile-menu-btn"
+              >
+                <View style={[styles.menuIcon, { backgroundColor: '#1e3a5f' }]}>
+                  <Text style={{ color: '#ffc107', fontWeight: 'bold', fontSize: 16 }}>
+                    {user.name?.[0]?.toUpperCase() || '?'}
+                  </Text>
+                </View>
+                <View style={styles.menuContent}>
+                  <Text style={styles.menuText}>{user.name}</Text>
+                  <Text style={styles.menuSubtext}>{user.email}</Text>
+                </View>
+                <Ionicons name="chevron-forward" size={20} color="#6b7280" />
+              </TouchableOpacity>
+
+              {user.followed_teams?.length > 0 && (
+                <View style={styles.menuItem}>
+                  <View style={[styles.menuIcon, { backgroundColor: '#1e293b' }]}>
+                    <Ionicons name="heart" size={20} color="#ef4444" />
+                  </View>
+                  <View style={styles.menuContent}>
+                    <Text style={styles.menuText}>Följda lag</Text>
+                    <Text style={styles.menuSubtext}>Du följer {user.followed_teams.length} lag</Text>
+                  </View>
+                </View>
+              )}
+
+              <TouchableOpacity 
+                style={[styles.menuItem, { borderColor: '#7f1d1d' }]}
+                onPress={async () => { await logout(); }}
+                data-testid="logout-menu-btn"
+              >
+                <View style={[styles.menuIcon, { backgroundColor: '#1f1215' }]}>
+                  <Ionicons name="log-out-outline" size={20} color="#ef4444" />
+                </View>
+                <View style={styles.menuContent}>
+                  <Text style={[styles.menuText, { color: '#ef4444' }]}>Logga ut</Text>
+                  <Text style={styles.menuSubtext}>Avsluta sessionen</Text>
+                </View>
+              </TouchableOpacity>
+            </>
+          ) : (
+            <TouchableOpacity 
+              style={styles.menuItem}
+              onPress={() => router.push('/login')}
+              data-testid="login-menu-btn"
+            >
+              <View style={[styles.menuIcon, { backgroundColor: '#1e3a5f' }]}>
+                <Ionicons name="person" size={20} color="#ffc107" />
+              </View>
+              <View style={styles.menuContent}>
+                <Text style={styles.menuText}>Logga in / Registrera</Text>
+                <Text style={styles.menuSubtext}>Hantera ditt konto</Text>
+              </View>
+              <Ionicons name="chevron-forward" size={20} color="#6b7280" />
+            </TouchableOpacity>
+          )}
         </View>
 
         {/* Advertise Section */}
