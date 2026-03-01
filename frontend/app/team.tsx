@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, ActivityIndicator } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -6,9 +6,11 @@ import { useQuery } from '@tanstack/react-query';
 import { router, useLocalSearchParams } from 'expo-router';
 import axios from 'axios';
 import { API_BASE } from '../lib/config';
+import { useAuth } from '../lib/auth';
 
 interface TeamData {
   rank: number;
+  team_id: string;
   team_name: string;
   team_short: string;
   division: string;
