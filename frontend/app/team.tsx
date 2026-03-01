@@ -5,7 +5,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useQuery } from '@tanstack/react-query';
 import { router, useLocalSearchParams } from 'expo-router';
 import axios from 'axios';
-import { API_BASE } from './config';
+import { API_BASE } from '../lib/config';
 
 interface TeamData {
   rank: number;
