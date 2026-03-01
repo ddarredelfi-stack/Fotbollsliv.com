@@ -192,10 +192,7 @@ async def compare_teams(
     season: int = Query(2025)
 ):
     """Compare two teams side by side"""
-    data = await proxy_get("/marathon-table", {"season": season, "per_page": 1})
-    total = data.get("total", 0)
-    all_data = await proxy_get("/marathon-table", {"season": season, "per_page": total})
-    entries = all_data.get("entries", [])
+    entries, _ = await fetch_all_teams(season)
 
     def find_team(name: str):
         for e in entries:
