@@ -546,7 +546,10 @@ const styles = StyleSheet.create({
     paddingVertical: 14,
     borderRadius: 8,
     borderWidth: 1,
-    borderColor: '#1e3a5f',
+    borderColor: '#ffc107',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
   },
   secondaryButtonText: {
     color: '#ffffff',
