@@ -105,6 +105,18 @@
 user_problem_statement: "Build a mobile app (Expo) that fetches data from external backend at https://skytteliga-stats-1.preview.emergentagent.com/api. Endpoints: /api/marathon-table, /api/top-scorers, /api/ads, /api/auth/login, /api/auth/register - displaying Swedish football statistics"
 
 backend:
+  - task: "External API - Base Info"
+    implemented: true
+    working: true
+    file: "External API at https://skytteliga-stats-1.preview.emergentagent.com/api/"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+      - working: true
+        agent: "testing"
+        comment: "✅ API info endpoint working correctly. GET /api/ returns proper API information with name 'Fotbollsliv API' and version '1.0.0'."
+
   - task: "External API - Marathon Table"
     implemented: true
     working: true
@@ -119,6 +131,9 @@ backend:
       - working: true
         agent: "testing"
         comment: "✅ API working correctly. Tested GET /marathon-table with and without pagination parameters (page, limit, division, season). Returns proper JSON with team standings data including season, rank, team info, stats (matches, wins, draws, losses, goals), and weighted points. Pagination working correctly with total_pages, per_page, and total count."
+      - working: true
+        agent: "testing"
+        comment: "✅ Comprehensive review testing completed. All season filters working (2025 with full data, 2026 with 0 matches for new season). Division filters working correctly (Allsvenskan returns 16 teams). Response structure validated with proper team data, statistics, and metadata."
 
   - task: "External API - Top Scorers" 
     implemented: true
@@ -134,6 +149,9 @@ backend:
       - working: true
         agent: "testing"
         comment: "✅ API working correctly. Tested GET /top-scorers with pagination and division filters. Returns proper JSON with player goal statistics including player_name, team_name, division, league_group, goals, matches, weighted_goals, and rankings. Includes total count and available divisions array."
+      - working: true
+        agent: "testing"
+        comment: "✅ Review testing passed. Season 2025 returns player scoring data with proper structure. Season 2026 returns empty player data (valid for new season not started). All response formats validated."
 
   - task: "External API - Ads"
     implemented: true
@@ -146,6 +164,57 @@ backend:
       - working: true
         agent: "testing"
         comment: "✅ API working correctly. GET /ads returns empty ads array which is valid response format. API is accessible and returns proper JSON structure."
+      - working: true
+        agent: "testing"
+        comment: "✅ Review testing confirmed. GET /ads returns proper JSON structure with ads array. Currently contains no active ads which is valid response."
+
+  - task: "External API - Seasons"
+    implemented: true
+    working: true
+    file: "External API at https://skytteliga-stats-1.preview.emergentagent.com/api/seasons"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+      - working: true
+        agent: "testing"
+        comment: "✅ Seasons endpoint working correctly. Returns available seasons [2026, 2025, 2024, 2023, 2022, 2021, 2020] with current_season: 2025 and upcoming_season: 2026. Proper JSON structure with all required season data."
+
+  - task: "External API - Teams List"
+    implemented: true
+    working: true
+    file: "External API at https://skytteliga-stats-1.preview.emergentagent.com/api/teams-list"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+      - working: true
+        agent: "testing"
+        comment: "✅ Teams list endpoint working correctly. GET /teams-list?season=2025 returns comprehensive list of team names for the specified season. Proper JSON structure with teams array containing all available teams."
+
+  - task: "External API - Team Comparison"
+    implemented: true
+    working: true
+    file: "External API at https://skytteliga-stats-1.preview.emergentagent.com/api/compare-teams"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+      - working: true
+        agent: "testing"
+        comment: "✅ Team comparison endpoint working correctly. Valid team comparison (Hammarby IF vs AIK) returns proper comparison data. Invalid team names correctly return 404 error with Swedish error message 'Lag 'InvalidTeam' hittades inte'. Error handling working as expected."
+
+  - task: "External API - Statistics"
+    implemented: true
+    working: true
+    file: "External API at https://skytteliga-stats-1.preview.emergentagent.com/api/stats"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+      - working: true
+        agent: "testing"
+        comment: "✅ Statistics endpoint working correctly. GET /stats?season=2025 returns comprehensive statistics including total_teams: 400, total_goals: 17177, total_matches: 4798, divisions: 6, and season_started: true. Proper aggregated data for the season."
 
   - task: "External API - Auth Login"
     implemented: true
