@@ -135,7 +135,7 @@ export default function TabellScreen() {
             <Text style={styles.statLabel}>VP</Text>
           </View>
         </View>
-      </View>
+      </TouchableOpacity>
     );
   };
 
