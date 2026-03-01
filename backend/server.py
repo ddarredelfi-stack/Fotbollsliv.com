@@ -5,6 +5,9 @@ from motor.motor_asyncio import AsyncIOMotorClient
 import os
 import logging
 import httpx
+import time
+import hashlib
+import json
 from pathlib import Path
 from pydantic import BaseModel
 from typing import Optional
@@ -26,14 +29,57 @@ logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
 
-# --- Proxy helper ---
+# --- Cache ---
+# TTL i sekunder per endpoint-typ
+CACHE_TTL = {
+    "marathon-table": 300,   # 5 min — tabelldata ändras sällan
+    "top-scorers": 300,      # 5 min
+    "ads": 3600,             # 1 timme
+    "seasons": 3600,         # 1 timme
+    "divisions": 3600,       # 1 timme
+    "news": 120,             # 2 min — nyheter uppdateras oftare
+    "blog": 600,             # 10 min
+    "stats": 300,            # 5 min
+}
+_cache: dict[str, tuple[float, any]] = {}
+
+
+def _cache_key(path: str, params: dict = None) -> str:
+    raw = path + (json.dumps(params, sort_keys=True) if params else "")
+    return hashlib.md5(raw.encode()).hexdigest()
+
+
+def _get_ttl(path: str) -> int:
+    for key, ttl in CACHE_TTL.items():
+        if key in path:
+            return ttl
+    return 300
+
+
+# --- Proxy helper med cache ---
 async def proxy_get(path: str, params: dict = None):
-    """Proxy GET request to upstream fotbollsliv.com API"""
+    """Proxy GET request to upstream fotbollsliv.com API with in-memory cache"""
+    key = _cache_key(path, params)
+    ttl = _get_ttl(path)
+
+    # Kolla cache
+    if key in _cache:
+        cached_at, data = _cache[key]
+        age = time.time() - cached_at
+        if age < ttl:
+            logger.debug(f"CACHE HIT: {path} (ålder: {age:.0f}s)")
+            return data
+
+    # Cache miss — hämta från upstream
     url = f"{UPSTREAM_API}{path}"
     async with httpx.AsyncClient(timeout=15.0) as client_http:
         resp = await client_http.get(url, params=params)
         resp.raise_for_status()
-        return resp.json()
+        data = resp.json()
+
+    _cache[key] = (time.time(), data)
+    logger.info(f"CACHE MISS: {path} — hämtade från upstream, TTL {ttl}s")
+    return data
 
 
 # --- Data endpoints (proxied from fotbollsliv.com) ---
