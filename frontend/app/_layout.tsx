@@ -8,7 +8,7 @@ const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
       retry: 2,
-      staleTime: 1000 * 60 * 5, // 5 minutes
+      staleTime: 1000 * 60 * 5,
     },
   },
 });
@@ -25,6 +25,11 @@ export default function RootLayout() {
           }}
         >
           <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+          <Stack.Screen name="jamfor" options={{ headerShown: false, presentation: 'card' }} />
+          <Stack.Screen name="blogg" options={{ headerShown: false, presentation: 'card' }} />
+          <Stack.Screen name="kontakt" options={{ headerShown: false, presentation: 'card' }} />
+          <Stack.Screen name="login" options={{ headerShown: false, presentation: 'card' }} />
+          <Stack.Screen name="team" options={{ headerShown: false, presentation: 'card' }} />
         </Stack>
       </View>
     </QueryClientProvider>
