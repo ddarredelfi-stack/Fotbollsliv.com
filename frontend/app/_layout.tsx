@@ -17,9 +17,10 @@ const queryClient = new QueryClient({
 export default function RootLayout() {
   return (
     <QueryClientProvider client={queryClient}>
-      <View style={styles.container}>
-        <StatusBar style="light" />
-        <Stack
+      <AuthProvider>
+        <View style={styles.container}>
+          <StatusBar style="light" />
+          <Stack
           screenOptions={{
             headerShown: false,
             contentStyle: { backgroundColor: '#0a1628' },
