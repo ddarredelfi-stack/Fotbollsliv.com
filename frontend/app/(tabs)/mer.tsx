@@ -110,21 +110,23 @@ export default function MerScreen() {
           
           <TouchableOpacity 
             style={styles.menuItem}
-            onPress={() => openLink('https://www.fotbollsliv.com/blogg')}
+            onPress={() => router.push('/blogg')}
+            data-testid="blog-menu-btn"
           >
             <View style={styles.menuIcon}>
               <Ionicons name="document-text" size={20} color="#f59e0b" />
             </View>
             <View style={styles.menuContent}>
               <Text style={styles.menuText}>Blogg</Text>
-              <Text style={styles.menuSubtext}>Nyheter och analyser</Text>
+              <Text style={styles.menuSubtext}>Artiklar och analyser</Text>
             </View>
             <Ionicons name="chevron-forward" size={20} color="#6b7280" />
           </TouchableOpacity>
           
           <TouchableOpacity 
             style={styles.menuItem}
-            onPress={() => openLink('https://www.fotbollsliv.com/kontakt')}
+            onPress={() => router.push('/kontakt')}
+            data-testid="contact-menu-btn"
           >
             <View style={styles.menuIcon}>
               <Ionicons name="mail" size={20} color="#06b6d4" />
@@ -132,6 +134,26 @@ export default function MerScreen() {
             <View style={styles.menuContent}>
               <Text style={styles.menuText}>Kontakt</Text>
               <Text style={styles.menuSubtext}>Hör av dig till oss</Text>
+            </View>
+            <Ionicons name="chevron-forward" size={20} color="#6b7280" />
+          </TouchableOpacity>
+        </View>
+
+        {/* Account Section */}
+        <View style={styles.menuSection}>
+          <Text style={styles.sectionTitle}>Konto</Text>
+          
+          <TouchableOpacity 
+            style={styles.menuItem}
+            onPress={() => router.push('/login')}
+            data-testid="login-menu-btn"
+          >
+            <View style={[styles.menuIcon, { backgroundColor: '#1e3a5f' }]}>
+              <Ionicons name="person" size={20} color="#ffc107" />
+            </View>
+            <View style={styles.menuContent}>
+              <Text style={styles.menuText}>Logga in / Registrera</Text>
+              <Text style={styles.menuSubtext}>Hantera ditt konto</Text>
             </View>
             <Ionicons name="chevron-forward" size={20} color="#6b7280" />
           </TouchableOpacity>
