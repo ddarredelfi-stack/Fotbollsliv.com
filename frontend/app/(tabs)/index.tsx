@@ -409,30 +409,21 @@ export default function HomeScreen() {
               <Text style={styles.divisionsSubtitle}>Alla divisioner i svensk herrfotboll</Text>
               
               <View style={styles.divisionsGrid}>
-                <TouchableOpacity style={styles.divisionCard}>
-                  <Text style={styles.divisionCount}>16</Text>
-                  <Text style={styles.divisionName}>Allsvenskan</Text>
-                </TouchableOpacity>
-                <TouchableOpacity style={styles.divisionCard}>
-                  <Text style={styles.divisionCount}>16</Text>
-                  <Text style={styles.divisionName}>Superettan</Text>
-                </TouchableOpacity>
-                <TouchableOpacity style={styles.divisionCard}>
-                  <Text style={styles.divisionCount}>32</Text>
-                  <Text style={styles.divisionName}>Division 1</Text>
-                </TouchableOpacity>
-                <TouchableOpacity style={styles.divisionCard}>
-                  <Text style={styles.divisionCount}>84</Text>
-                  <Text style={styles.divisionName}>Division 2</Text>
-                </TouchableOpacity>
-                <TouchableOpacity style={styles.divisionCard}>
-                  <Text style={styles.divisionCount}>144</Text>
-                  <Text style={styles.divisionName}>Division 3</Text>
-                </TouchableOpacity>
-                <TouchableOpacity style={styles.divisionCard}>
-                  <Text style={styles.divisionCount}>108</Text>
-                  <Text style={styles.divisionName}>Division 4</Text>
-                </TouchableOpacity>
+                {statsData?.division_counts ? (
+                  Object.entries(statsData.division_counts as Record<string, number>)
+                    .sort(([a], [b]) => {
+                      const order = ['Allsvenskan', 'Superettan', 'Division 1', 'Division 2', 'Division 3', 'Division 4'];
+                      return order.indexOf(a) - order.indexOf(b);
+                    })
+                    .map(([div, count]) => (
+                      <TouchableOpacity key={div} style={styles.divisionCard}>
+                        <Text style={styles.divisionCount}>{count}</Text>
+                        <Text style={styles.divisionName}>{div}</Text>
+                      </TouchableOpacity>
+                    ))
+                ) : (
+                  <ActivityIndicator size="small" color="#ffc107" />
+                )}
               </View>
             </View>
           </>
