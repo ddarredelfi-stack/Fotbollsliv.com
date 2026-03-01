@@ -404,6 +404,43 @@ async def get_stats(season: int = Query(2025)):
         "season_started": True
     }
 
+@api_router.get("/compare-teams")
+async def compare_teams(
+    team1: str = Query(...),
+    team2: str = Query(...),
+    season: int = Query(2025)
+):
+    """Compare two teams side by side"""
+    if season == 2026:
+        data = MARATHON_TABLE_2026
+    else:
+        data = MARATHON_TABLE_2025
+
+    def find_team(name: str):
+        for t in data:
+            if t["team_name"].lower() == name.lower():
+                return t
+        return None
+
+    t1 = find_team(team1)
+    t2 = find_team(team2)
+    if not t1:
+        raise HTTPException(status_code=404, detail=f"Lag '{team1}' hittades inte")
+    if not t2:
+        raise HTTPException(status_code=404, detail=f"Lag '{team2}' hittades inte")
+
+    return {"team1": t1, "team2": t2, "season": season}
+
+@api_router.get("/teams-list")
+async def get_teams_list(season: int = Query(2025)):
+    """Get a list of all team names for a given season"""
+    if season == 2026:
+        data = MARATHON_TABLE_2026
+    else:
+        data = MARATHON_TABLE_2025
+    teams = sorted([t["team_name"] for t in data])
+    return {"teams": teams, "season": season}
+
 @api_router.post("/auth/login")
 async def login(request: LoginRequest):
     user = await db.users.find_one({"email": request.email})
