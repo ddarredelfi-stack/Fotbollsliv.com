@@ -40,13 +40,28 @@ export default function TeamScreen() {
   const { data: team, isLoading, error } = useQuery({
     queryKey: ['team-detail', name, season],
     queryFn: async () => {
-      const res = await axios.get(`${API_BASE}/marathon-table?season=${season}&per_page=700`);
-      const entries = res.data.entries || [];
-      // Flexible matching: exact, case-insensitive, or normalized (handles URL encoding issues with ä/ö/å)
+      // Fetch all teams in pages of 200
+      const firstPage = await axios.get(`${API_BASE}/marathon-table?season=${season}&per_page=200&page=1`);
+      let entries = firstPage.data.entries || [];
+      const total = firstPage.data.total || 0;
+      
+      // If more pages needed
+      if (total > 200) {
+        const page2 = await axios.get(`${API_BASE}/marathon-table?season=${season}&per_page=200&page=2`);
+        entries = [...entries, ...(page2.data.entries || [])];
+      }
+      if (total > 400) {
+        const page3 = await axios.get(`${API_BASE}/marathon-table?season=${season}&per_page=200&page=3`);
+        entries = [...entries, ...(page3.data.entries || [])];
+      }
+      if (total > 600) {
+        const page4 = await axios.get(`${API_BASE}/marathon-table?season=${season}&per_page=200&page=4`);
+        entries = [...entries, ...(page4.data.entries || [])];
+      }
+
+      const searchName = (name || '').normalize('NFC').toLowerCase();
       const found = entries.find((e: TeamData) => 
-        e.team_name === name || 
-        e.team_name.toLowerCase() === (name || '').toLowerCase() ||
-        e.team_name.normalize('NFC') === (name || '').normalize('NFC')
+        e.team_name.normalize('NFC').toLowerCase() === searchName
       );
       if (!found) throw new Error('Lag hittades inte');
       return found as TeamData;
