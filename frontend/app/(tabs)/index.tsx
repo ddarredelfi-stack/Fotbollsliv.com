@@ -254,8 +254,8 @@ export default function HomeScreen() {
                     />
                     <View style={styles.adOverlay}>
                       <Text style={styles.adLabel}>ANNONS</Text>
-                      <Text style={styles.adTitle}>{ad.title}</Text>
-                      <Text style={styles.adDesc}>{ad.description}</Text>
+                      <Text style={styles.adTitle}>{ad.advertiser_name || ad.title}</Text>
+                      <Text style={styles.adDesc}>{ad.alt_text || `Annons från ${ad.advertiser_name || ad.title}`}</Text>
                     </View>
                   </TouchableOpacity>
                 ))}
