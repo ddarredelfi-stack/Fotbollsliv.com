@@ -42,7 +42,12 @@ export default function TeamScreen() {
     queryFn: async () => {
       const res = await axios.get(`${API_BASE}/marathon-table?season=${season}&per_page=700`);
       const entries = res.data.entries || [];
-      const found = entries.find((e: TeamData) => e.team_name === name);
+      // Flexible matching: exact, case-insensitive, or normalized (handles URL encoding issues with ä/ö/å)
+      const found = entries.find((e: TeamData) => 
+        e.team_name === name || 
+        e.team_name.toLowerCase() === (name || '').toLowerCase() ||
+        e.team_name.normalize('NFC') === (name || '').normalize('NFC')
+      );
       if (!found) throw new Error('Lag hittades inte');
       return found as TeamData;
     },
