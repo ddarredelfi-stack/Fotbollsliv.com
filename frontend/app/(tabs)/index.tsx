@@ -329,7 +329,12 @@ export default function HomeScreen() {
               </View>
               
               {teamsData?.entries?.slice(0, 10).map((team: TeamEntry, index: number) => (
-                <View key={`${team.team_name}-${index}`} style={styles.tableRow}>
+                <TouchableOpacity 
+                  key={`${team.team_name}-${index}`} 
+                  style={styles.tableRow}
+                  onPress={() => router.push(`/team?name=${encodeURIComponent(team.team_name)}&season=${selectedSeason}`)}
+                  data-testid={`top10-team-${index}`}
+                >
                   <Text style={styles.rowRank}>{team.rank}</Text>
                   <View style={styles.rowTeamInfo}>
                     <Text style={styles.rowTeamName} numberOfLines={1}>{team.team_name}</Text>
