@@ -318,19 +318,19 @@ export default function HomeScreen() {
             {/* Overall Stats */}
             <View style={styles.overallStats}>
               <View style={styles.overallStatItem}>
-                <Text style={styles.overallStatNumber}>{totalTeams}</Text>
+                <Text style={styles.overallStatNumber}>{formatNum(totalTeams)}</Text>
                 <Text style={styles.overallStatLabel}>Lag totalt</Text>
               </View>
               <View style={styles.overallStatItem}>
-                <Text style={styles.overallStatNumber}>6</Text>
+                <Text style={styles.overallStatNumber}>{statsData?.divisions || '-'}</Text>
                 <Text style={styles.overallStatLabel}>Divisioner</Text>
               </View>
               <View style={styles.overallStatItem}>
-                <Text style={styles.overallStatNumber}>17,177</Text>
+                <Text style={styles.overallStatNumber}>{formatNum(statsData?.total_goals)}</Text>
                 <Text style={styles.overallStatLabel}>Mål gjorda</Text>
               </View>
               <View style={styles.overallStatItem}>
-                <Text style={styles.overallStatNumber}>4,798</Text>
+                <Text style={styles.overallStatNumber}>{formatNum(statsData?.total_matches)}</Text>
                 <Text style={styles.overallStatLabel}>Matcher</Text>
               </View>
             </View>
