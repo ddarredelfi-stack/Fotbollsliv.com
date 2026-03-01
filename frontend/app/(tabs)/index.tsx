@@ -961,36 +961,31 @@ const styles = StyleSheet.create({
   adSection: {
     paddingHorizontal: 16,
     marginBottom: 24,
+    gap: 12,
   },
   adBanner: {
     borderRadius: 12,
     overflow: 'hidden',
-    backgroundColor: '#0f172a',
-    borderWidth: 1,
-    borderColor: '#1e3a5f',
+    backgroundColor: '#fff',
+    position: 'relative',
   },
   adImage: {
     width: '100%',
-    height: 120,
+    height: 80,
   },
-  adOverlay: {
-    padding: 14,
+  adBadge: {
+    position: 'absolute',
+    top: 6,
+    right: 6,
+    backgroundColor: 'rgba(0,0,0,0.5)',
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 4,
   },
-  adLabel: {
-    color: '#6b7280',
-    fontSize: 9,
+  adBadgeText: {
+    color: '#fff',
+    fontSize: 8,
     fontWeight: '700',
-    letterSpacing: 1.5,
-    marginBottom: 6,
-  },
-  adTitle: {
-    color: '#ffc107',
-    fontSize: 16,
-    fontWeight: 'bold',
-    marginBottom: 4,
-  },
-  adDesc: {
-    color: '#9ca3af',
-    fontSize: 12,
+    letterSpacing: 1,
   },
 });
