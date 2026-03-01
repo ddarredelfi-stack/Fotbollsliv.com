@@ -72,6 +72,18 @@ export default function TabellScreen() {
     },
   });
 
+  const { data: searchData, isLoading: searchLoading } = useQuery({
+    queryKey: ['search-teams', searchQuery, selectedSeason],
+    queryFn: async () => {
+      const response = await axios.get(`${API_BASE}/search-teams?q=${encodeURIComponent(searchQuery)}&season=${selectedSeason}`);
+      return response.data;
+    },
+    enabled: searchQuery.length >= 2,
+  });
+
+  const isSearching = searchQuery.length >= 2;
+  const displayEntries = isSearching ? (searchData?.results || []) : (data?.entries || []);
+
   const onRefresh = useCallback(() => {
     setPage(1);
     refetch();
