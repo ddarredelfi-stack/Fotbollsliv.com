@@ -960,4 +960,39 @@ const styles = StyleSheet.create({
     color: '#6b7280',
     fontSize: 11,
   },
+  adSection: {
+    paddingHorizontal: 16,
+    marginBottom: 24,
+  },
+  adBanner: {
+    borderRadius: 12,
+    overflow: 'hidden',
+    backgroundColor: '#0f172a',
+    borderWidth: 1,
+    borderColor: '#1e3a5f',
+  },
+  adImage: {
+    width: '100%',
+    height: 120,
+  },
+  adOverlay: {
+    padding: 14,
+  },
+  adLabel: {
+    color: '#6b7280',
+    fontSize: 9,
+    fontWeight: '700',
+    letterSpacing: 1.5,
+    marginBottom: 6,
+  },
+  adTitle: {
+    color: '#ffc107',
+    fontSize: 16,
+    fontWeight: 'bold',
+    marginBottom: 4,
+  },
+  adDesc: {
+    color: '#9ca3af',
+    fontSize: 12,
+  },
 });
