@@ -54,6 +54,7 @@ export default function TabellScreen() {
   const [selectedSeason, setSelectedSeason] = useState(2025);
   const [showDivisionPicker, setShowDivisionPicker] = useState(false);
   const [showSeasonPicker, setShowSeasonPicker] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
 
   const { data, isLoading, refetch, isRefetching } = useQuery({
     queryKey: ['marathon-table', page, selectedDivision, selectedSeason],
