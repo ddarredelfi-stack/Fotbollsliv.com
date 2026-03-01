@@ -96,7 +96,7 @@ export default function MerScreen() {
           
           <TouchableOpacity 
             style={styles.menuItem}
-            onPress={() => openLink('https://www.fotbollsliv.com/om')}
+            onPress={() => router.push('/kontakt')}
           >
             <View style={styles.menuIcon}>
               <Ionicons name="information-circle" size={20} color="#8b5cf6" />
