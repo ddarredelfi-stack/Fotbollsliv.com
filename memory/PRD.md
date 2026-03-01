@@ -35,30 +35,37 @@ Build a mobile application for Swedish football statistics, "Skytteliga Stats", 
 - Pull-to-refresh on Home, Tabell, and Skytteliga screens
 - Server-side caching with configurable TTL per endpoint
 
+### Data Accuracy Fix (Complete - Mar 2026)
+- All stats (Flest mål, Bäst försvar, Bäst målskillnad) computed from ALL 690 teams via /api/stats
+- Dynamic overall stats (total goals, matches, divisions) - no more hardcoded values
+- Dynamic division counts in "Lag per division" section
+- Enhanced /api/stats endpoint returns top team, most goals, best defense, best goal diff, best win pct, division counts
+
 ### Analytics (Complete - Feb 2026)
-- Google Analytics 4 integrated in web HTML template
-- Placeholder measurement ID (G-XXXXXXXXXX) - user needs to replace with real ID
+- Google Analytics 4 integrated with Measurement ID G-YF6Y4F8S4R
 
 ## Prioritized Backlog
 
-### P1 - Next
-- User needs to provide real GA4 measurement ID to replace placeholder
+### P1 - Pending User Decision
+- Skytteliga count: website shows 395 (5 divisions), app shows 994 (6 divisions). Awaiting user decision on whether to filter Division 4.
 
 ### P2 - Future
 - Notification settings from API (user profile page)
 - Backend caching strategy review (consider Redis for production)
-- Cleanup unused dependencies (beautifulsoup4, Flask, requests from requirements.txt)
 
 ## Key Files
-- `backend/server.py` - All API proxy logic, caching, auth endpoints
+- `backend/server.py` - All API proxy logic, caching, auth endpoints, stats endpoint
 - `frontend/lib/auth.tsx` - AuthContext provider
 - `frontend/lib/config.ts` - Platform-aware API URL
-- `frontend/app/(tabs)/` - Tab screens (index, tabell, skytteliga, nyheter, mer)
+- `frontend/app/(tabs)/index.tsx` - Home with dynamic stats from /api/stats
+- `frontend/app/(tabs)/tabell.tsx` - Marathon table with search & pull-to-refresh
+- `frontend/app/(tabs)/skytteliga.tsx` - Top scorers with pull-to-refresh
+- `frontend/app/(tabs)/mer.tsx` - Auth-aware menu
 - `frontend/app/team.tsx` - Team detail with follow button
 - `frontend/app/login.tsx` - Login/Register page
 - `frontend/app/+html.tsx` - HTML template with GA4
 
 ## Testing
-- Backend: 18/18 API tests passing (pytest at /app/backend/tests/test_api.py)
-- Frontend: All pages verified - home, tabell, skytteliga, nyheter, mer, login, team detail
+- Backend: 18/18 API tests passing
+- Frontend: All pages verified with screenshots
 - Test report: /app/test_reports/iteration_1.json
