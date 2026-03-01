@@ -333,4 +333,17 @@ const styles = StyleSheet.create({
     flexDirection: 'row', justifyContent: 'space-between', marginTop: 6,
   },
   resultLabel: { fontSize: 12, fontWeight: '600' },
+  followBtn: {
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8,
+    marginHorizontal: 16, marginBottom: 16, paddingVertical: 14, borderRadius: 12,
+    backgroundColor: '#1e293b', borderWidth: 1, borderColor: '#1e3a5f',
+  },
+  followBtnActive: { backgroundColor: '#1f1215', borderColor: '#7f1d1d' },
+  followBtnText: { color: '#ffc107', fontSize: 14, fontWeight: '600' },
+  followBtnTextActive: { color: '#ef4444' },
+  loginPromptBtn: {
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6,
+    marginHorizontal: 16, marginBottom: 16, paddingVertical: 10,
+  },
+  loginPromptText: { color: '#6b7280', fontSize: 13 },
 });
