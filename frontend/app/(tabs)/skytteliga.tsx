@@ -14,7 +14,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useQuery } from '@tanstack/react-query';
 import axios from 'axios';
 
-const API_BASE = 'https://skytteliga-stats.preview.emergentagent.com/api';
+const API_BASE = '/api';
 
 const AVAILABLE_SEASONS = [2025, 2024, 2023, 2022, 2021, 2020];
 
