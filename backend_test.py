@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 """
 External API Testing Script
-Testing endpoints from https://skytteliga-stats.preview.emergentagent.com/api
+Testing endpoints from https://skytteliga-stats-1.preview.emergentagent.com/api
 """
 
 import requests
 import json
 from typing import Dict, Any
 
-BASE_URL = "https://skytteliga-stats.preview.emergentagent.com/api"
+BASE_URL = "https://skytteliga-stats-1.preview.emergentagent.com/api"
 
 def test_api_endpoint(method: str, endpoint: str, data: Dict[Any, Any] = None, params: Dict[str, Any] = None):
     """Test an API endpoint and return detailed results"""
