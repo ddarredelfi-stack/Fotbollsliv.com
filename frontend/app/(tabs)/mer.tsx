@@ -73,6 +73,21 @@ export default function MerScreen() {
             </View>
             <Ionicons name="chevron-forward" size={20} color="#6b7280" />
           </TouchableOpacity>
+          
+          <TouchableOpacity 
+            style={styles.menuItem}
+            onPress={() => router.push('/jamfor')}
+            data-testid="compare-teams-menu-btn"
+          >
+            <View style={[styles.menuIcon, { backgroundColor: '#1e3a5f' }]}>
+              <Ionicons name="swap-horizontal" size={20} color="#ffc107" />
+            </View>
+            <View style={styles.menuContent}>
+              <Text style={styles.menuText}>Jämför lag</Text>
+              <Text style={styles.menuSubtext}>Jämför statistik mellan två lag</Text>
+            </View>
+            <Ionicons name="chevron-forward" size={20} color="#6b7280" />
+          </TouchableOpacity>
         </View>
 
         {/* Info Section */}
