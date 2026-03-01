@@ -136,14 +136,17 @@ export default function HomeScreen() {
             <TouchableOpacity 
               style={styles.primaryButton}
               onPress={() => router.push('/(tabs)/tabell')}
+              data-testid="see-table-btn"
             >
               <Text style={styles.primaryButtonText}>Se hela tabellen</Text>
             </TouchableOpacity>
             <TouchableOpacity 
               style={styles.secondaryButton}
-              onPress={() => router.push('/(tabs)/om')}
+              onPress={() => router.push('/jamfor')}
+              data-testid="compare-teams-btn"
             >
-              <Text style={styles.secondaryButtonText}>Så fungerar det</Text>
+              <Ionicons name="swap-horizontal" size={16} color="#ffc107" />
+              <Text style={styles.secondaryButtonText}>Jämför lag</Text>
             </TouchableOpacity>
           </View>
         </View>
