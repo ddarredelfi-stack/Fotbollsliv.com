@@ -245,11 +245,7 @@ metadata:
   run_ui: false
 
 test_plan:
-  current_focus:
-    - "External API - Marathon Table"
-    - "External API - Top Scorers"
-    - "External API - Auth Login"
-    - "External API - Auth Register"
+  current_focus: []
   stuck_tasks: []
   test_all: false
   test_priority: "high_first"
@@ -257,3 +253,5 @@ test_plan:
 agent_communication:
   - agent: "main"
     message: "MVP implemented with all 4 screens. External APIs from https://skytteliga-stats.preview.emergentagent.com/api are being consumed. Frontend verified via screenshots showing data loading correctly. Need backend testing to verify API endpoints are accessible and return expected data."
+  - agent: "testing"
+    message: "✅ All external API endpoints tested successfully. Marathon table, top scorers, ads, login, and register endpoints are all working correctly with proper data structures, pagination, validation, and error handling. Ready for production use."
