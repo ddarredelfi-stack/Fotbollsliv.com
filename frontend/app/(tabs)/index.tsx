@@ -48,6 +48,14 @@ export default function HomeScreen() {
     },
   });
 
+  const { data: adsData } = useQuery({
+    queryKey: ['ads'],
+    queryFn: async () => {
+      const response = await axios.get(`${API_BASE}/ads`);
+      return response.data;
+    },
+  });
+
   // Calculate stats from data
   const totalTeams = teamsData?.total || 400;
   const topTeam = teamsData?.entries?.[0];
