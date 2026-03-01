@@ -14,8 +14,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import axios from 'axios';
-
-const API_BASE = '/api';
+import { API_BASE } from './config';
 
 export default function LoginScreen() {
   const [isLogin, setIsLogin] = useState(true);
