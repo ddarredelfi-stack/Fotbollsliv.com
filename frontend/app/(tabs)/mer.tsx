@@ -34,7 +34,7 @@ export default function MerScreen() {
           
           <TouchableOpacity 
             style={styles.menuItem}
-            onPress={() => router.push('/(tabs)/tabell')}
+            onPress={() => router.navigate('/(tabs)/tabell')}
           >
             <View style={styles.menuIcon}>
               <Ionicons name="trophy" size={20} color="#ffc107" />
@@ -48,7 +48,7 @@ export default function MerScreen() {
           
           <TouchableOpacity 
             style={styles.menuItem}
-            onPress={() => router.push('/(tabs)/skytteliga')}
+            onPress={() => router.navigate('/(tabs)/skytteliga')}
           >
             <View style={styles.menuIcon}>
               <Ionicons name="football" size={20} color="#10b981" />
@@ -62,7 +62,7 @@ export default function MerScreen() {
           
           <TouchableOpacity 
             style={styles.menuItem}
-            onPress={() => router.push('/(tabs)/nyheter')}
+            onPress={() => router.navigate('/(tabs)/nyheter')}
           >
             <View style={styles.menuIcon}>
               <Ionicons name="newspaper" size={20} color="#3b82f6" />
