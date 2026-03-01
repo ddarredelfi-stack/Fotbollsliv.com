@@ -245,9 +245,9 @@ export default function HomeScreen() {
               <View style={styles.highlightsGrid}>
                 <TouchableOpacity style={styles.highlightCard}>
                   <Text style={styles.highlightLabel}>Bäst målskillnad</Text>
-                  <Text style={styles.highlightTeam}>{topTeam?.team_name}</Text>
-                  <Text style={styles.highlightValue}>+{topTeam?.goal_difference}</Text>
-                  <Text style={styles.highlightDivision}>{topTeam?.division}</Text>
+                  <Text style={styles.highlightTeam}>{bestGoalDiffTeam?.team_name || topTeam?.team_name}</Text>
+                  <Text style={styles.highlightValue}>+{bestGoalDiffTeam?.goal_difference || topTeam?.goal_difference}</Text>
+                  <Text style={styles.highlightDivision}>{bestGoalDiffTeam?.division || topTeam?.division}</Text>
                 </TouchableOpacity>
                 <TouchableOpacity style={styles.highlightCard}>
                   <Text style={styles.highlightLabel}>Flest gjorda mål</Text>
