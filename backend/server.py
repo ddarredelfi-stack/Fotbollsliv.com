@@ -142,10 +142,51 @@ async def get_stats(season: int = Query(2025)):
     entries, total_teams = await fetch_all_teams(season)
     total_goals = sum(e.get("goals_for", 0) for e in entries)
     total_matches = sum(e.get("matches_played", 0) for e in entries) // 2
+
+    # Find highlight teams from ALL entries
+    top_team = entries[0] if entries else None
+    most_goals_team = max(entries, key=lambda e: e.get("goals_for", 0)) if entries else None
+    best_defense_team = min(
+        [e for e in entries if e.get("matches_played", 0) > 0],
+        key=lambda e: e.get("goals_against", 999),
+        default=None,
+    )
+    best_goal_diff_team = max(entries, key=lambda e: e.get("goal_difference", 0)) if entries else None
+    best_win_pct_team = max(
+        [e for e in entries if e.get("matches_played", 0) > 5],
+        key=lambda e: e.get("wins", 0) / e.get("matches_played", 1),
+        default=None,
+    )
+
+    # Get unique divisions
+    divisions = list(set(e.get("division", "") for e in entries if e.get("division")))
+
+    def safe_team(t):
+        if not t:
+            return None
+        return {
+            "team_name": t.get("team_name"),
+            "division": t.get("division"),
+            "goals_for": t.get("goals_for"),
+            "goals_against": t.get("goals_against"),
+            "goal_difference": t.get("goal_difference"),
+            "weighted_points": t.get("weighted_points"),
+            "wins": t.get("wins"),
+            "matches_played": t.get("matches_played"),
+        }
+
     return {
-        "total_teams": total_teams, "total_goals": total_goals,
-        "total_matches": total_matches, "divisions": 6,
+        "total_teams": total_teams,
+        "total_goals": total_goals,
+        "total_matches": total_matches,
+        "divisions": len(divisions),
+        "division_names": sorted(divisions),
         "season_started": total_matches > 0,
+        "top_team": safe_team(top_team),
+        "most_goals_team": safe_team(most_goals_team),
+        "best_defense_team": safe_team(best_defense_team),
+        "best_goal_diff_team": safe_team(best_goal_diff_team),
+        "best_win_pct_team": safe_team(best_win_pct_team),
     }
 
 
