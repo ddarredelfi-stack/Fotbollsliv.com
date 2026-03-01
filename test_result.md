@@ -102,13 +102,13 @@
 # Testing Data - Main Agent and testing sub agent both should log testing data below this section
 #====================================================================================================
 
-user_problem_statement: "Build a mobile app (Expo) that fetches data from external backend at https://skytteliga-stats-1.preview.emergentagent.com/api. Endpoints: /api/marathon-table, /api/top-scorers, /api/ads, /api/auth/login, /api/auth/register - displaying Swedish football statistics"
+user_problem_statement: "Build a mobile app (Expo) that fetches data from external backend at https://fotbollsliv-app.preview.emergentagent.com/api. Endpoints: /api/marathon-table, /api/top-scorers, /api/ads, /api/auth/login, /api/auth/register - displaying Swedish football statistics"
 
 backend:
   - task: "External API - Base Info"
     implemented: true
     working: true
-    file: "External API at https://skytteliga-stats-1.preview.emergentagent.com/api/"
+    file: "External API at https://fotbollsliv-app.preview.emergentagent.com/api/"
     stuck_count: 0
     priority: "high"
     needs_retesting: false
@@ -120,7 +120,7 @@ backend:
   - task: "External API - Marathon Table"
     implemented: true
     working: true
-    file: "External API at https://skytteliga-stats-1.preview.emergentagent.com/api/marathon-table"
+    file: "External API at https://fotbollsliv-app.preview.emergentagent.com/api/marathon-table"
     stuck_count: 0
     priority: "high"
     needs_retesting: false
@@ -138,7 +138,7 @@ backend:
   - task: "External API - Top Scorers" 
     implemented: true
     working: true
-    file: "External API at https://skytteliga-stats-1.preview.emergentagent.com/api/top-scorers"
+    file: "External API at https://fotbollsliv-app.preview.emergentagent.com/api/top-scorers"
     stuck_count: 0
     priority: "high"
     needs_retesting: false
@@ -156,7 +156,7 @@ backend:
   - task: "External API - Ads"
     implemented: true
     working: true
-    file: "External API at https://skytteliga-stats-1.preview.emergentagent.com/api/ads"
+    file: "External API at https://fotbollsliv-app.preview.emergentagent.com/api/ads"
     stuck_count: 0
     priority: "medium"
     needs_retesting: false
@@ -171,7 +171,7 @@ backend:
   - task: "External API - Seasons"
     implemented: true
     working: true
-    file: "External API at https://skytteliga-stats-1.preview.emergentagent.com/api/seasons"
+    file: "External API at https://fotbollsliv-app.preview.emergentagent.com/api/seasons"
     stuck_count: 0
     priority: "high"
     needs_retesting: false
@@ -183,7 +183,7 @@ backend:
   - task: "External API - Teams List"
     implemented: true
     working: true
-    file: "External API at https://skytteliga-stats-1.preview.emergentagent.com/api/teams-list"
+    file: "External API at https://fotbollsliv-app.preview.emergentagent.com/api/teams-list"
     stuck_count: 0
     priority: "high"
     needs_retesting: false
@@ -195,7 +195,7 @@ backend:
   - task: "External API - Team Comparison"
     implemented: true
     working: true
-    file: "External API at https://skytteliga-stats-1.preview.emergentagent.com/api/compare-teams"
+    file: "External API at https://fotbollsliv-app.preview.emergentagent.com/api/compare-teams"
     stuck_count: 0
     priority: "high"
     needs_retesting: false
@@ -207,7 +207,7 @@ backend:
   - task: "External API - Statistics"
     implemented: true
     working: true
-    file: "External API at https://skytteliga-stats-1.preview.emergentagent.com/api/stats"
+    file: "External API at https://fotbollsliv-app.preview.emergentagent.com/api/stats"
     stuck_count: 0
     priority: "high"
     needs_retesting: false
@@ -219,7 +219,7 @@ backend:
   - task: "External API - Auth Login"
     implemented: true
     working: true
-    file: "External API at https://skytteliga-stats-1.preview.emergentagent.com/api/auth/login"
+    file: "External API at https://fotbollsliv-app.preview.emergentagent.com/api/auth/login"
     stuck_count: 0
     priority: "medium"
     needs_retesting: false
@@ -234,7 +234,7 @@ backend:
   - task: "External API - Auth Register" 
     implemented: true
     working: true
-    file: "External API at https://skytteliga-stats-1.preview.emergentagent.com/api/auth/register"
+    file: "External API at https://fotbollsliv-app.preview.emergentagent.com/api/auth/register"
     stuck_count: 0
     priority: "medium" 
     needs_retesting: false
@@ -424,7 +424,7 @@ test_plan:
 
 agent_communication:
   - agent: "main"
-    message: "MVP implemented with all 4 screens. External APIs from https://skytteliga-stats-1.preview.emergentagent.com/api are being consumed. Frontend verified via screenshots showing data loading correctly. Need backend testing to verify API endpoints are accessible and return expected data."
+    message: "MVP implemented with all 4 screens. External APIs from https://fotbollsliv-app.preview.emergentagent.com/api are being consumed. Frontend verified via screenshots showing data loading correctly. Need backend testing to verify API endpoints are accessible and return expected data."
   - agent: "testing"
     message: "✅ All external API endpoints tested successfully. Marathon table, top scorers, ads, login, and register endpoints are all working correctly with proper data structures, pagination, validation, and error handling. Ready for production use."
   - agent: "testing"

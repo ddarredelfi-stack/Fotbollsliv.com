@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 """
 Swedish Football Statistics API Testing Script
-Testing specific endpoints from the review request for https://skytteliga-stats-1.preview.emergentagent.com
+Testing specific endpoints from the review request for https://fotbollsliv-app.preview.emergentagent.com
 """
 
 import requests
 import json
 from typing import Dict, Any, List
 
-BASE_URL = "https://skytteliga-stats-1.preview.emergentagent.com"
+BASE_URL = "https://fotbollsliv-app.preview.emergentagent.com"
 
 def test_api_endpoint(method: str, endpoint: str, expected_status: int = 200, data: Dict[Any, Any] = None, params: Dict[str, Any] = None):
     """Test an API endpoint and return detailed results"""
