@@ -1,7 +1,6 @@
-from fastapi import FastAPI, APIRouter, Query, HTTPException, Request
+from fastapi import FastAPI, APIRouter, Query, HTTPException, Request, Response
 from dotenv import load_dotenv
 from starlette.middleware.cors import CORSMiddleware
-from motor.motor_asyncio import AsyncIOMotorClient
 import os
 import logging
 import httpx
@@ -18,10 +17,6 @@ load_dotenv(ROOT_DIR / '.env')
 
 UPSTREAM_API = "https://www.fotbollsliv.com/api"
 
-mongo_url = os.environ['MONGO_URL']
-client = AsyncIOMotorClient(mongo_url)
-db = client[os.environ.get('DB_NAME', 'fotbollsliv')]
-
 app = FastAPI(title="Fotbollsliv API")
 api_router = APIRouter(prefix="/api")
 
@@ -30,16 +25,15 @@ logger = logging.getLogger(__name__)
 
 
 # --- Cache ---
-# TTL i sekunder per endpoint-typ
 CACHE_TTL = {
-    "marathon-table": 300,   # 5 min — tabelldata ändras sällan
-    "top-scorers": 300,      # 5 min
-    "ads": 3600,             # 1 timme
-    "seasons": 3600,         # 1 timme
-    "divisions": 3600,       # 1 timme
-    "news": 120,             # 2 min — nyheter uppdateras oftare
-    "blog": 600,             # 10 min
-    "stats": 300,            # 5 min
+    "marathon-table": 300,
+    "top-scorers": 300,
+    "ads": 3600,
+    "seasons": 3600,
+    "divisions": 3600,
+    "news": 120,
+    "blog": 600,
+    "stats": 300,
 }
 _cache: dict[str, tuple[float, any]] = {}
 
@@ -56,37 +50,45 @@ def _get_ttl(path: str) -> int:
     return 300
 
 
-# --- Proxy helper med cache ---
 async def proxy_get(path: str, params: dict = None):
-    """Proxy GET request to upstream fotbollsliv.com API with in-memory cache"""
+    """Proxy GET with cache"""
     key = _cache_key(path, params)
     ttl = _get_ttl(path)
-
-    # Kolla cache
     if key in _cache:
         cached_at, data = _cache[key]
-        age = time.time() - cached_at
-        if age < ttl:
-            logger.debug(f"CACHE HIT: {path} (ålder: {age:.0f}s)")
+        if time.time() - cached_at < ttl:
             return data
 
-    # Cache miss — hämta från upstream
     url = f"{UPSTREAM_API}{path}"
-    async with httpx.AsyncClient(timeout=15.0) as client_http:
-        resp = await client_http.get(url, params=params)
+    async with httpx.AsyncClient(timeout=15.0) as c:
+        resp = await c.get(url, params=params)
         resp.raise_for_status()
         data = resp.json()
-
     _cache[key] = (time.time(), data)
-    logger.info(f"CACHE MISS: {path} — hämtade från upstream, TTL {ttl}s")
     return data
 
 
-# --- Data endpoints (proxied from fotbollsliv.com) ---
+async def fetch_all_teams(season: int):
+    """Fetch all teams with pagination"""
+    first = await proxy_get("/marathon-table", {"season": season, "per_page": 200, "page": 1})
+    entries = first.get("entries", [])
+    total = first.get("total", 0)
+    page = 2
+    while len(entries) < total:
+        data = await proxy_get("/marathon-table", {"season": season, "per_page": 200, "page": page})
+        batch = data.get("entries", [])
+        if not batch:
+            break
+        entries.extend(batch)
+        page += 1
+    return entries, total
+
+
+# --- Data endpoints ---
 
 @api_router.get("/")
 async def root():
-    return {"message": "Fotbollsliv API", "version": "2.0.0"}
+    return {"message": "Fotbollsliv API", "version": "3.0.0"}
 
 
 @api_router.get("/marathon-table")
@@ -103,10 +105,7 @@ async def get_marathon_table(
 
 
 @api_router.get("/top-scorers")
-async def get_top_scorers(
-    division: Optional[str] = None,
-    season: int = Query(2025)
-):
+async def get_top_scorers(division: Optional[str] = None, season: int = Query(2025)):
     params = {"season": season}
     if division:
         params["division"] = division
@@ -138,91 +137,50 @@ async def get_blog():
     return await proxy_get("/blog")
 
 
-async def fetch_all_teams(season: int):
-    """Fetch all teams with pagination (max 200 per page from upstream)"""
-    first = await proxy_get("/marathon-table", {"season": season, "per_page": 200, "page": 1})
-    entries = first.get("entries", [])
-    total = first.get("total", 0)
-    
-    page = 2
-    while len(entries) < total:
-        data = await proxy_get("/marathon-table", {"season": season, "per_page": 200, "page": page})
-        batch = data.get("entries", [])
-        if not batch:
-            break
-        entries.extend(batch)
-        page += 1
-    
-    return entries, total
-
-
 @api_router.get("/stats")
 async def get_stats(season: int = Query(2025)):
-    """Aggregate stats from marathon table data"""
     entries, total_teams = await fetch_all_teams(season)
-
     total_goals = sum(e.get("goals_for", 0) for e in entries)
     total_matches = sum(e.get("matches_played", 0) for e in entries) // 2
-
     return {
-        "total_teams": total_teams,
-        "total_goals": total_goals,
-        "total_matches": total_matches,
-        "divisions": 6,
+        "total_teams": total_teams, "total_goals": total_goals,
+        "total_matches": total_matches, "divisions": 6,
         "season_started": total_matches > 0,
     }
 
 
-# --- Custom endpoints (our own features) ---
-
 @api_router.get("/teams-list")
 async def get_teams_list(season: int = Query(2025)):
-    """Get all team names for comparison feature"""
     entries, _ = await fetch_all_teams(season)
     teams = sorted([e["team_name"] for e in entries])
     return {"teams": teams, "season": season}
 
 
 @api_router.get("/search-teams")
-async def search_teams(
-    q: str = Query(..., min_length=2),
-    season: int = Query(2025)
-):
-    """Search teams by name"""
+async def search_teams(q: str = Query(..., min_length=2), season: int = Query(2025)):
     entries, _ = await fetch_all_teams(season)
     query = q.lower()
     results = [e for e in entries if query in e["team_name"].lower()]
     return {"results": results[:20], "total": len(results), "query": q}
-    teams = sorted([e["team_name"] for e in entries])
-    return {"teams": teams, "season": season}
 
 
 @api_router.get("/compare-teams")
-async def compare_teams(
-    team1: str = Query(...),
-    team2: str = Query(...),
-    season: int = Query(2025)
-):
-    """Compare two teams side by side"""
+async def compare_teams(team1: str = Query(...), team2: str = Query(...), season: int = Query(2025)):
     entries, _ = await fetch_all_teams(season)
-
-    def find_team(name: str):
+    def find(name):
         for e in entries:
             if e["team_name"].lower() == name.lower():
                 return e
         return None
-
-    t1 = find_team(team1)
-    t2 = find_team(team2)
+    t1, t2 = find(team1), find(team2)
     if not t1:
-        raise HTTPException(status_code=404, detail=f"Lag '{team1}' hittades inte")
+        raise HTTPException(404, f"Lag '{team1}' hittades inte")
     if not t2:
-        raise HTTPException(status_code=404, detail=f"Lag '{team2}' hittades inte")
-
+        raise HTTPException(404, f"Lag '{team2}' hittades inte")
     return {"team1": t1, "team2": t2, "season": season}
 
 
-# --- Auth (local MongoDB) ---
+# --- Auth (proxied to fotbollsliv.com) ---
 
 class LoginRequest(BaseModel):
     email: str
@@ -235,37 +193,104 @@ class RegisterRequest(BaseModel):
 
 
 @api_router.post("/auth/login")
-async def login(request: LoginRequest):
-    user = await db.users.find_one({"email": request.email}, {"_id": 0, "user_id": 1, "email": 1, "name": 1, "password": 1})
-    if not user or user.get("password") != request.password:
-        raise HTTPException(status_code=401, detail="Felaktig e-post eller lösenord")
-    return {
-        "message": "Inloggning lyckades",
-        "user": {"email": user["email"], "name": user.get("name", "")}
-    }
+async def login(request: LoginRequest, response: Response):
+    async with httpx.AsyncClient(timeout=10.0) as c:
+        resp = await c.post(
+            f"{UPSTREAM_API}/auth/login",
+            json={"email": request.email, "password": request.password}
+        )
+    if resp.status_code != 200:
+        raise HTTPException(resp.status_code, resp.json().get("detail", "Inloggning misslyckades"))
+
+    data = resp.json()
+    # Extract session_token from upstream cookies
+    session_token = None
+    for cookie_name, cookie_value in resp.cookies.items():
+        if cookie_name == "session_token":
+            session_token = cookie_value
+
+    return {**data, "session_token": session_token}
 
 
 @api_router.post("/auth/register")
 async def register(request: RegisterRequest):
-    existing = await db.users.find_one({"email": request.email})
-    if existing:
-        raise HTTPException(status_code=400, detail="E-postadressen är redan registrerad")
-    user_doc = {
-        "email": request.email,
-        "password": request.password,
-        "name": request.name,
-        "created_at": datetime.now(timezone.utc).isoformat(),
-    }
-    await db.users.insert_one(user_doc)
-    return {
-        "message": "Registrering lyckades",
-        "user": {"email": request.email, "name": request.name}
-    }
+    async with httpx.AsyncClient(timeout=10.0) as c:
+        resp = await c.post(
+            f"{UPSTREAM_API}/auth/register",
+            json={"email": request.email, "password": request.password, "name": request.name}
+        )
+    if resp.status_code != 200:
+        raise HTTPException(resp.status_code, resp.json().get("detail", "Registrering misslyckades"))
+    return resp.json()
+
+
+@api_router.get("/auth/me")
+async def get_me(request: Request):
+    token = request.headers.get("X-Session-Token", "")
+    if not token:
+        raise HTTPException(401, "Ej inloggad")
+    async with httpx.AsyncClient(timeout=10.0) as c:
+        resp = await c.get(
+            f"{UPSTREAM_API}/auth/me",
+            cookies={"session_token": token}
+        )
+    if resp.status_code != 200:
+        raise HTTPException(resp.status_code, "Ej inloggad")
+    return resp.json()
+
+
+# --- Follow teams (proxied to fotbollsliv.com) ---
+
+@api_router.get("/user/followed-teams")
+async def get_followed_teams(request: Request):
+    token = request.headers.get("X-Session-Token", "")
+    if not token:
+        raise HTTPException(401, "Ej inloggad")
+    async with httpx.AsyncClient(timeout=10.0) as c:
+        resp = await c.get(
+            f"{UPSTREAM_API}/user/followed-teams",
+            cookies={"session_token": token}
+        )
+    if resp.status_code != 200:
+        raise HTTPException(resp.status_code, "Kunde inte hämta följda lag")
+    return resp.json()
+
+
+class FollowTeamRequest(BaseModel):
+    team_id: str
+
+
+@api_router.post("/user/follow-team")
+async def follow_team(request: Request, body: FollowTeamRequest):
+    token = request.headers.get("X-Session-Token", "")
+    if not token:
+        raise HTTPException(401, "Ej inloggad")
+    async with httpx.AsyncClient(timeout=10.0) as c:
+        resp = await c.post(
+            f"{UPSTREAM_API}/user/follow-team",
+            json={"team_id": body.team_id},
+            cookies={"session_token": token}
+        )
+    if resp.status_code != 200:
+        raise HTTPException(resp.status_code, resp.json().get("detail", "Kunde inte följa laget"))
+    return resp.json()
+
+
+@api_router.post("/user/unfollow-team")
+async def unfollow_team(request: Request, body: FollowTeamRequest):
+    token = request.headers.get("X-Session-Token", "")
+    if not token:
+        raise HTTPException(401, "Ej inloggad")
+    async with httpx.AsyncClient(timeout=10.0) as c:
+        resp = await c.post(
+            f"{UPSTREAM_API}/user/unfollow-team",
+            json={"team_id": body.team_id},
+            cookies={"session_token": token}
+        )
+    if resp.status_code != 200:
+        raise HTTPException(resp.status_code, resp.json().get("detail", "Kunde inte sluta följa laget"))
+    return resp.json()
 
 
 app.include_router(api_router)
 app.add_middleware(CORSMiddleware, allow_credentials=True, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
-
-@app.on_event("shutdown")
-async def shutdown_db_client():
-    client.close()
