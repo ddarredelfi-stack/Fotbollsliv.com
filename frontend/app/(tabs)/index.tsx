@@ -82,7 +82,18 @@ export default function HomeScreen() {
 
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
-      <ScrollView style={styles.scrollView} showsVerticalScrollIndicator={false}>
+      <ScrollView
+        style={styles.scrollView}
+        showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={onRefresh}
+            tintColor="#ffc107"
+            colors={['#ffc107']}
+          />
+        }
+      >
         {/* Season Selector */}
         <TouchableOpacity 
           style={styles.seasonBadge}
