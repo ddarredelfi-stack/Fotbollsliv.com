@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState, createContext, useContext } from 'react';
 import {
   View,
   Text,
@@ -7,6 +7,7 @@ import {
   TouchableOpacity,
   ActivityIndicator,
   Linking,
+  Modal,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -15,6 +16,8 @@ import { router } from 'expo-router';
 import axios from 'axios';
 
 const API_BASE = 'https://skytteliga-stats.preview.emergentagent.com/api';
+
+const AVAILABLE_SEASONS = [2025, 2024, 2023, 2022, 2021, 2020];
 
 interface TeamEntry {
   rank: number;
@@ -27,14 +30,19 @@ interface TeamEntry {
   goals_against: number;
   goal_difference: number;
   wins: number;
+  draws: number;
+  losses: number;
   matches_played: number;
 }
 
 export default function HomeScreen() {
+  const [selectedSeason, setSelectedSeason] = useState(2025);
+  const [showSeasonPicker, setShowSeasonPicker] = useState(false);
+
   const { data: teamsData, isLoading: teamsLoading } = useQuery({
-    queryKey: ['marathon-table'],
+    queryKey: ['marathon-table', selectedSeason],
     queryFn: async () => {
-      const response = await axios.get(`${API_BASE}/marathon-table?per_page=50`);
+      const response = await axios.get(`${API_BASE}/marathon-table?per_page=50&season=${selectedSeason}`);
       return response.data;
     },
   });
@@ -57,11 +65,56 @@ export default function HomeScreen() {
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
       <ScrollView style={styles.scrollView} showsVerticalScrollIndicator={false}>
-        {/* Season Badge */}
-        <View style={styles.seasonBadge}>
+        {/* Season Selector */}
+        <TouchableOpacity 
+          style={styles.seasonBadge}
+          onPress={() => setShowSeasonPicker(true)}
+        >
           <Text style={styles.seasonLabel}>Säsong</Text>
-          <Text style={styles.seasonYear}>2025</Text>
-        </View>
+          <Text style={styles.seasonYear}>{selectedSeason}</Text>
+          <Ionicons name="chevron-down" size={16} color="#ffc107" />
+        </TouchableOpacity>
+
+        {/* Season Picker Modal */}
+        <Modal
+          visible={showSeasonPicker}
+          transparent={true}
+          animationType="fade"
+          onRequestClose={() => setShowSeasonPicker(false)}
+        >
+          <TouchableOpacity 
+            style={styles.modalOverlay}
+            activeOpacity={1}
+            onPress={() => setShowSeasonPicker(false)}
+          >
+            <View style={styles.seasonPickerModal}>
+              <Text style={styles.seasonPickerTitle}>Välj säsong</Text>
+              {AVAILABLE_SEASONS.map((season) => (
+                <TouchableOpacity
+                  key={season}
+                  style={[
+                    styles.seasonOption,
+                    selectedSeason === season && styles.seasonOptionActive
+                  ]}
+                  onPress={() => {
+                    setSelectedSeason(season);
+                    setShowSeasonPicker(false);
+                  }}
+                >
+                  <Text style={[
+                    styles.seasonOptionText,
+                    selectedSeason === season && styles.seasonOptionTextActive
+                  ]}>
+                    {season}
+                  </Text>
+                  {selectedSeason === season && (
+                    <Ionicons name="checkmark" size={20} color="#ffc107" />
+                  )}
+                </TouchableOpacity>
+              ))}
+            </View>
+          </TouchableOpacity>
+        </Modal>
 
         {/* Hero Section */}
         <View style={styles.heroSection}>
@@ -251,8 +304,8 @@ export default function HomeScreen() {
                   </View>
                   <Text style={styles.rowStat}>{team.matches_played}</Text>
                   <Text style={styles.rowStat}>{team.wins}</Text>
-                  <Text style={styles.rowStat}>{(team as any).draws || 0}</Text>
-                  <Text style={styles.rowStat}>{(team as any).losses || 0}</Text>
+                  <Text style={styles.rowStat}>{team.draws || 0}</Text>
+                  <Text style={styles.rowStat}>{team.losses || 0}</Text>
                   <Text style={[
                     styles.rowStat,
                     team.goal_difference > 0 ? styles.positive : 
@@ -337,8 +390,8 @@ export default function HomeScreen() {
             <TouchableOpacity onPress={() => router.push('/(tabs)/om')}>
               <Text style={styles.footerLink}>Om oss</Text>
             </TouchableOpacity>
-            <TouchableOpacity>
-              <Text style={styles.footerLink}>Kontakt</Text>
+            <TouchableOpacity onPress={() => router.push('/(tabs)/profil')}>
+              <Text style={styles.footerLink}>Logga in</Text>
             </TouchableOpacity>
           </View>
           
@@ -372,6 +425,51 @@ const styles = StyleSheet.create({
   seasonYear: {
     color: '#ffc107',
     fontSize: 16,
+    fontWeight: 'bold',
+  },
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.7)',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  seasonPickerModal: {
+    backgroundColor: '#0f172a',
+    borderRadius: 16,
+    padding: 20,
+    width: '80%',
+    maxWidth: 300,
+    borderWidth: 1,
+    borderColor: '#1e3a5f',
+  },
+  seasonPickerTitle: {
+    color: '#ffffff',
+    fontSize: 18,
+    fontWeight: 'bold',
+    marginBottom: 16,
+    textAlign: 'center',
+  },
+  seasonOption: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingVertical: 14,
+    paddingHorizontal: 16,
+    borderRadius: 8,
+    marginBottom: 8,
+    backgroundColor: '#1e293b',
+  },
+  seasonOptionActive: {
+    backgroundColor: '#1e3a5f',
+    borderWidth: 1,
+    borderColor: '#ffc107',
+  },
+  seasonOptionText: {
+    color: '#ffffff',
+    fontSize: 16,
+  },
+  seasonOptionTextActive: {
+    color: '#ffc107',
     fontWeight: 'bold',
   },
   heroSection: {

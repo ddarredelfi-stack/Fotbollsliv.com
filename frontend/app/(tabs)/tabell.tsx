@@ -7,6 +7,7 @@ import {
   TouchableOpacity,
   ActivityIndicator,
   RefreshControl,
+  Modal,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -14,6 +15,8 @@ import { useQuery } from '@tanstack/react-query';
 import axios from 'axios';
 
 const API_BASE = 'https://skytteliga-stats.preview.emergentagent.com/api';
+
+const AVAILABLE_SEASONS = [2025, 2024, 2023, 2022, 2021, 2020];
 
 interface TeamEntry {
   rank: number;
@@ -47,14 +50,17 @@ const DIVISIONS = [
 export default function TabellScreen() {
   const [page, setPage] = useState(1);
   const [selectedDivision, setSelectedDivision] = useState('');
+  const [selectedSeason, setSelectedSeason] = useState(2025);
   const [showDivisionPicker, setShowDivisionPicker] = useState(false);
+  const [showSeasonPicker, setShowSeasonPicker] = useState(false);
 
   const { data, isLoading, refetch, isRefetching } = useQuery({
-    queryKey: ['marathon-table', page, selectedDivision],
+    queryKey: ['marathon-table', page, selectedDivision, selectedSeason],
     queryFn: async () => {
       const params = new URLSearchParams({
         page: page.toString(),
         per_page: '25',
+        season: selectedSeason.toString(),
       });
       if (selectedDivision) {
         params.append('division', selectedDivision);
@@ -132,7 +138,60 @@ export default function TabellScreen() {
   const renderHeader = () => (
     <View style={styles.headerContainer}>
       <Text style={styles.screenTitle}>Super-Maratontabell</Text>
-      <Text style={styles.screenSubtitle}>Säsong 2025 • {data?.total || 400} lag</Text>
+      
+      {/* Season Selector */}
+      <TouchableOpacity 
+        style={styles.seasonSelector}
+        onPress={() => setShowSeasonPicker(true)}
+      >
+        <Ionicons name="calendar" size={16} color="#ffc107" />
+        <Text style={styles.seasonText}>Säsong {selectedSeason}</Text>
+        <Ionicons name="chevron-down" size={16} color="#ffc107" />
+      </TouchableOpacity>
+      
+      <Text style={styles.screenSubtitle}>{data?.total || 400} lag</Text>
+      
+      {/* Season Picker Modal */}
+      <Modal
+        visible={showSeasonPicker}
+        transparent={true}
+        animationType="fade"
+        onRequestClose={() => setShowSeasonPicker(false)}
+      >
+        <TouchableOpacity 
+          style={styles.modalOverlay}
+          activeOpacity={1}
+          onPress={() => setShowSeasonPicker(false)}
+        >
+          <View style={styles.pickerModal}>
+            <Text style={styles.pickerTitle}>Välj säsong</Text>
+            {AVAILABLE_SEASONS.map((season) => (
+              <TouchableOpacity
+                key={season}
+                style={[
+                  styles.pickerOption,
+                  selectedSeason === season && styles.pickerOptionActive
+                ]}
+                onPress={() => {
+                  setSelectedSeason(season);
+                  setPage(1);
+                  setShowSeasonPicker(false);
+                }}
+              >
+                <Text style={[
+                  styles.pickerOptionText,
+                  selectedSeason === season && styles.pickerOptionTextActive
+                ]}>
+                  {season}
+                </Text>
+                {selectedSeason === season && (
+                  <Ionicons name="checkmark" size={20} color="#ffc107" />
+                )}
+              </TouchableOpacity>
+            ))}
+          </View>
+        </TouchableOpacity>
+      </Modal>
       
       {/* Division Filter */}
       <TouchableOpacity 
@@ -280,10 +339,66 @@ const styles = StyleSheet.create({
     fontWeight: 'bold',
     color: '#ffffff',
   },
+  seasonSelector: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginTop: 8,
+  },
+  seasonText: {
+    color: '#ffc107',
+    fontSize: 14,
+    fontWeight: '600',
+  },
   screenSubtitle: {
     color: '#9ca3af',
     fontSize: 14,
     marginTop: 4,
+  },
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.7)',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  pickerModal: {
+    backgroundColor: '#0f172a',
+    borderRadius: 16,
+    padding: 20,
+    width: '80%',
+    maxWidth: 300,
+    borderWidth: 1,
+    borderColor: '#1e3a5f',
+  },
+  pickerTitle: {
+    color: '#ffffff',
+    fontSize: 18,
+    fontWeight: 'bold',
+    marginBottom: 16,
+    textAlign: 'center',
+  },
+  pickerOption: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingVertical: 14,
+    paddingHorizontal: 16,
+    borderRadius: 8,
+    marginBottom: 8,
+    backgroundColor: '#1e293b',
+  },
+  pickerOptionActive: {
+    backgroundColor: '#1e3a5f',
+    borderWidth: 1,
+    borderColor: '#ffc107',
+  },
+  pickerOptionText: {
+    color: '#ffffff',
+    fontSize: 16,
+  },
+  pickerOptionTextActive: {
+    color: '#ffc107',
+    fontWeight: 'bold',
   },
   filterButton: {
     flexDirection: 'row',
