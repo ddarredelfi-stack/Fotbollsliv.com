@@ -92,7 +92,7 @@ async def root():
 @api_router.get("/marathon-table")
 async def get_marathon_table(
     page: int = Query(1, ge=1),
-    per_page: int = Query(50, ge=1, le=100),
+    per_page: int = Query(50, ge=1, le=700),
     division: Optional[str] = None,
     season: int = Query(2025)
 ):
