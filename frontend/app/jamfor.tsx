@@ -133,7 +133,7 @@ export default function JamforScreen() {
     },
   });
 
-  const canCompare = team1Name && team2Name && team1Name !== team2Name;
+  const canCompare = !!(team1Name && team2Name && team1Name !== team2Name);
 
   const { data: comparison, isLoading, error } = useQuery({
     queryKey: ['compare', team1Name, team2Name, season],
