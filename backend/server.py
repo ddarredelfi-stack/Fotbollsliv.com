@@ -138,14 +138,28 @@ async def get_blog():
     return await proxy_get("/blog")
 
 
+async def fetch_all_teams(season: int):
+    """Fetch all teams with pagination (max 200 per page from upstream)"""
+    first = await proxy_get("/marathon-table", {"season": season, "per_page": 200, "page": 1})
+    entries = first.get("entries", [])
+    total = first.get("total", 0)
+    
+    page = 2
+    while len(entries) < total:
+        data = await proxy_get("/marathon-table", {"season": season, "per_page": 200, "page": page})
+        batch = data.get("entries", [])
+        if not batch:
+            break
+        entries.extend(batch)
+        page += 1
+    
+    return entries, total
+
+
 @api_router.get("/stats")
 async def get_stats(season: int = Query(2025)):
     """Aggregate stats from marathon table data"""
-    data = await proxy_get("/marathon-table", {"season": season, "per_page": 1})
-    total_teams = data.get("total", 0)
-
-    all_data = await proxy_get("/marathon-table", {"season": season, "per_page": total_teams})
-    entries = all_data.get("entries", [])
+    entries, total_teams = await fetch_all_teams(season)
 
     total_goals = sum(e.get("goals_for", 0) for e in entries)
     total_matches = sum(e.get("matches_played", 0) for e in entries) // 2
@@ -164,10 +178,9 @@ async def get_stats(season: int = Query(2025)):
 @api_router.get("/teams-list")
 async def get_teams_list(season: int = Query(2025)):
     """Get all team names for comparison feature"""
-    data = await proxy_get("/marathon-table", {"season": season, "per_page": 1})
-    total = data.get("total", 0)
-    all_data = await proxy_get("/marathon-table", {"season": season, "per_page": total})
-    entries = all_data.get("entries", [])
+    entries, _ = await fetch_all_teams(season)
+    teams = sorted([e["team_name"] for e in entries])
+    return {"teams": teams, "season": season}
     teams = sorted([e["team_name"] for e in entries])
     return {"teams": teams, "season": season}
 
