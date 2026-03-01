@@ -145,6 +145,24 @@ export default function TabellScreen() {
     <View style={styles.headerContainer}>
       <Text style={styles.screenTitle}>Super-Maratontabell</Text>
       
+      {/* Search Bar */}
+      <View style={styles.searchBar} data-testid="team-search-bar">
+        <Ionicons name="search" size={18} color="#6b7280" />
+        <TextInput
+          style={styles.searchInput}
+          placeholder="Sök lag..."
+          placeholderTextColor="#6b7280"
+          value={searchQuery}
+          onChangeText={setSearchQuery}
+          data-testid="team-search-input"
+        />
+        {searchQuery.length > 0 && (
+          <TouchableOpacity onPress={() => setSearchQuery('')} data-testid="search-clear-btn">
+            <Ionicons name="close-circle" size={18} color="#6b7280" />
+          </TouchableOpacity>
+        )}
+      </View>
+      
       {/* Season Selector */}
       <TouchableOpacity 
         style={styles.seasonSelector}
