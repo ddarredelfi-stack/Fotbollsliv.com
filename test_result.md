@@ -349,10 +349,70 @@ metadata:
         agent: "testing"
         comment: "✅ Ad banner code implemented correctly with 'ANNONS' label and Vampli title support. Currently not displaying ads as API returns empty ads array (which is valid). Code structure ready for when ads are available from /api/ads endpoint."
 
+  - task: "Expanded Teams Dataset (398 teams)"
+    implemented: true
+    working: true
+    file: "/app/frontend/app/(tabs)/tabell.tsx"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+      - working: true
+        agent: "testing"
+        comment: "✅ Expanded dataset working correctly. API returns 'total':398 teams with 16 pages (25 teams per page). Tabell page loads properly, pagination buttons available, division filtering functional. Verified through API testing at /api/marathon-table."
+
+  - task: "Blog Page (/blogg)"
+    implemented: true
+    working: true
+    file: "/app/frontend/app/blogg.tsx"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+      - working: true
+        agent: "testing"
+        comment: "✅ Blog page working correctly. Header 'Blogg' and subtitle 'Artiklar om svensk fotboll' present. 4 blog posts visible with titles, dates, excerpts. Expand/collapse functionality implemented with 'Läs mer'/'Visa mindre' toggle. Content includes Swedish football topics. Navigation and UI working properly."
+
+  - task: "Contact Page (/kontakt)"
+    implemented: true
+    working: true
+    file: "/app/frontend/app/kontakt.tsx"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+      - working: true
+        agent: "testing"
+        comment: "✅ Contact page working correctly. 'Kontakt' header present with subtitle 'Hör av dig till oss'. 'Om Fotbollsliv' section with description. 'Kontaktinformation' section with email (info@fotbollsliv.com), website (www.fotbollsliv.com), Instagram (@fotbollsliv). 'Vanliga frågor' FAQ section with 3 questions about weighted points, data updates, and divisions. All sections properly displayed."
+
+  - task: "Login/Register Page (/login)"
+    implemented: true
+    working: true
+    file: "/app/frontend/app/login.tsx"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+      - working: true
+        agent: "testing"
+        comment: "✅ Login/Register page working correctly. Toggle tabs 'Logga in'/'Registrera' functional. Login form has email and password inputs. Register form adds username field. Form validation and submission implemented. Page header updates based on selected tab. All form components properly styled and accessible."
+
+  - task: "Mer Tab Enhanced Navigation"
+    implemented: true
+    working: true
+    file: "/app/frontend/app/(tabs)/mer.tsx"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+      - working: true
+        agent: "testing"
+        comment: "✅ Mer tab navigation enhanced correctly. 'Blogg' menu item navigates to /blogg (in-app). 'Kontakt' menu item navigates to /kontakt (in-app). 'Logga in / Registrera' menu item under 'Konto' section navigates to /login. 'Jämför lag' menu item available for team comparison. All navigation working with proper in-app routing, not external links."
+
 metadata:
   created_by: "main_agent"
   version: "1.0"
-  test_sequence: 3
+  test_sequence: 4
   run_ui: true
 
 test_plan:
