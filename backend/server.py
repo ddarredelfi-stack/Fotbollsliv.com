@@ -181,6 +181,18 @@ async def get_teams_list(season: int = Query(2025)):
     entries, _ = await fetch_all_teams(season)
     teams = sorted([e["team_name"] for e in entries])
     return {"teams": teams, "season": season}
+
+
+@api_router.get("/search-teams")
+async def search_teams(
+    q: str = Query(..., min_length=2),
+    season: int = Query(2025)
+):
+    """Search teams by name"""
+    entries, _ = await fetch_all_teams(season)
+    query = q.lower()
+    results = [e for e in entries if query in e["team_name"].lower()]
+    return {"results": results[:20], "total": len(results), "query": q}
     teams = sorted([e["team_name"] for e in entries])
     return {"teams": teams, "season": season}
 
