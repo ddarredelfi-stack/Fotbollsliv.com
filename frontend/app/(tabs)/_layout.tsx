@@ -24,29 +24,29 @@ export default function TabLayout() {
         }}
       />
       <Tabs.Screen
-        name="marathon"
+        name="tabell"
         options={{
-          title: 'Maratontabell',
+          title: 'Tabell',
           tabBarIcon: ({ color, size }) => (
             <Ionicons name="trophy" size={size} color={color} />
           ),
         }}
       />
       <Tabs.Screen
-        name="scorers"
+        name="nyheter"
         options={{
-          title: 'Skytteligan',
+          title: 'Nyheter',
           tabBarIcon: ({ color, size }) => (
-            <Ionicons name="football" size={size} color={color} />
+            <Ionicons name="newspaper" size={size} color={color} />
           ),
         }}
       />
       <Tabs.Screen
-        name="profile"
+        name="om"
         options={{
-          title: 'Profil',
+          title: 'Om oss',
           tabBarIcon: ({ color, size }) => (
-            <Ionicons name="person" size={size} color={color} />
+            <Ionicons name="information-circle" size={size} color={color} />
           ),
         }}
       />

@@ -6,6 +6,7 @@ import {
   ScrollView,
   TouchableOpacity,
   ActivityIndicator,
+  Linking,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -19,154 +20,329 @@ interface TeamEntry {
   rank: number;
   team_name: string;
   division: string;
+  league_group: string;
   points: number;
   weighted_points: number;
   goals_for: number;
-}
-
-interface PlayerEntry {
-  rank: number;
-  player_name: string;
-  team_name: string;
-  division: string;
-  goals: number;
-  weighted_goals: number;
+  goals_against: number;
+  goal_difference: number;
+  wins: number;
+  matches_played: number;
 }
 
 export default function HomeScreen() {
   const { data: teamsData, isLoading: teamsLoading } = useQuery({
-    queryKey: ['marathon-preview'],
+    queryKey: ['marathon-table'],
     queryFn: async () => {
-      const response = await axios.get(`${API_BASE}/marathon-table?per_page=5`);
+      const response = await axios.get(`${API_BASE}/marathon-table?per_page=50`);
       return response.data;
     },
   });
 
-  const { data: scorersData, isLoading: scorersLoading } = useQuery({
-    queryKey: ['scorers-preview'],
-    queryFn: async () => {
-      const response = await axios.get(`${API_BASE}/top-scorers`);
-      return response.data;
-    },
-  });
+  // Calculate stats from data
+  const totalTeams = teamsData?.total || 400;
+  const topTeam = teamsData?.entries?.[0];
+  
+  // Find team with most goals
+  const topGoalTeam = teamsData?.entries?.reduce((max: TeamEntry | null, team: TeamEntry) => 
+    !max || team.goals_for > max.goals_for ? team : max, null);
+  
+  // Find team with best defense (least goals against)
+  const bestDefense = teamsData?.entries?.reduce((min: TeamEntry | null, team: TeamEntry) => 
+    !min || team.goals_against < min.goals_against ? team : min, null);
+
+  // Get a random team for "Veckans lag"
+  const weeklyTeam = teamsData?.entries?.[Math.floor(Math.random() * Math.min(teamsData?.entries?.length || 1, 50))];
 
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
       <ScrollView style={styles.scrollView} showsVerticalScrollIndicator={false}>
-        {/* Header */}
-        <View style={styles.header}>
-          <View style={styles.logoContainer}>
-            <Ionicons name="football" size={40} color="#ffc107" />
-          </View>
-          <Text style={styles.title}>Skytteliga Stats</Text>
-          <Text style={styles.subtitle}>Svensk fotboll - Alla nivåer</Text>
-        </View>
-
         {/* Season Badge */}
         <View style={styles.seasonBadge}>
-          <Ionicons name="calendar" size={16} color="#ffc107" />
-          <Text style={styles.seasonText}>Säsong 2025</Text>
+          <Text style={styles.seasonLabel}>Säsong</Text>
+          <Text style={styles.seasonYear}>2025</Text>
         </View>
 
-        {/* Top Teams Preview */}
-        <View style={styles.section}>
-          <View style={styles.sectionHeader}>
-            <View style={styles.sectionTitleContainer}>
-              <Ionicons name="trophy" size={20} color="#ffc107" />
-              <Text style={styles.sectionTitle}>Maratontabellen</Text>
-            </View>
-            <TouchableOpacity
-              style={styles.viewAllButton}
-              onPress={() => router.push('/(tabs)/marathon')}
+        {/* Hero Section */}
+        <View style={styles.heroSection}>
+          <Text style={styles.heroTitle}>Hela Sveriges{"\n"}fotbollsranking</Text>
+          <Text style={styles.heroSubtitle}>
+            Super-maratontabell för svensk herrfotboll. Hitta din klubb bland {totalTeams} lag - från Allsvenskan till Division 4.
+          </Text>
+          
+          <View style={styles.heroButtons}>
+            <TouchableOpacity 
+              style={styles.primaryButton}
+              onPress={() => router.push('/(tabs)/tabell')}
             >
-              <Text style={styles.viewAllText}>Visa alla</Text>
-              <Ionicons name="chevron-forward" size={16} color="#ffc107" />
+              <Text style={styles.primaryButtonText}>Se hela tabellen</Text>
+            </TouchableOpacity>
+            <TouchableOpacity 
+              style={styles.secondaryButton}
+              onPress={() => router.push('/(tabs)/om')}
+            >
+              <Text style={styles.secondaryButtonText}>Så fungerar det</Text>
             </TouchableOpacity>
           </View>
+        </View>
 
-          {teamsLoading ? (
-            <ActivityIndicator size="small" color="#ffc107" style={styles.loader} />
-          ) : (
-            <View style={styles.previewList}>
-              {teamsData?.entries?.slice(0, 5).map((team: TeamEntry, index: number) => (
-                <View key={`${team.team_name}-${index}`} style={styles.previewItem}>
-                  <View style={styles.rankBadge}>
-                    <Text style={styles.rankText}>{team.rank}</Text>
+        {/* Quick Stats Cards */}
+        {teamsLoading ? (
+          <ActivityIndicator size="large" color="#ffc107" style={styles.loader} />
+        ) : (
+          <>
+            <View style={styles.statsCards}>
+              <View style={styles.statCard}>
+                <Text style={styles.statLabel}>Topplacerad</Text>
+                <Text style={styles.statTeam}>{topTeam?.team_name || '-'}</Text>
+                <Text style={styles.statValue}>{topTeam?.weighted_points?.toFixed(0) || '-'} VP</Text>
+              </View>
+              <View style={styles.statCard}>
+                <Text style={styles.statLabel}>Flest mål</Text>
+                <Text style={styles.statTeam}>{topGoalTeam?.team_name || '-'}</Text>
+                <Text style={styles.statValue}>{topGoalTeam?.goals_for || '-'} mål</Text>
+              </View>
+              <View style={styles.statCard}>
+                <Text style={styles.statLabel}>Bäst försvar</Text>
+                <Text style={styles.statTeam}>{bestDefense?.team_name || '-'}</Text>
+                <Text style={styles.statValue}>{bestDefense?.goals_against || '-'} insläppta</Text>
+              </View>
+            </View>
+
+            {/* Veckans lag */}
+            {weeklyTeam && (
+              <View style={styles.weeklySection}>
+                <Text style={styles.sectionTitle}>Veckans lag (Vecka 9)</Text>
+                <View style={styles.weeklyCard}>
+                  <View style={styles.weeklyTeamInfo}>
+                    <View style={styles.teamInitials}>
+                      <Text style={styles.initialsText}>
+                        {weeklyTeam.team_name.substring(0, 3).toUpperCase()}
+                      </Text>
+                    </View>
+                    <View>
+                      <Text style={styles.weeklyTeamName}>{weeklyTeam.team_name}</Text>
+                      <Text style={styles.weeklyDivision}>{weeklyTeam.division}</Text>
+                    </View>
                   </View>
-                  <View style={styles.itemInfo}>
-                    <Text style={styles.itemName} numberOfLines={1}>{team.team_name}</Text>
-                    <Text style={styles.itemSubtext}>{team.division}</Text>
+                  <Text style={styles.weeklyNote}>Slumpmässigt utvalt bland {totalTeams} lag</Text>
+                  
+                  <View style={styles.weeklyStats}>
+                    <View style={styles.weeklyStatItem}>
+                      <Text style={styles.weeklyStatValue}>{weeklyTeam.weighted_points?.toFixed(0)}</Text>
+                      <Text style={styles.weeklyStatLabel}>Viktade poäng</Text>
+                    </View>
+                    <View style={styles.weeklyStatItem}>
+                      <Text style={styles.weeklyStatValue}>{weeklyTeam.wins}</Text>
+                      <Text style={styles.weeklyStatLabel}>Vinster</Text>
+                    </View>
+                    <View style={styles.weeklyStatItem}>
+                      <Text style={styles.weeklyStatValue}>
+                        {weeklyTeam.goal_difference > 0 ? '+' : ''}{weeklyTeam.goal_difference}
+                      </Text>
+                      <Text style={styles.weeklyStatLabel}>Målskillnad</Text>
+                    </View>
                   </View>
-                  <View style={styles.statsContainer}>
-                    <Text style={styles.pointsValue}>{team.weighted_points.toFixed(1)}</Text>
-                    <Text style={styles.pointsLabel}>poäng</Text>
+                </View>
+              </View>
+            )}
+
+            {/* Veckans höjdpunkter */}
+            <View style={styles.highlightsSection}>
+              <Text style={styles.sectionTitle}>Veckans höjdpunkter</Text>
+              <View style={styles.highlightsGrid}>
+                <TouchableOpacity style={styles.highlightCard}>
+                  <Text style={styles.highlightLabel}>Bäst målskillnad</Text>
+                  <Text style={styles.highlightTeam}>{topTeam?.team_name}</Text>
+                  <Text style={styles.highlightValue}>+{topTeam?.goal_difference}</Text>
+                  <Text style={styles.highlightDivision}>{topTeam?.division}</Text>
+                </TouchableOpacity>
+                <TouchableOpacity style={styles.highlightCard}>
+                  <Text style={styles.highlightLabel}>Flest gjorda mål</Text>
+                  <Text style={styles.highlightTeam}>{topGoalTeam?.team_name}</Text>
+                  <Text style={styles.highlightValue}>{topGoalTeam?.goals_for}</Text>
+                  <Text style={styles.highlightDivision}>{topGoalTeam?.division}</Text>
+                </TouchableOpacity>
+                <TouchableOpacity style={styles.highlightCard}>
+                  <Text style={styles.highlightLabel}>Starkast försvar</Text>
+                  <Text style={styles.highlightTeam}>{bestDefense?.team_name}</Text>
+                  <Text style={styles.highlightValue}>{bestDefense?.goals_against} insläppta</Text>
+                  <Text style={styles.highlightDivision}>{bestDefense?.division}</Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+
+            {/* News Preview */}
+            <View style={styles.newsSection}>
+              <View style={styles.sectionHeader}>
+                <Text style={styles.sectionTitle}>Senaste nyheterna</Text>
+                <TouchableOpacity onPress={() => router.push('/(tabs)/nyheter')}>
+                  <Text style={styles.viewAllLink}>Alla nyheter</Text>
+                </TouchableOpacity>
+              </View>
+              <Text style={styles.newsSubtitle}>Live från svenska sportmedier</Text>
+              
+              <TouchableOpacity 
+                style={styles.newsCard}
+                onPress={() => Linking.openURL('https://fotbolldirekt.se')}
+              >
+                <Text style={styles.newsSource}>Fotbolldirekt</Text>
+                <Text style={styles.newsTitle}>Landslagets bakslag: Stjärnan lämnar samlingen</Text>
+                <Text style={styles.newsTime}>Ny</Text>
+              </TouchableOpacity>
+              
+              <TouchableOpacity 
+                style={styles.newsCard}
+                onPress={() => Linking.openURL('https://www.svt.se/sport/fotboll')}
+              >
+                <Text style={styles.newsSource}>SVT Fotboll</Text>
+                <Text style={styles.newsTitle}>Lamine Yamals nya succé: Drömmål och karriärens första hattrick</Text>
+                <Text style={styles.newsTime}>13 tim sedan</Text>
+              </TouchableOpacity>
+            </View>
+
+            {/* Overall Stats */}
+            <View style={styles.overallStats}>
+              <View style={styles.overallStatItem}>
+                <Text style={styles.overallStatNumber}>{totalTeams}</Text>
+                <Text style={styles.overallStatLabel}>Lag totalt</Text>
+              </View>
+              <View style={styles.overallStatItem}>
+                <Text style={styles.overallStatNumber}>6</Text>
+                <Text style={styles.overallStatLabel}>Divisioner</Text>
+              </View>
+              <View style={styles.overallStatItem}>
+                <Text style={styles.overallStatNumber}>17,177</Text>
+                <Text style={styles.overallStatLabel}>Mål gjorda</Text>
+              </View>
+              <View style={styles.overallStatItem}>
+                <Text style={styles.overallStatNumber}>4,798</Text>
+                <Text style={styles.overallStatLabel}>Matcher</Text>
+              </View>
+            </View>
+
+            {/* Top 10 Preview */}
+            <View style={styles.topTenSection}>
+              <View style={styles.sectionHeader}>
+                <Text style={styles.sectionTitle}>Topp 10 i Sverige</Text>
+                <TouchableOpacity onPress={() => router.push('/(tabs)/tabell')}>
+                  <Text style={styles.viewAllLink}>Visa alla</Text>
+                </TouchableOpacity>
+              </View>
+              <Text style={styles.topTenSubtitle}>Baserat på viktade poäng</Text>
+              
+              <View style={styles.tableHeader}>
+                <Text style={styles.headerRank}>#</Text>
+                <Text style={styles.headerTeam}>Lag</Text>
+                <Text style={styles.headerStat}>S</Text>
+                <Text style={styles.headerStat}>V</Text>
+                <Text style={styles.headerStat}>O</Text>
+                <Text style={styles.headerStat}>F</Text>
+                <Text style={styles.headerStat}>+/-</Text>
+                <Text style={styles.headerVP}>VP</Text>
+              </View>
+              
+              {teamsData?.entries?.slice(0, 10).map((team: TeamEntry, index: number) => (
+                <View key={`${team.team_name}-${index}`} style={styles.tableRow}>
+                  <Text style={styles.rowRank}>{team.rank}</Text>
+                  <View style={styles.rowTeamInfo}>
+                    <Text style={styles.rowTeamName} numberOfLines={1}>{team.team_name}</Text>
+                    <Text style={styles.rowDivision}>{team.division}</Text>
                   </View>
+                  <Text style={styles.rowStat}>{team.matches_played}</Text>
+                  <Text style={styles.rowStat}>{team.wins}</Text>
+                  <Text style={styles.rowStat}>{(team as any).draws || 0}</Text>
+                  <Text style={styles.rowStat}>{(team as any).losses || 0}</Text>
+                  <Text style={[
+                    styles.rowStat,
+                    team.goal_difference > 0 ? styles.positive : 
+                    team.goal_difference < 0 ? styles.negative : null
+                  ]}>
+                    {team.goal_difference > 0 ? '+' : ''}{team.goal_difference}
+                  </Text>
+                  <Text style={styles.rowVP}>{team.weighted_points.toFixed(0)}</Text>
                 </View>
               ))}
             </View>
-          )}
-        </View>
 
-        {/* Top Scorers Preview */}
-        <View style={styles.section}>
-          <View style={styles.sectionHeader}>
-            <View style={styles.sectionTitleContainer}>
-              <Ionicons name="football" size={20} color="#ffc107" />
-              <Text style={styles.sectionTitle}>Skytteligan</Text>
-            </View>
-            <TouchableOpacity
-              style={styles.viewAllButton}
-              onPress={() => router.push('/(tabs)/scorers')}
-            >
-              <Text style={styles.viewAllText}>Visa alla</Text>
-              <Ionicons name="chevron-forward" size={16} color="#ffc107" />
-            </TouchableOpacity>
-          </View>
-
-          {scorersLoading ? (
-            <ActivityIndicator size="small" color="#ffc107" style={styles.loader} />
-          ) : (
-            <View style={styles.previewList}>
-              {scorersData?.players?.slice(0, 5).map((player: PlayerEntry, index: number) => (
-                <View key={`${player.player_name}-${index}`} style={styles.previewItem}>
-                  <View style={styles.rankBadge}>
-                    <Text style={styles.rankText}>{player.rank}</Text>
-                  </View>
-                  <View style={styles.itemInfo}>
-                    <Text style={styles.itemName} numberOfLines={1}>{player.player_name}</Text>
-                    <Text style={styles.itemSubtext}>{player.team_name}</Text>
-                  </View>
-                  <View style={styles.statsContainer}>
-                    <Text style={styles.goalsValue}>{player.goals}</Text>
-                    <Text style={styles.goalsLabel}>mål</Text>
-                  </View>
+            {/* Blog Preview */}
+            <View style={styles.blogSection}>
+              <View style={styles.sectionHeader}>
+                <Text style={styles.sectionTitle}>Senaste från bloggen</Text>
+                <TouchableOpacity>
+                  <Text style={styles.viewAllLink}>Alla inlägg</Text>
+                </TouchableOpacity>
+              </View>
+              <Text style={styles.blogSubtitle}>Nyheter och analyser</Text>
+              
+              <TouchableOpacity style={styles.blogCard}>
+                <View style={styles.blogTag}>
+                  <Text style={styles.blogTagText}>Nyheter</Text>
                 </View>
-              ))}
+                <Text style={styles.blogDate}>2026-02-19</Text>
+                <Text style={styles.blogTitle}>Välkommen till Fotbollsliv.com!</Text>
+              </TouchableOpacity>
             </View>
-          )}
-        </View>
 
-        {/* Stats Summary */}
-        <View style={styles.statsSection}>
-          <View style={styles.statCard}>
-            <Ionicons name="people" size={24} color="#3b82f6" />
-            <Text style={styles.statNumber}>{teamsData?.total || '-'}</Text>
-            <Text style={styles.statLabel}>Lag</Text>
-          </View>
-          <View style={styles.statCard}>
-            <Ionicons name="person" size={24} color="#10b981" />
-            <Text style={styles.statNumber}>{scorersData?.total || '-'}</Text>
-            <Text style={styles.statLabel}>Spelare</Text>
-          </View>
-          <View style={styles.statCard}>
-            <Ionicons name="layers" size={24} color="#f59e0b" />
-            <Text style={styles.statNumber}>{scorersData?.divisions?.length || '-'}</Text>
-            <Text style={styles.statLabel}>Divisioner</Text>
-          </View>
-        </View>
+            {/* Divisions Overview */}
+            <View style={styles.divisionsSection}>
+              <Text style={styles.sectionTitle}>Lag per division</Text>
+              <Text style={styles.divisionsSubtitle}>Alla divisioner i svensk herrfotboll</Text>
+              
+              <View style={styles.divisionsGrid}>
+                <TouchableOpacity style={styles.divisionCard}>
+                  <Text style={styles.divisionCount}>16</Text>
+                  <Text style={styles.divisionName}>Allsvenskan</Text>
+                </TouchableOpacity>
+                <TouchableOpacity style={styles.divisionCard}>
+                  <Text style={styles.divisionCount}>16</Text>
+                  <Text style={styles.divisionName}>Superettan</Text>
+                </TouchableOpacity>
+                <TouchableOpacity style={styles.divisionCard}>
+                  <Text style={styles.divisionCount}>32</Text>
+                  <Text style={styles.divisionName}>Division 1</Text>
+                </TouchableOpacity>
+                <TouchableOpacity style={styles.divisionCard}>
+                  <Text style={styles.divisionCount}>84</Text>
+                  <Text style={styles.divisionName}>Division 2</Text>
+                </TouchableOpacity>
+                <TouchableOpacity style={styles.divisionCard}>
+                  <Text style={styles.divisionCount}>144</Text>
+                  <Text style={styles.divisionName}>Division 3</Text>
+                </TouchableOpacity>
+                <TouchableOpacity style={styles.divisionCard}>
+                  <Text style={styles.divisionCount}>108</Text>
+                  <Text style={styles.divisionName}>Division 4</Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+          </>
+        )}
 
+        {/* Footer */}
         <View style={styles.footer}>
-          <Text style={styles.footerText}>Data från Svensk Fotboll</Text>
+          <View style={styles.footerLogo}>
+            <Ionicons name="football" size={24} color="#ffc107" />
+            <Text style={styles.footerTitle}>Fotbollsliv.com</Text>
+          </View>
+          <Text style={styles.footerTagline}>Sveriges nationella super-maratontabell</Text>
+          
+          <View style={styles.footerLinks}>
+            <TouchableOpacity onPress={() => router.push('/(tabs)/tabell')}>
+              <Text style={styles.footerLink}>Tabell</Text>
+            </TouchableOpacity>
+            <TouchableOpacity onPress={() => router.push('/(tabs)/nyheter')}>
+              <Text style={styles.footerLink}>Nyheter</Text>
+            </TouchableOpacity>
+            <TouchableOpacity onPress={() => router.push('/(tabs)/om')}>
+              <Text style={styles.footerLink}>Om oss</Text>
+            </TouchableOpacity>
+            <TouchableOpacity>
+              <Text style={styles.footerLink}>Kontakt</Text>
+            </TouchableOpacity>
+          </View>
+          
+          <Text style={styles.footerCopyright}>© 2025 Fotbollsliv.com. Alla rättigheter förbehållna.</Text>
         </View>
       </ScrollView>
     </SafeAreaView>
@@ -181,175 +357,470 @@ const styles = StyleSheet.create({
   scrollView: {
     flex: 1,
   },
-  header: {
-    alignItems: 'center',
-    paddingVertical: 24,
-    paddingHorizontal: 16,
-  },
-  logoContainer: {
-    width: 72,
-    height: 72,
-    borderRadius: 36,
-    backgroundColor: '#1e3a5f',
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: 12,
-  },
-  title: {
-    fontSize: 28,
-    fontWeight: 'bold',
-    color: '#ffffff',
-    marginBottom: 4,
-  },
-  subtitle: {
-    fontSize: 14,
-    color: '#9ca3af',
-  },
   seasonBadge: {
     flexDirection: 'row',
     alignItems: 'center',
-    alignSelf: 'center',
-    backgroundColor: '#1e3a5f',
+    justifyContent: 'flex-end',
     paddingHorizontal: 16,
-    paddingVertical: 8,
-    borderRadius: 20,
-    marginBottom: 20,
+    paddingTop: 12,
     gap: 8,
   },
-  seasonText: {
+  seasonLabel: {
+    color: '#9ca3af',
+    fontSize: 12,
+  },
+  seasonYear: {
     color: '#ffc107',
-    fontWeight: '600',
+    fontSize: 16,
+    fontWeight: 'bold',
+  },
+  heroSection: {
+    paddingHorizontal: 16,
+    paddingVertical: 32,
+  },
+  heroTitle: {
+    fontSize: 32,
+    fontWeight: 'bold',
+    color: '#ffffff',
+    lineHeight: 40,
+    marginBottom: 16,
+  },
+  heroSubtitle: {
+    fontSize: 16,
+    color: '#9ca3af',
+    lineHeight: 24,
+    marginBottom: 24,
+  },
+  heroButtons: {
+    flexDirection: 'row',
+    gap: 12,
+  },
+  primaryButton: {
+    backgroundColor: '#ffc107',
+    paddingHorizontal: 20,
+    paddingVertical: 14,
+    borderRadius: 8,
+  },
+  primaryButtonText: {
+    color: '#0a1628',
+    fontWeight: 'bold',
     fontSize: 14,
   },
-  section: {
-    marginHorizontal: 16,
-    marginBottom: 20,
-    backgroundColor: '#0f172a',
-    borderRadius: 16,
-    padding: 16,
+  secondaryButton: {
+    backgroundColor: 'transparent',
+    paddingHorizontal: 20,
+    paddingVertical: 14,
+    borderRadius: 8,
     borderWidth: 1,
     borderColor: '#1e3a5f',
   },
-  sectionHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 16,
-  },
-  sectionTitleContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  sectionTitle: {
-    fontSize: 18,
-    fontWeight: 'bold',
+  secondaryButtonText: {
     color: '#ffffff',
-  },
-  viewAllButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-  },
-  viewAllText: {
-    color: '#ffc107',
-    fontSize: 14,
     fontWeight: '600',
+    fontSize: 14,
   },
   loader: {
-    padding: 20,
+    padding: 40,
   },
-  previewList: {
+  statsCards: {
+    flexDirection: 'row',
+    paddingHorizontal: 16,
     gap: 10,
-  },
-  previewItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#1e293b',
-    padding: 12,
-    borderRadius: 12,
-    gap: 12,
-  },
-  rankBadge: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    backgroundColor: '#1e3a5f',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  rankText: {
-    color: '#ffc107',
-    fontWeight: 'bold',
-    fontSize: 14,
-  },
-  itemInfo: {
-    flex: 1,
-  },
-  itemName: {
-    color: '#ffffff',
-    fontWeight: '600',
-    fontSize: 15,
-  },
-  itemSubtext: {
-    color: '#9ca3af',
-    fontSize: 12,
-    marginTop: 2,
-  },
-  statsContainer: {
-    alignItems: 'flex-end',
-  },
-  pointsValue: {
-    color: '#ffc107',
-    fontWeight: 'bold',
-    fontSize: 16,
-  },
-  pointsLabel: {
-    color: '#6b7280',
-    fontSize: 11,
-  },
-  goalsValue: {
-    color: '#10b981',
-    fontWeight: 'bold',
-    fontSize: 16,
-  },
-  goalsLabel: {
-    color: '#6b7280',
-    fontSize: 11,
-  },
-  statsSection: {
-    flexDirection: 'row',
-    justifyContent: 'space-around',
-    marginHorizontal: 16,
-    marginBottom: 20,
-    gap: 12,
+    marginBottom: 24,
   },
   statCard: {
     flex: 1,
     backgroundColor: '#0f172a',
     borderRadius: 12,
+    padding: 14,
+    borderWidth: 1,
+    borderColor: '#1e3a5f',
+  },
+  statLabel: {
+    color: '#9ca3af',
+    fontSize: 11,
+    marginBottom: 6,
+  },
+  statTeam: {
+    color: '#ffffff',
+    fontSize: 13,
+    fontWeight: '600',
+    marginBottom: 4,
+  },
+  statValue: {
+    color: '#ffc107',
+    fontSize: 14,
+    fontWeight: 'bold',
+  },
+  weeklySection: {
+    paddingHorizontal: 16,
+    marginBottom: 24,
+  },
+  sectionTitle: {
+    color: '#ffffff',
+    fontSize: 18,
+    fontWeight: 'bold',
+    marginBottom: 12,
+  },
+  weeklyCard: {
+    backgroundColor: '#0f172a',
+    borderRadius: 16,
+    padding: 20,
+    borderWidth: 1,
+    borderColor: '#ffc107',
+  },
+  weeklyTeamInfo: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 14,
+    marginBottom: 12,
+  },
+  teamInitials: {
+    width: 50,
+    height: 50,
+    borderRadius: 8,
+    backgroundColor: '#1e3a5f',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  initialsText: {
+    color: '#ffc107',
+    fontWeight: 'bold',
+    fontSize: 14,
+  },
+  weeklyTeamName: {
+    color: '#ffffff',
+    fontSize: 18,
+    fontWeight: 'bold',
+  },
+  weeklyDivision: {
+    color: '#9ca3af',
+    fontSize: 13,
+  },
+  weeklyNote: {
+    color: '#6b7280',
+    fontSize: 12,
+    marginBottom: 16,
+  },
+  weeklyStats: {
+    flexDirection: 'row',
+    justifyContent: 'space-around',
+    borderTopWidth: 1,
+    borderTopColor: '#1e3a5f',
+    paddingTop: 16,
+  },
+  weeklyStatItem: {
+    alignItems: 'center',
+  },
+  weeklyStatValue: {
+    color: '#ffffff',
+    fontSize: 24,
+    fontWeight: 'bold',
+  },
+  weeklyStatLabel: {
+    color: '#9ca3af',
+    fontSize: 12,
+    marginTop: 4,
+  },
+  highlightsSection: {
+    paddingHorizontal: 16,
+    marginBottom: 24,
+  },
+  highlightsGrid: {
+    gap: 10,
+  },
+  highlightCard: {
+    backgroundColor: '#0f172a',
+    borderRadius: 12,
+    padding: 16,
+    borderWidth: 1,
+    borderColor: '#1e3a5f',
+  },
+  highlightLabel: {
+    color: '#9ca3af',
+    fontSize: 12,
+    marginBottom: 6,
+  },
+  highlightTeam: {
+    color: '#ffffff',
+    fontSize: 16,
+    fontWeight: '600',
+  },
+  highlightValue: {
+    color: '#10b981',
+    fontSize: 20,
+    fontWeight: 'bold',
+    marginVertical: 4,
+  },
+  highlightDivision: {
+    color: '#6b7280',
+    fontSize: 12,
+  },
+  newsSection: {
+    paddingHorizontal: 16,
+    marginBottom: 24,
+  },
+  sectionHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 4,
+  },
+  viewAllLink: {
+    color: '#ffc107',
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  newsSubtitle: {
+    color: '#9ca3af',
+    fontSize: 13,
+    marginBottom: 16,
+  },
+  newsCard: {
+    backgroundColor: '#0f172a',
+    borderRadius: 12,
+    padding: 16,
+    marginBottom: 10,
+    borderWidth: 1,
+    borderColor: '#1e3a5f',
+  },
+  newsSource: {
+    color: '#3b82f6',
+    fontSize: 12,
+    fontWeight: '600',
+    marginBottom: 6,
+  },
+  newsTitle: {
+    color: '#ffffff',
+    fontSize: 15,
+    fontWeight: '600',
+    marginBottom: 8,
+    lineHeight: 22,
+  },
+  newsTime: {
+    color: '#6b7280',
+    fontSize: 12,
+  },
+  overallStats: {
+    flexDirection: 'row',
+    backgroundColor: '#0f172a',
+    marginHorizontal: 16,
+    borderRadius: 12,
+    padding: 20,
+    marginBottom: 24,
+    borderWidth: 1,
+    borderColor: '#1e3a5f',
+  },
+  overallStatItem: {
+    flex: 1,
+    alignItems: 'center',
+  },
+  overallStatNumber: {
+    color: '#ffffff',
+    fontSize: 22,
+    fontWeight: 'bold',
+  },
+  overallStatLabel: {
+    color: '#9ca3af',
+    fontSize: 11,
+    marginTop: 4,
+  },
+  topTenSection: {
+    paddingHorizontal: 16,
+    marginBottom: 24,
+  },
+  topTenSubtitle: {
+    color: '#9ca3af',
+    fontSize: 13,
+    marginBottom: 16,
+  },
+  tableHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+    backgroundColor: '#0f172a',
+    borderRadius: 8,
+    marginBottom: 8,
+  },
+  headerRank: {
+    color: '#9ca3af',
+    fontSize: 12,
+    width: 24,
+  },
+  headerTeam: {
+    color: '#9ca3af',
+    fontSize: 12,
+    flex: 1,
+  },
+  headerStat: {
+    color: '#9ca3af',
+    fontSize: 10,
+    width: 26,
+    textAlign: 'center',
+  },
+  headerVP: {
+    color: '#ffc107',
+    fontSize: 10,
+    fontWeight: '600',
+    width: 32,
+    textAlign: 'right',
+  },
+  tableRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 12,
+    paddingHorizontal: 12,
+    backgroundColor: '#0f172a',
+    borderRadius: 8,
+    marginBottom: 6,
+    borderWidth: 1,
+    borderColor: '#1e3a5f',
+  },
+  rowRank: {
+    color: '#ffc107',
+    fontSize: 14,
+    fontWeight: 'bold',
+    width: 24,
+  },
+  rowTeamInfo: {
+    flex: 1,
+  },
+  rowTeamName: {
+    color: '#ffffff',
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  rowDivision: {
+    color: '#6b7280',
+    fontSize: 10,
+  },
+  rowStat: {
+    color: '#9ca3af',
+    fontSize: 12,
+    width: 26,
+    textAlign: 'center',
+  },
+  rowVP: {
+    color: '#ffc107',
+    fontSize: 13,
+    fontWeight: 'bold',
+    width: 32,
+    textAlign: 'right',
+  },
+  positive: {
+    color: '#10b981',
+  },
+  negative: {
+    color: '#ef4444',
+  },
+  blogSection: {
+    paddingHorizontal: 16,
+    marginBottom: 24,
+  },
+  blogSubtitle: {
+    color: '#9ca3af',
+    fontSize: 13,
+    marginBottom: 16,
+  },
+  blogCard: {
+    backgroundColor: '#0f172a',
+    borderRadius: 12,
+    padding: 16,
+    borderWidth: 1,
+    borderColor: '#1e3a5f',
+  },
+  blogTag: {
+    backgroundColor: '#1e3a5f',
+    alignSelf: 'flex-start',
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 4,
+    marginBottom: 10,
+  },
+  blogTagText: {
+    color: '#ffc107',
+    fontSize: 11,
+    fontWeight: '600',
+  },
+  blogDate: {
+    color: '#6b7280',
+    fontSize: 12,
+    marginBottom: 6,
+  },
+  blogTitle: {
+    color: '#ffffff',
+    fontSize: 16,
+    fontWeight: '600',
+  },
+  divisionsSection: {
+    paddingHorizontal: 16,
+    marginBottom: 24,
+  },
+  divisionsSubtitle: {
+    color: '#9ca3af',
+    fontSize: 13,
+    marginBottom: 16,
+  },
+  divisionsGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 10,
+  },
+  divisionCard: {
+    width: '31%',
+    backgroundColor: '#0f172a',
+    borderRadius: 12,
     padding: 16,
     alignItems: 'center',
     borderWidth: 1,
     borderColor: '#1e3a5f',
   },
-  statNumber: {
-    color: '#ffffff',
-    fontSize: 20,
+  divisionCount: {
+    color: '#ffc107',
+    fontSize: 22,
     fontWeight: 'bold',
-    marginTop: 8,
+    marginBottom: 4,
   },
-  statLabel: {
+  divisionName: {
     color: '#9ca3af',
-    fontSize: 12,
-    marginTop: 2,
+    fontSize: 11,
+    textAlign: 'center',
   },
   footer: {
+    backgroundColor: '#0f172a',
+    padding: 24,
     alignItems: 'center',
-    paddingVertical: 20,
+    borderTopWidth: 1,
+    borderTopColor: '#1e3a5f',
   },
-  footerText: {
+  footerLogo: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    marginBottom: 8,
+  },
+  footerTitle: {
+    color: '#ffffff',
+    fontSize: 18,
+    fontWeight: 'bold',
+  },
+  footerTagline: {
+    color: '#9ca3af',
+    fontSize: 13,
+    marginBottom: 20,
+  },
+  footerLinks: {
+    flexDirection: 'row',
+    gap: 24,
+    marginBottom: 20,
+  },
+  footerLink: {
+    color: '#ffffff',
+    fontSize: 14,
+  },
+  footerCopyright: {
     color: '#6b7280',
-    fontSize: 12,
+    fontSize: 11,
   },
 });
