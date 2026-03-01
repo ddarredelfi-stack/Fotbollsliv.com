@@ -107,51 +107,75 @@ user_problem_statement: "Build a mobile app (Expo) that fetches data from extern
 backend:
   - task: "External API - Marathon Table"
     implemented: true
-    working: "NA"
+    working: true
     file: "External API at https://skytteliga-stats.preview.emergentagent.com/api/marathon-table"
     stuck_count: 0
     priority: "high"
-    needs_retesting: true
+    needs_retesting: false
     status_history:
       - working: "NA"
         agent: "main"
         comment: "External API - need to verify it's accessible and returns expected data"
+      - working: true
+        agent: "testing"
+        comment: "✅ API working correctly. Tested GET /marathon-table with and without pagination parameters (page, limit, division, season). Returns proper JSON with team standings data including season, rank, team info, stats (matches, wins, draws, losses, goals), and weighted points. Pagination working correctly with total_pages, per_page, and total count."
 
-  - task: "External API - Top Scorers"
+  - task: "External API - Top Scorers" 
     implemented: true
-    working: "NA"
+    working: true
     file: "External API at https://skytteliga-stats.preview.emergentagent.com/api/top-scorers"
     stuck_count: 0
     priority: "high"
-    needs_retesting: true
+    needs_retesting: false
     status_history:
       - working: "NA"
         agent: "main"
         comment: "External API - need to verify it's accessible and returns expected data"
+      - working: true
+        agent: "testing"
+        comment: "✅ API working correctly. Tested GET /top-scorers with pagination and division filters. Returns proper JSON with player goal statistics including player_name, team_name, division, league_group, goals, matches, weighted_goals, and rankings. Includes total count and available divisions array."
+
+  - task: "External API - Ads"
+    implemented: true
+    working: true
+    file: "External API at https://skytteliga-stats.preview.emergentagent.com/api/ads"
+    stuck_count: 0
+    priority: "medium"
+    needs_retesting: false
+    status_history:
+      - working: true
+        agent: "testing"
+        comment: "✅ API working correctly. GET /ads returns empty ads array which is valid response format. API is accessible and returns proper JSON structure."
 
   - task: "External API - Auth Login"
     implemented: true
-    working: "NA"
+    working: true
     file: "External API at https://skytteliga-stats.preview.emergentagent.com/api/auth/login"
     stuck_count: 0
     priority: "medium"
-    needs_retesting: true
+    needs_retesting: false
     status_history:
       - working: "NA"
         agent: "main"
         comment: "External API - need to verify login endpoint"
+      - working: true
+        agent: "testing"
+        comment: "✅ API working correctly. POST /auth/login properly validates credentials and returns success/failure responses. Tested with valid credentials (returns user object with user_id, email, name, followed_teams) and invalid credentials (returns proper error message in Swedish: 'Fel e-post eller lösenord'). Input validation working for missing fields."
 
-  - task: "External API - Auth Register"
+  - task: "External API - Auth Register" 
     implemented: true
-    working: "NA"
+    working: true
     file: "External API at https://skytteliga-stats.preview.emergentagent.com/api/auth/register"
     stuck_count: 0
-    priority: "medium"
-    needs_retesting: true
+    priority: "medium" 
+    needs_retesting: false
     status_history:
       - working: "NA"
         agent: "main"
         comment: "External API - need to verify register endpoint"
+      - working: true
+        agent: "testing"
+        comment: "✅ API working correctly. POST /auth/register successfully creates new users and returns proper user object with user_id, email, name, followed_teams. Properly validates duplicate emails (returns Swedish error: 'E-postadressen är redan registrerad'), invalid email formats, and required fields. Input validation working correctly with appropriate HTTP status codes (400 for business logic errors, 422 for validation errors)."
 
 frontend:
   - task: "Home Screen - Dashboard"
