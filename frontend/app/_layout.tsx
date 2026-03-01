@@ -30,6 +30,7 @@ export default function RootLayout() {
           <Stack.Screen name="kontakt" options={{ headerShown: false, presentation: 'card' }} />
           <Stack.Screen name="login" options={{ headerShown: false, presentation: 'card' }} />
           <Stack.Screen name="team" options={{ headerShown: false, presentation: 'card' }} />
+          <Stack.Screen name="om" options={{ headerShown: false, presentation: 'card' }} />
         </Stack>
       </View>
     </QueryClientProvider>
