@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { StatusBar } from 'expo-status-bar';
 import { View, StyleSheet } from 'react-native';
 import React from 'react';
+import { AuthProvider } from '../lib/auth';
 
 const queryClient = new QueryClient({
   defaultOptions: {
