@@ -1,71 +1,64 @@
-# Skytteliga Stats - PRD
+# Skytteliga Stats - Fotbollsliv.com App
 
-## Projektöversikt
-Mobilapp för svensk fotbollsstatistik baserad på data från www.fotbollsliv.com. Visar Super-Maratontabell, Skytteliga, Nyheter, Blogg och mer med riktiga data.
+## Original Problem Statement
+Build a mobile application for Swedish football statistics, "Skytteliga Stats", that mirrors the content and functionality of www.fotbollsliv.com.
 
-## Teknikstack
-- **Frontend**: React Native / Expo (expo-router), TypeScript, @tanstack/react-query, axios
-- **Backend**: FastAPI (Python) — proxar data från fotbollsliv.com API
-- **Databas**: MongoDB (för användarhantering)
-- **Datakälla**: www.fotbollsliv.com/api (verklig data, 400+ lag)
+## Architecture
+- **Frontend**: React Native (Expo) with expo-router, TypeScript, React Context API
+- **Backend**: FastAPI (Python) acting as caching proxy for fotbollsliv.com API
+- **Data Source**: Live API proxy from www.fotbollsliv.com (no local DB for app data)
+- **Auth**: Proxied to fotbollsliv.com backend via session tokens
 
-## Arkitektur
-```
-/app
-├── backend/
-│   ├── server.py          # FastAPI proxy till fotbollsliv.com + auth
-│   └── requirements.txt
-└── frontend/
-    ├── app/
-    │   ├── (tabs)/          # Flikbaserad navigering
-    │   │   ├── index.tsx    # Hem (hero, stats, top10, annonser)
-    │   │   ├── tabell.tsx   # Maratontabell (pagination, division-filter)
-    │   │   ├── skytteliga.tsx # Skytteligan
-    │   │   ├── nyheter.tsx  # Nyheter (live från sportmedier)
-    │   │   └── mer.tsx      # Mer-meny
-    │   ├── jamfor.tsx       # Jämför lag
-    │   ├── blogg.tsx        # Blogg (från API)
-    │   ├── kontakt.tsx      # Kontakt & FAQ
-    │   └── login.tsx        # Login/Registrera
-    └── package.json
-```
+## What's Been Implemented
 
-## API-endpoints (proxy till fotbollsliv.com)
-- `GET /api/marathon-table?season=&page=&per_page=&division=`
-- `GET /api/top-scorers?season=&division=`
-- `GET /api/ads` - Riktiga annonser (Vampli, Kvittad)
-- `GET /api/seasons` - [2026, 2025]
-- `GET /api/divisions?season=`
-- `GET /api/news` - Live-nyheter (Fotbolldirekt, Bollsvenskan, SVT)
-- `GET /api/blog` - Blogginlägg
-- `GET /api/stats?season=` - Aggregerad statistik
+### Core Features (Complete)
+- Home page with hero section, season selector, team stats, weekly highlights
+- Marathon Table with search, pagination, division/season filters, pull-to-refresh
+- Top Scorers (Skytteliga) with division/season filters, pull-to-refresh
+- News feed from Swedish sports media
+- Team detail pages with full stats (clickable from all lists)
+- Compare Teams feature
+- Blog, About Us, Contact pages
+- Real advertisement display from API
+- Search functionality in tables
 
-## Egna endpoints
-- `GET /api/teams-list?season=` - Lagnamn (för jämförelse)
-- `GET /api/compare-teams?team1=&team2=&season=` - Jämför lag
-- `POST /api/auth/login` - Inloggning (MongoDB)
-- `POST /api/auth/register` - Registrering (MongoDB)
+### Authentication & User Features (Complete - Feb 2026)
+- Login/Register with proxied auth to fotbollsliv.com
+- Auth context (AuthContext) with token persistence via AsyncStorage
+- Profile page showing user info and followed teams count
+- "Follow/Unfollow Team" button on team detail pages
+- Login prompt for non-authenticated users on team pages
+- Auth-aware "Mer" (More) tab showing user profile or login button
+- Logout functionality
 
-## Implementerat ✅
-- [x] 5-flikars navigering (Hem, Tabell, Skytteliga, Nyheter, Mer)
-- [x] **Verklig data** från fotbollsliv.com (400 lag 2025, 656 lag 2026)
-- [x] Maratontabell med division-filter och pagination
-- [x] Skytteligan med riktiga spelare (August Priske Flyger #1)
-- [x] Live-nyheter från Fotbolldirekt, Bollsvenskan, SVT Fotboll
-- [x] Riktiga annonser (Vampli, Kvittad)
-- [x] Säsongsväljare (2025, 2026)
-- [x] Jämför lag-funktion
-- [x] Blogg (från API)
-- [x] Kontakt-sida med FAQ
-- [x] Login/Registrera med MongoDB
+### Data Freshness (Complete - Feb 2026)
+- Pull-to-refresh on Home, Tabell, and Skytteliga screens
+- Server-side caching with configurable TTL per endpoint
 
-## Backlog (P2)
-- [ ] Persistent autentisering (spara state)
-- [ ] Följ lag-funktion (favoriter)
-- [ ] Sökfunktion i tabellen
-- [ ] Delningsfunktion
+### Analytics (Complete - Feb 2026)
+- Google Analytics 4 integrated in web HTML template
+- Placeholder measurement ID (G-XXXXXXXXXX) - user needs to replace with real ID
 
-## Backlog (P3)
-- [ ] Push-notifikationer
-- [ ] Caching av API-svar
-- [ ] Offline-stöd
+## Prioritized Backlog
+
+### P1 - Next
+- User needs to provide real GA4 measurement ID to replace placeholder
+
+### P2 - Future
+- Notification settings from API (user profile page)
+- Backend caching strategy review (consider Redis for production)
+- Cleanup unused dependencies (beautifulsoup4, Flask, requests from requirements.txt)
+
+## Key Files
+- `backend/server.py` - All API proxy logic, caching, auth endpoints
+- `frontend/lib/auth.tsx` - AuthContext provider
+- `frontend/lib/config.ts` - Platform-aware API URL
+- `frontend/app/(tabs)/` - Tab screens (index, tabell, skytteliga, nyheter, mer)
+- `frontend/app/team.tsx` - Team detail with follow button
+- `frontend/app/login.tsx` - Login/Register page
+- `frontend/app/+html.tsx` - HTML template with GA4
+
+## Testing
+- Backend: 18/18 API tests passing (pytest at /app/backend/tests/test_api.py)
+- Frontend: All pages verified - home, tabell, skytteliga, nyheter, mer, login, team detail
+- Test report: /app/test_reports/iteration_1.json
