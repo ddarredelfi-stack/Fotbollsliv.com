@@ -1,42 +1,25 @@
-import React from 'react';
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity } from 'react-native';
+import React, { useState } from 'react';
+import { View, Text, StyleSheet, ScrollView, TouchableOpacity, ActivityIndicator, Linking } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
+import { useQuery } from '@tanstack/react-query';
 import { router } from 'expo-router';
+import axios from 'axios';
 
-const BLOG_POSTS = [
-  {
-    id: '1',
-    title: 'Så fungerar Super-Maratontabellen',
-    date: '2025-01-15',
-    excerpt: 'Super-Maratontabellen är en unik ranking som viktar resultat från alla svenska fotbollsdivisioner. Lag i Allsvenskan får 3x multiplikator medan Division 4 får 1x.',
-    content: 'Super-Maratontabellen sammanställer resultat från hela den svenska fotbollspyramiden. Varje division har en viktningskoefficient som gör det möjligt att jämföra lag oavsett vilken nivå de spelar på. Allsvenskan (3.0x), Superettan (2.5x), Division 1 (2.0x), Division 2 (1.6x), Division 3 (1.2x), Division 4 (1.0x).',
-  },
-  {
-    id: '2',
-    title: 'Säsongen 2025 — Halvtidsrapport',
-    date: '2025-06-30',
-    excerpt: 'Med halva säsongen spelad kan vi konstatera att konkurrensen aldrig varit hårdare. Nästan 400 lag kämpar om placeringarna.',
-    content: 'Den pågående säsongen har bjudit på många överraskningar. Flera lag från lägre divisioner har imponerat med starka resultat som ger dem höga viktade poäng i maratontabellen.',
-  },
-  {
-    id: '3',
-    title: 'Divisionsöversikt — Från Allsvenskan till Division 4',
-    date: '2025-04-20',
-    excerpt: 'En genomgång av alla sex divisioner i svensk fotboll och vad som skiljer dem åt.',
-    content: 'Svensk fotboll sträcker sig över sex divisioner med sammanlagt nästan 400 lag. Från den professionella Allsvenskan med 16 lag till de lokala Division 4-lagen som representerar mindre samhällen runt om i Sverige.',
-  },
-  {
-    id: '4',
-    title: 'Skytteligan — Vilka jagar skyttekungen?',
-    date: '2025-05-15',
-    excerpt: 'En titt på skytteligan och de spelare som gör flest mål per match.',
-    content: 'Skytteligan viktas på samma sätt som maratontabellen, vilket innebär att mål i Allsvenskan väger tyngre än mål i lägre divisioner. Trots det finns det alltid överraskande namn bland toppskyttarna.',
-  },
-];
+const API_BASE = '/api';
 
 export default function BloggScreen() {
-  const [expandedId, setExpandedId] = React.useState<string | null>(null);
+  const [expandedId, setExpandedId] = useState<string | null>(null);
+
+  const { data, isLoading } = useQuery({
+    queryKey: ['blog'],
+    queryFn: async () => {
+      const res = await axios.get(`${API_BASE}/blog`);
+      return res.data;
+    },
+  });
+
+  const posts = data?.posts || [];
 
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
@@ -47,11 +30,13 @@ export default function BloggScreen() {
           </TouchableOpacity>
           <View>
             <Text style={styles.headerTitle}>Blogg</Text>
-            <Text style={styles.headerSub}>Artiklar om svensk fotboll</Text>
+            <Text style={styles.headerSub}>Nyheter och analyser</Text>
           </View>
         </View>
 
-        {BLOG_POSTS.map((post) => (
+        {isLoading && <ActivityIndicator size="large" color="#ffc107" style={{ marginTop: 40 }} />}
+
+        {posts.map((post: any) => (
           <TouchableOpacity
             key={post.id}
             style={styles.postCard}
@@ -60,7 +45,8 @@ export default function BloggScreen() {
           >
             <View style={styles.dateBadge}>
               <Ionicons name="calendar-outline" size={12} color="#9ca3af" />
-              <Text style={styles.dateText}>{post.date}</Text>
+              <Text style={styles.dateText}>{post.published_at?.split('T')[0] || post.created_at?.split('T')[0] || ''}</Text>
+              {post.category && <Text style={styles.categoryBadge}>{post.category}</Text>}
             </View>
             <Text style={styles.postTitle}>{post.title}</Text>
             <Text style={styles.postExcerpt}>{post.excerpt}</Text>
@@ -84,6 +70,13 @@ export default function BloggScreen() {
             </View>
           </TouchableOpacity>
         ))}
+
+        {!isLoading && posts.length === 0 && (
+          <View style={styles.emptyState}>
+            <Ionicons name="document-text-outline" size={40} color="#1e3a5f" />
+            <Text style={styles.emptyText}>Inga blogginlägg just nu</Text>
+          </View>
+        )}
 
         <View style={{ height: 40 }} />
       </ScrollView>
@@ -128,6 +121,17 @@ const styles = StyleSheet.create({
     marginBottom: 10,
   },
   dateText: { color: '#9ca3af', fontSize: 11 },
+  categoryBadge: {
+    backgroundColor: '#1e3a5f',
+    color: '#ffc107',
+    fontSize: 10,
+    fontWeight: '600',
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: 4,
+    overflow: 'hidden',
+    marginLeft: 6,
+  },
   postTitle: { color: '#fff', fontSize: 16, fontWeight: 'bold', marginBottom: 8, lineHeight: 22 },
   postExcerpt: { color: '#9ca3af', fontSize: 13, lineHeight: 19 },
   expandedContent: { marginTop: 10 },
@@ -140,4 +144,6 @@ const styles = StyleSheet.create({
     marginTop: 12,
   },
   readMoreText: { color: '#ffc107', fontSize: 13, fontWeight: '600' },
+  emptyState: { alignItems: 'center', paddingVertical: 60, gap: 12 },
+  emptyText: { color: '#6b7280', fontSize: 14 },
 });
