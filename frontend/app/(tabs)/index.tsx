@@ -39,6 +39,15 @@ interface TeamEntry {
 export default function HomeScreen() {
   const [selectedSeason, setSelectedSeason] = useState(2025);
   const [showSeasonPicker, setShowSeasonPicker] = useState(false);
+  const queryClient = useQueryClient();
+  const [refreshing, setRefreshing] = useState(false);
+
+  const onRefresh = useCallback(async () => {
+    setRefreshing(true);
+    await queryClient.invalidateQueries({ queryKey: ['marathon-table'] });
+    await queryClient.invalidateQueries({ queryKey: ['ads'] });
+    setRefreshing(false);
+  }, [queryClient]);
 
   const { data: teamsData, isLoading: teamsLoading } = useQuery({
     queryKey: ['marathon-table', selectedSeason],
