@@ -250,12 +250,10 @@ export default function HomeScreen() {
                     <Image
                       source={{ uri: ad.image_url }}
                       style={styles.adImage}
-                      resizeMode="cover"
+                      resizeMode="contain"
                     />
-                    <View style={styles.adOverlay}>
-                      <Text style={styles.adLabel}>ANNONS</Text>
-                      <Text style={styles.adTitle}>{ad.advertiser_name || ad.title}</Text>
-                      <Text style={styles.adDesc}>{ad.alt_text || `Annons från ${ad.advertiser_name || ad.title}`}</Text>
+                    <View style={styles.adBadge}>
+                      <Text style={styles.adBadgeText}>ANNONS</Text>
                     </View>
                   </TouchableOpacity>
                 ))}
