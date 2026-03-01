@@ -238,6 +238,30 @@ export default function HomeScreen() {
             </View>
 
             {/* News Preview */}
+            {adsData?.ads?.length > 0 && (
+              <View style={styles.adSection}>
+                {adsData.ads.map((ad: any) => (
+                  <TouchableOpacity
+                    key={ad.id}
+                    style={styles.adBanner}
+                    onPress={() => Linking.openURL(ad.link_url)}
+                    data-testid="ad-banner"
+                  >
+                    <Image
+                      source={{ uri: ad.image_url }}
+                      style={styles.adImage}
+                      resizeMode="cover"
+                    />
+                    <View style={styles.adOverlay}>
+                      <Text style={styles.adLabel}>ANNONS</Text>
+                      <Text style={styles.adTitle}>{ad.title}</Text>
+                      <Text style={styles.adDesc}>{ad.description}</Text>
+                    </View>
+                  </TouchableOpacity>
+                ))}
+              </View>
+            )}
+
             <View style={styles.newsSection}>
               <View style={styles.sectionHeader}>
                 <Text style={styles.sectionTitle}>Senaste nyheterna</Text>
