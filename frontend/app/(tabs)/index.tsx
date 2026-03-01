@@ -45,6 +45,7 @@ export default function HomeScreen() {
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
     await queryClient.invalidateQueries({ queryKey: ['marathon-table'] });
+    await queryClient.invalidateQueries({ queryKey: ['stats'] });
     await queryClient.invalidateQueries({ queryKey: ['ads'] });
     setRefreshing(false);
   }, [queryClient]);
@@ -57,6 +58,14 @@ export default function HomeScreen() {
     },
   });
 
+  const { data: statsData } = useQuery({
+    queryKey: ['stats', selectedSeason],
+    queryFn: async () => {
+      const response = await axios.get(`${API_BASE}/stats?season=${selectedSeason}`);
+      return response.data;
+    },
+  });
+
   const { data: adsData } = useQuery({
     queryKey: ['ads'],
     queryFn: async () => {
@@ -65,17 +74,15 @@ export default function HomeScreen() {
     },
   });
 
-  // Calculate stats from data
-  const totalTeams = teamsData?.total || 400;
-  const topTeam = teamsData?.entries?.[0];
-  
-  // Find team with most goals
-  const topGoalTeam = teamsData?.entries?.reduce((max: TeamEntry | null, team: TeamEntry) => 
-    !max || team.goals_for > max.goals_for ? team : max, null);
-  
-  // Find team with best defense (least goals against)
-  const bestDefense = teamsData?.entries?.reduce((min: TeamEntry | null, team: TeamEntry) => 
-    !min || team.goals_against < min.goals_against ? team : min, null);
+  // Use dynamic stats from ALL teams (via /api/stats)
+  const totalTeams = statsData?.total_teams || teamsData?.total || 0;
+  const topTeam = statsData?.top_team || teamsData?.entries?.[0];
+  const topGoalTeam = statsData?.most_goals_team;
+  const bestDefense = statsData?.best_defense_team;
+  const bestGoalDiffTeam = statsData?.best_goal_diff_team;
+
+  // Format large numbers
+  const formatNum = (n: number) => n?.toLocaleString('sv-SE') || '0';
 
   // Get a random team for "Veckans lag"
   const weeklyTeam = teamsData?.entries?.[Math.floor(Math.random() * Math.min(teamsData?.entries?.length || 1, 50))];
