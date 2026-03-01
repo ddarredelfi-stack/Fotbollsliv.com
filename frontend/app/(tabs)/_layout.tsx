@@ -33,6 +33,15 @@ export default function TabLayout() {
         }}
       />
       <Tabs.Screen
+        name="skytteliga"
+        options={{
+          title: 'Skytteliga',
+          tabBarIcon: ({ color, size }) => (
+            <Ionicons name="football" size={size} color={color} />
+          ),
+        }}
+      />
+      <Tabs.Screen
         name="nyheter"
         options={{
           title: 'Nyheter',
@@ -42,20 +51,11 @@ export default function TabLayout() {
         }}
       />
       <Tabs.Screen
-        name="om"
+        name="mer"
         options={{
-          title: 'Om oss',
+          title: 'Mer',
           tabBarIcon: ({ color, size }) => (
-            <Ionicons name="information-circle" size={size} color={color} />
-          ),
-        }}
-      />
-      <Tabs.Screen
-        name="profil"
-        options={{
-          title: 'Profil',
-          tabBarIcon: ({ color, size }) => (
-            <Ionicons name="person" size={size} color={color} />
+            <Ionicons name="menu" size={size} color={color} />
           ),
         }}
       />
@@ -73,7 +73,7 @@ const styles = StyleSheet.create({
     paddingTop: 8,
   },
   tabBarLabel: {
-    fontSize: 11,
+    fontSize: 10,
     fontWeight: '600',
   },
 });

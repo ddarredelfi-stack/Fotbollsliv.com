@@ -1,0 +1,338 @@
+import React from 'react';
+import {
+  View,
+  Text,
+  StyleSheet,
+  ScrollView,
+  TouchableOpacity,
+  Linking,
+} from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { Ionicons } from '@expo/vector-icons';
+import { router } from 'expo-router';
+
+export default function MerScreen() {
+  const openLink = (url: string) => {
+    Linking.openURL(url);
+  };
+
+  return (
+    <SafeAreaView style={styles.container} edges={['top']}>
+      <ScrollView style={styles.scrollView} showsVerticalScrollIndicator={false}>
+        {/* Header */}
+        <View style={styles.header}>
+          <View style={styles.logoContainer}>
+            <Ionicons name="football" size={32} color="#ffc107" />
+          </View>
+          <Text style={styles.headerTitle}>Fotbollsliv.com</Text>
+          <Text style={styles.headerSubtitle}>Sveriges nationella super-maratontabell</Text>
+        </View>
+
+        {/* Menu Items */}
+        <View style={styles.menuSection}>
+          <Text style={styles.sectionTitle}>Navigering</Text>
+          
+          <TouchableOpacity 
+            style={styles.menuItem}
+            onPress={() => router.push('/(tabs)/tabell')}
+          >
+            <View style={styles.menuIcon}>
+              <Ionicons name="trophy" size={20} color="#ffc107" />
+            </View>
+            <View style={styles.menuContent}>
+              <Text style={styles.menuText}>Tabell</Text>
+              <Text style={styles.menuSubtext}>Super-maratontabellen</Text>
+            </View>
+            <Ionicons name="chevron-forward" size={20} color="#6b7280" />
+          </TouchableOpacity>
+          
+          <TouchableOpacity 
+            style={styles.menuItem}
+            onPress={() => router.push('/(tabs)/skytteliga')}
+          >
+            <View style={styles.menuIcon}>
+              <Ionicons name="football" size={20} color="#10b981" />
+            </View>
+            <View style={styles.menuContent}>
+              <Text style={styles.menuText}>Skytteliga</Text>
+              <Text style={styles.menuSubtext}>Topp målskyttar</Text>
+            </View>
+            <Ionicons name="chevron-forward" size={20} color="#6b7280" />
+          </TouchableOpacity>
+          
+          <TouchableOpacity 
+            style={styles.menuItem}
+            onPress={() => router.push('/(tabs)/nyheter')}
+          >
+            <View style={styles.menuIcon}>
+              <Ionicons name="newspaper" size={20} color="#3b82f6" />
+            </View>
+            <View style={styles.menuContent}>
+              <Text style={styles.menuText}>Nyheter</Text>
+              <Text style={styles.menuSubtext}>Senaste från svensk fotboll</Text>
+            </View>
+            <Ionicons name="chevron-forward" size={20} color="#6b7280" />
+          </TouchableOpacity>
+        </View>
+
+        {/* Info Section */}
+        <View style={styles.menuSection}>
+          <Text style={styles.sectionTitle}>Information</Text>
+          
+          <TouchableOpacity 
+            style={styles.menuItem}
+            onPress={() => openLink('https://www.fotbollsliv.com/om')}
+          >
+            <View style={styles.menuIcon}>
+              <Ionicons name="information-circle" size={20} color="#8b5cf6" />
+            </View>
+            <View style={styles.menuContent}>
+              <Text style={styles.menuText}>Om oss</Text>
+              <Text style={styles.menuSubtext}>Lär känna Fotbollsliv</Text>
+            </View>
+            <Ionicons name="chevron-forward" size={20} color="#6b7280" />
+          </TouchableOpacity>
+          
+          <TouchableOpacity 
+            style={styles.menuItem}
+            onPress={() => openLink('https://www.fotbollsliv.com/blogg')}
+          >
+            <View style={styles.menuIcon}>
+              <Ionicons name="document-text" size={20} color="#f59e0b" />
+            </View>
+            <View style={styles.menuContent}>
+              <Text style={styles.menuText}>Blogg</Text>
+              <Text style={styles.menuSubtext}>Nyheter och analyser</Text>
+            </View>
+            <Ionicons name="chevron-forward" size={20} color="#6b7280" />
+          </TouchableOpacity>
+          
+          <TouchableOpacity 
+            style={styles.menuItem}
+            onPress={() => openLink('https://www.fotbollsliv.com/kontakt')}
+          >
+            <View style={styles.menuIcon}>
+              <Ionicons name="mail" size={20} color="#06b6d4" />
+            </View>
+            <View style={styles.menuContent}>
+              <Text style={styles.menuText}>Kontakt</Text>
+              <Text style={styles.menuSubtext}>Hör av dig till oss</Text>
+            </View>
+            <Ionicons name="chevron-forward" size={20} color="#6b7280" />
+          </TouchableOpacity>
+        </View>
+
+        {/* Advertise Section */}
+        <View style={styles.menuSection}>
+          <Text style={styles.sectionTitle}>Företag</Text>
+          
+          <TouchableOpacity 
+            style={[styles.menuItem, styles.advertiseItem]}
+            onPress={() => openLink('https://www.fotbollsliv.com/annonsera')}
+          >
+            <View style={[styles.menuIcon, styles.advertiseIcon]}>
+              <Ionicons name="megaphone" size={20} color="#0a1628" />
+            </View>
+            <View style={styles.menuContent}>
+              <Text style={[styles.menuText, styles.advertiseText]}>Annonsera</Text>
+              <Text style={styles.menuSubtext}>Nå svensk fotbolls engagerade publik</Text>
+            </View>
+            <Ionicons name="chevron-forward" size={20} color="#ffc107" />
+          </TouchableOpacity>
+        </View>
+
+        {/* External Links */}
+        <View style={styles.menuSection}>
+          <Text style={styles.sectionTitle}>Externa länkar</Text>
+          
+          <TouchableOpacity 
+            style={styles.menuItem}
+            onPress={() => openLink('https://www.fotbollsliv.com')}
+          >
+            <View style={styles.menuIcon}>
+              <Ionicons name="globe" size={20} color="#10b981" />
+            </View>
+            <View style={styles.menuContent}>
+              <Text style={styles.menuText}>Fotbollsliv.com</Text>
+              <Text style={styles.menuSubtext}>Öppna hemsidan</Text>
+            </View>
+            <Ionicons name="open-outline" size={20} color="#6b7280" />
+          </TouchableOpacity>
+          
+          <TouchableOpacity 
+            style={styles.menuItem}
+            onPress={() => openLink('https://vampli.com')}
+          >
+            <View style={styles.menuIcon}>
+              <Ionicons name="star" size={20} color="#f59e0b" />
+            </View>
+            <View style={styles.menuContent}>
+              <Text style={styles.menuText}>Vår sponsor: Vampli</Text>
+              <Text style={styles.menuSubtext}>Besök vår partner</Text>
+            </View>
+            <Ionicons name="open-outline" size={20} color="#6b7280" />
+          </TouchableOpacity>
+        </View>
+
+        {/* Stats Summary */}
+        <View style={styles.statsSection}>
+          <View style={styles.statCard}>
+            <Text style={styles.statNumber}>400+</Text>
+            <Text style={styles.statLabel}>Lag</Text>
+          </View>
+          <View style={styles.statCard}>
+            <Text style={styles.statNumber}>6</Text>
+            <Text style={styles.statLabel}>Divisioner</Text>
+          </View>
+          <View style={styles.statCard}>
+            <Text style={styles.statNumber}>395</Text>
+            <Text style={styles.statLabel}>Målskyttar</Text>
+          </View>
+        </View>
+
+        {/* Footer */}
+        <View style={styles.footer}>
+          <Text style={styles.footerText}>© 2025 Fotbollsliv.com</Text>
+          <Text style={styles.footerSubtext}>Alla rättigheter förbehållna</Text>
+          <Text style={styles.versionText}>App version 1.0.0</Text>
+        </View>
+      </ScrollView>
+    </SafeAreaView>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+    backgroundColor: '#0a1628',
+  },
+  scrollView: {
+    flex: 1,
+  },
+  header: {
+    alignItems: 'center',
+    paddingVertical: 32,
+    paddingHorizontal: 16,
+  },
+  logoContainer: {
+    width: 64,
+    height: 64,
+    borderRadius: 32,
+    backgroundColor: '#1e3a5f',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 12,
+  },
+  headerTitle: {
+    color: '#ffffff',
+    fontSize: 22,
+    fontWeight: 'bold',
+    marginBottom: 4,
+  },
+  headerSubtitle: {
+    color: '#9ca3af',
+    fontSize: 13,
+  },
+  menuSection: {
+    paddingHorizontal: 16,
+    marginBottom: 24,
+  },
+  sectionTitle: {
+    color: '#9ca3af',
+    fontSize: 12,
+    fontWeight: '600',
+    marginBottom: 12,
+    marginLeft: 4,
+    textTransform: 'uppercase',
+    letterSpacing: 1,
+  },
+  menuItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#0f172a',
+    borderRadius: 12,
+    padding: 14,
+    marginBottom: 8,
+    borderWidth: 1,
+    borderColor: '#1e3a5f',
+  },
+  advertiseItem: {
+    borderColor: '#ffc107',
+    backgroundColor: '#1e3a5f',
+  },
+  menuIcon: {
+    width: 40,
+    height: 40,
+    borderRadius: 10,
+    backgroundColor: '#1e293b',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: 14,
+  },
+  advertiseIcon: {
+    backgroundColor: '#ffc107',
+  },
+  menuContent: {
+    flex: 1,
+  },
+  menuText: {
+    color: '#ffffff',
+    fontSize: 15,
+    fontWeight: '600',
+  },
+  advertiseText: {
+    color: '#ffc107',
+  },
+  menuSubtext: {
+    color: '#6b7280',
+    fontSize: 12,
+    marginTop: 2,
+  },
+  statsSection: {
+    flexDirection: 'row',
+    paddingHorizontal: 16,
+    gap: 10,
+    marginBottom: 24,
+  },
+  statCard: {
+    flex: 1,
+    backgroundColor: '#0f172a',
+    borderRadius: 12,
+    padding: 16,
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: '#1e3a5f',
+  },
+  statNumber: {
+    color: '#ffc107',
+    fontSize: 22,
+    fontWeight: 'bold',
+  },
+  statLabel: {
+    color: '#9ca3af',
+    fontSize: 11,
+    marginTop: 4,
+  },
+  footer: {
+    alignItems: 'center',
+    paddingVertical: 24,
+    paddingHorizontal: 16,
+    borderTopWidth: 1,
+    borderTopColor: '#1e3a5f',
+  },
+  footerText: {
+    color: '#ffffff',
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  footerSubtext: {
+    color: '#6b7280',
+    fontSize: 11,
+    marginTop: 4,
+  },
+  versionText: {
+    color: '#4b5563',
+    fontSize: 10,
+    marginTop: 8,
+  },
+});
