@@ -175,12 +175,19 @@ async def get_stats(season: int = Query(2025)):
             "matches_played": t.get("matches_played"),
         }
 
+    # Count teams per division
+    division_counts = {}
+    for e in entries:
+        div = e.get("division", "Okänd")
+        division_counts[div] = division_counts.get(div, 0) + 1
+
     return {
         "total_teams": total_teams,
         "total_goals": total_goals,
         "total_matches": total_matches,
         "divisions": len(divisions),
         "division_names": sorted(divisions),
+        "division_counts": division_counts,
         "season_started": total_matches > 0,
         "top_team": safe_team(top_team),
         "most_goals_team": safe_team(most_goals_team),
