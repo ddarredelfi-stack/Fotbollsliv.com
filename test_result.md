@@ -101,3 +101,135 @@
 #====================================================================================================
 # Testing Data - Main Agent and testing sub agent both should log testing data below this section
 #====================================================================================================
+
+user_problem_statement: "Build a mobile app (Expo) that fetches data from external backend at https://skytteliga-stats.preview.emergentagent.com/api. Endpoints: /api/marathon-table, /api/top-scorers, /api/ads, /api/auth/login, /api/auth/register - displaying Swedish football statistics"
+
+backend:
+  - task: "External API - Marathon Table"
+    implemented: true
+    working: "NA"
+    file: "External API at https://skytteliga-stats.preview.emergentagent.com/api/marathon-table"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: true
+    status_history:
+      - working: "NA"
+        agent: "main"
+        comment: "External API - need to verify it's accessible and returns expected data"
+
+  - task: "External API - Top Scorers"
+    implemented: true
+    working: "NA"
+    file: "External API at https://skytteliga-stats.preview.emergentagent.com/api/top-scorers"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: true
+    status_history:
+      - working: "NA"
+        agent: "main"
+        comment: "External API - need to verify it's accessible and returns expected data"
+
+  - task: "External API - Auth Login"
+    implemented: true
+    working: "NA"
+    file: "External API at https://skytteliga-stats.preview.emergentagent.com/api/auth/login"
+    stuck_count: 0
+    priority: "medium"
+    needs_retesting: true
+    status_history:
+      - working: "NA"
+        agent: "main"
+        comment: "External API - need to verify login endpoint"
+
+  - task: "External API - Auth Register"
+    implemented: true
+    working: "NA"
+    file: "External API at https://skytteliga-stats.preview.emergentagent.com/api/auth/register"
+    stuck_count: 0
+    priority: "medium"
+    needs_retesting: true
+    status_history:
+      - working: "NA"
+        agent: "main"
+        comment: "External API - need to verify register endpoint"
+
+frontend:
+  - task: "Home Screen - Dashboard"
+    implemented: true
+    working: true
+    file: "/app/frontend/app/(tabs)/index.tsx"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+      - working: true
+        agent: "main"
+        comment: "Home screen implemented with app header, season badge, previews of marathon table and top scorers, stats summary. Verified via screenshot."
+
+  - task: "Marathon Table Screen"
+    implemented: true
+    working: true
+    file: "/app/frontend/app/(tabs)/marathon.tsx"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+      - working: true
+        agent: "main"
+        comment: "Marathon table screen with division filter, team cards showing rank, stats (S/V/O/F/MS), weighted points, and pagination. Verified via screenshot."
+
+  - task: "Top Scorers Screen"
+    implemented: true
+    working: true
+    file: "/app/frontend/app/(tabs)/scorers.tsx"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+      - working: true
+        agent: "main"
+        comment: "Top scorers screen with division filter, player cards showing goals, matches, goals/match ratio, weighted goals. Verified via screenshot."
+
+  - task: "Profile/Auth Screen"
+    implemented: true
+    working: true
+    file: "/app/frontend/app/(tabs)/profile.tsx"
+    stuck_count: 0
+    priority: "medium"
+    needs_retesting: false
+    status_history:
+      - working: true
+        agent: "main"
+        comment: "Profile screen with login/register forms, guest info. Verified via screenshot."
+
+  - task: "Tab Navigation"
+    implemented: true
+    working: true
+    file: "/app/frontend/app/(tabs)/_layout.tsx"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+      - working: true
+        agent: "main"
+        comment: "Bottom tab navigation with 4 tabs: Hem, Maratontabell, Skytteligan, Profil. Verified via screenshots."
+
+metadata:
+  created_by: "main_agent"
+  version: "1.0"
+  test_sequence: 1
+  run_ui: false
+
+test_plan:
+  current_focus:
+    - "External API - Marathon Table"
+    - "External API - Top Scorers"
+    - "External API - Auth Login"
+    - "External API - Auth Register"
+  stuck_tasks: []
+  test_all: false
+  test_priority: "high_first"
+
+agent_communication:
+  - agent: "main"
+    message: "MVP implemented with all 4 screens. External APIs from https://skytteliga-stats.preview.emergentagent.com/api are being consumed. Frontend verified via screenshots showing data loading correctly. Need backend testing to verify API endpoints are accessible and return expected data."
