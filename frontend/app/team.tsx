@@ -38,6 +38,8 @@ function StatCard({ label, value, color }: { label: string; value: string | numb
 
 export default function TeamScreen() {
   const { name, season = '2025' } = useLocalSearchParams<{ name: string; season?: string }>();
+  const { user, followTeam, unfollowTeam, isFollowing } = useAuth();
+  const [followLoading, setFollowLoading] = useState(false);
 
   const { data: team, isLoading, error } = useQuery({
     queryKey: ['team-detail', name, season],
