@@ -50,7 +50,7 @@ export default function LoginScreen() {
         setSuccess(`Välkommen tillbaka, ${res.data.user?.username || res.data.user?.email}!`);
         showAlert('Inloggad', 'Du är nu inloggad!');
       } else {
-        const res = await axios.post(`${API_BASE}/auth/register`, { email, password, username });
+        const res = await axios.post(`${API_BASE}/auth/register`, { email, password, name: username });
         setSuccess('Konto skapat! Du kan nu logga in.');
         setIsLogin(true);
         setPassword('');
@@ -97,12 +97,12 @@ export default function LoginScreen() {
         <View style={styles.formCard}>
           {!isLogin && (
             <View style={styles.inputGroup}>
-              <Text style={styles.inputLabel}>Användarnamn</Text>
+              <Text style={styles.inputLabel}>Namn</Text>
               <View style={styles.inputRow}>
                 <Ionicons name="person-outline" size={18} color="#6b7280" />
                 <TextInput
                   style={styles.input}
-                  placeholder="Ditt användarnamn"
+                  placeholder="Ditt namn"
                   placeholderTextColor="#6b7280"
                   value={username}
                   onChangeText={setUsername}
