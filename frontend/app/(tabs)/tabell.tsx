@@ -327,7 +327,7 @@ export default function TabellScreen() {
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
       <FlatList
-        data={data?.entries || []}
+        data={displayEntries}
         renderItem={renderTeamItem}
         keyExtractor={(item, index) => `${item.team_id}-${index}`}
         ListHeaderComponent={renderHeader}
