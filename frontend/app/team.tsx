@@ -138,6 +138,48 @@ export default function TeamScreen() {
               </View>
             </View>
 
+            {/* Follow Team Button */}
+            {user && team.team_id && (
+              <TouchableOpacity
+                style={[
+                  styles.followBtn,
+                  isFollowing(team.team_id) && styles.followBtnActive,
+                  followLoading && { opacity: 0.6 },
+                ]}
+                disabled={followLoading}
+                onPress={async () => {
+                  setFollowLoading(true);
+                  try {
+                    if (isFollowing(team.team_id)) {
+                      await unfollowTeam(team.team_id);
+                    } else {
+                      await followTeam(team.team_id);
+                    }
+                  } catch {} finally { setFollowLoading(false); }
+                }}
+                data-testid="follow-team-btn"
+              >
+                <Ionicons
+                  name={isFollowing(team.team_id) ? 'heart' : 'heart-outline'}
+                  size={18}
+                  color={isFollowing(team.team_id) ? '#ef4444' : '#ffc107'}
+                />
+                <Text style={[styles.followBtnText, isFollowing(team.team_id) && styles.followBtnTextActive]}>
+                  {followLoading ? 'Laddar...' : isFollowing(team.team_id) ? 'Slutar följa' : 'Följ lag'}
+                </Text>
+              </TouchableOpacity>
+            )}
+            {!user && (
+              <TouchableOpacity
+                style={styles.loginPromptBtn}
+                onPress={() => router.push('/login')}
+                data-testid="login-to-follow-btn"
+              >
+                <Ionicons name="heart-outline" size={16} color="#6b7280" />
+                <Text style={styles.loginPromptText}>Logga in för att följa laget</Text>
+              </TouchableOpacity>
+            )}
+
             {/* Key Stats */}
             <View style={styles.keyStatsRow}>
               <View style={styles.keyStat}>
