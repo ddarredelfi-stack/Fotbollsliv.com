@@ -13,7 +13,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useQuery } from '@tanstack/react-query';
 import axios from 'axios';
-import { API_BASE } from '../config';
+import { API_BASE } from '../../lib/config';
 
 const AVAILABLE_SEASONS = [2026, 2025, 2024, 2023, 2022, 2021, 2020];
 
