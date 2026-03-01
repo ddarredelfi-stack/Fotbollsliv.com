@@ -79,7 +79,11 @@ export default function TabellScreen() {
     const isTopThree = item.rank <= 3;
     
     return (
-      <View style={[styles.teamCard, isTopThree && styles.topThreeCard]}>
+      <TouchableOpacity 
+        style={[styles.teamCard, isTopThree && styles.topThreeCard]}
+        onPress={() => router.push(`/team?name=${encodeURIComponent(item.team_name)}&season=${selectedSeason}`)}
+        data-testid={`team-card-${item.rank}`}
+      >
         <View style={styles.teamRow}>
           <View style={[styles.rankContainer, isTopThree && styles.topThreeRank]}>
             <Text style={[styles.rankNumber, isTopThree && styles.topThreeRankText]}>
