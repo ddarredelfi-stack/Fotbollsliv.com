@@ -1,40 +1,47 @@
-# Skytteliga Stats - Fotbollsliv.com App
+# Fotbollsliv App
 
 ## Original Problem Statement
-Build a mobile application for Swedish football statistics, "Skytteliga Stats", that mirrors the content and functionality of www.fotbollsliv.com.
+Build a mobile application for Swedish football statistics, mirroring fotbollsliv.com.
 
 ## Architecture
 - **Frontend**: React Native (Expo) with expo-router, TypeScript, React Context API
-- **Backend**: FastAPI (Python) acting as caching proxy for fotbollsliv.com API
-- **Data Source**: Live API proxy from www.fotbollsliv.com
-- **Auth**: Proxied to fotbollsliv.com backend
-
-## App Store Configuration (Complete - Mar 2026)
-- App name: **Fotbollsliv**
-- Bundle ID: **com.fotbollsliv.app** (iOS & Android)
-- Custom app icon & splash screen generated (navy #0F172A + gold #FECC00)
-- EAS build profiles: development, preview, production
-- `app.json` and `eas.json` configured
-
-### Steps for user to publish:
-1. Create account at expo.dev
-2. Run `npx eas-cli login`
-3. Run `npx eas build --platform all`
-4. For iOS: Apple Developer ($99/yr), then `npx eas submit -p ios`
-5. For Android: Google Play ($25), then `npx eas submit -p android`
-6. Replace placeholder values in eas.json (Apple ID, Team ID, etc.)
+- **Backend**: FastAPI (Python) caching proxy for fotbollsliv.com API
+- **Database**: MongoDB (push tokens, team snapshots)
+- **Auth**: Proxied to fotbollsliv.com
+- **Notifications**: Expo Push Notifications + local notifications
 
 ## Implemented Features
-- Home page with dynamic stats from ALL 690 teams
-- Marathon Table with search, pagination, pull-to-refresh
-- Top Scorers with search, Division 4 filter, 994 players
-- Auth (login/register/follow team) proxied to fotbollsliv.com
+
+### Core
+- Home, Marathon Table, Top Scorers, News, Team Details, Compare Teams
+- Blog, About Us, Contact, Search, Real ads from API
+- Dynamic stats from ALL 690 teams (no hardcoded values)
+- Division 4 support across all features
+
+### Auth & User Features
+- Login/Register (proxied), Follow/Unfollow Team, Auth-aware UI
+
+### Push Notifications (Mar 2026)
+- Backend: /api/notifications/register, update-teams, check-updates, send-push
+- Frontend: NotificationProvider context, toggle in Mer tab
+- Detects stat changes (= matches played) via MongoDB snapshots
+- Expo Push API for native iOS/Android delivery
+- Web: UI renders but push not supported (Expo limitation)
+
+### App Store Ready (Mar 2026)
+- app.json: "Fotbollsliv", bundle ID com.fotbollsliv.app
+- eas.json: Build profiles for development, preview, production
+- Custom app icon and splash screen (navy + gold branding)
 - Google Analytics 4 (G-YF6Y4F8S4R)
-- News, Blog, Team details, Compare teams, Contact, About Us
+
+## Testing
+- Backend: 26/26 tests passed (iteration 2)
+- Frontend: 100% - all pages verified
+- Reports: /app/test_reports/iteration_1.json, iteration_2.json
 
 ## Known API Limitation
-Website: 1044 scorers, API: 994. ~50 players exist in website DB but not API.
+Website: 1044 scorers, API: 994. ~50 players in website DB not accessible via API.
 
 ## Backlog
-- P2: Notification settings
+- P2: Notification settings granularity
 - P3: Backend caching review
