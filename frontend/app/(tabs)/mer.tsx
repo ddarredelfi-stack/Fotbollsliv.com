@@ -307,20 +307,6 @@ export default function MerScreen() {
             </View>
             <Ionicons name="open-outline" size={20} color="#6b7280" />
           </TouchableOpacity>
-          
-          <TouchableOpacity 
-            style={styles.menuItem}
-            onPress={() => openLink('https://vampli.com')}
-          >
-            <View style={styles.menuIcon}>
-              <Ionicons name="star" size={20} color="#f59e0b" />
-            </View>
-            <View style={styles.menuContent}>
-              <Text style={styles.menuText}>Vår sponsor: Vampli</Text>
-              <Text style={styles.menuSubtext}>Besök vår partner</Text>
-            </View>
-            <Ionicons name="open-outline" size={20} color="#6b7280" />
-          </TouchableOpacity>
         </View>
 
         {/* Stats Summary */}
