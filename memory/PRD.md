@@ -6,33 +6,35 @@ Build a mobile application for Swedish football statistics, "Skytteliga Stats", 
 ## Architecture
 - **Frontend**: React Native (Expo) with expo-router, TypeScript, React Context API
 - **Backend**: FastAPI (Python) acting as caching proxy for fotbollsliv.com API
-- **Data Source**: Live API proxy from www.fotbollsliv.com (no local DB for app data)
-- **Auth**: Proxied to fotbollsliv.com backend via session tokens
+- **Data Source**: Live API proxy from www.fotbollsliv.com
+- **Auth**: Proxied to fotbollsliv.com backend
 
-## What's Been Implemented
+## App Store Configuration (Complete - Mar 2026)
+- App name: **Fotbollsliv**
+- Bundle ID: **com.fotbollsliv.app** (iOS & Android)
+- Custom app icon & splash screen generated (navy #0F172A + gold #FECC00)
+- EAS build profiles: development, preview, production
+- `app.json` and `eas.json` configured
 
-### Core Features (Complete)
-- Home page with dynamic stats from /api/stats (no hardcoded values)
-- Marathon Table with search, pagination, division/season filters, pull-to-refresh
-- Top Scorers (Skytteliga) with search, Division 4 filter, computed stats, pull-to-refresh
-- News feed, Team detail pages, Compare Teams, Blog, About Us, Contact
-- Real advertisements from API, Google Analytics 4 (G-YF6Y4F8S4R)
+### Steps for user to publish:
+1. Create account at expo.dev
+2. Run `npx eas-cli login`
+3. Run `npx eas build --platform all`
+4. For iOS: Apple Developer ($99/yr), then `npx eas submit -p ios`
+5. For Android: Google Play ($25), then `npx eas submit -p android`
+6. Replace placeholder values in eas.json (Apple ID, Team ID, etc.)
 
-### Authentication & User Features (Complete)
-- Login/Register proxied to fotbollsliv.com
-- Follow/Unfollow Team on team detail pages
-- Auth-aware "Mer" tab with profile/logout
-
-### Data Accuracy (Complete - Mar 2026)
-- All stats computed from ALL teams (690) and ALL scorers (994)
-- Top-scorers uses limit=2000 for full dataset
-- Skytteliga shows: Skyttar, Totala mål, Divisioner, Unika lag
-- Search in skytteliga ("Sök spelare eller lag...")
-- Division 4 added to all filters
+## Implemented Features
+- Home page with dynamic stats from ALL 690 teams
+- Marathon Table with search, pagination, pull-to-refresh
+- Top Scorers with search, Division 4 filter, 994 players
+- Auth (login/register/follow team) proxied to fotbollsliv.com
+- Google Analytics 4 (G-YF6Y4F8S4R)
+- News, Blog, Team details, Compare teams, Contact, About Us
 
 ## Known API Limitation
-Website: 1044 scorers, API: 994. ~50 players with fewer goals exist in website database but not API.
+Website: 1044 scorers, API: 994. ~50 players exist in website DB but not API.
 
-## Prioritized Backlog
+## Backlog
 - P2: Notification settings
 - P3: Backend caching review
