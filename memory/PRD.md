@@ -24,48 +24,34 @@ Build a mobile application for Swedish football statistics, "Skytteliga Stats", 
 
 ### Authentication & User Features (Complete - Feb 2026)
 - Login/Register with proxied auth to fotbollsliv.com
-- Auth context (AuthContext) with token persistence via AsyncStorage
-- Profile page showing user info and followed teams count
+- Auth context with token persistence via AsyncStorage
 - "Follow/Unfollow Team" button on team detail pages
-- Login prompt for non-authenticated users on team pages
-- Auth-aware "Mer" (More) tab showing user profile or login button
-- Logout functionality
+- Auth-aware "Mer" tab with profile/logout
+- Login prompt for non-authenticated users
 
-### Data Freshness (Complete - Feb 2026)
-- Pull-to-refresh on Home, Tabell, and Skytteliga screens
-- Server-side caching with configurable TTL per endpoint
+### Data Accuracy (Complete - Mar 2026)
+- All home page stats dynamic from /api/stats (no hardcoded values)
+- Highlights (Flest mål, Bäst försvar, Bäst målskillnad) computed from ALL 690 teams
+- Division counts dynamic from API
+- Top-scorers fetches ALL players (994 vs previous 500) via limit=2000
+- Skytteliga shows 4 stats: Skyttar, Totala mål, Divisioner, Unika lag
+- Division 4 added to skytteliga filter
 
-### Data Accuracy Fix (Complete - Mar 2026)
-- All stats (Flest mål, Bäst försvar, Bäst målskillnad) computed from ALL 690 teams via /api/stats
-- Dynamic overall stats (total goals, matches, divisions) - no more hardcoded values
-- Dynamic division counts in "Lag per division" section
-- Enhanced /api/stats endpoint returns top team, most goals, best defense, best goal diff, best win pct, division counts
+### Other Features
+- Pull-to-refresh on Home, Tabell, Skytteliga
+- Google Analytics 4 (G-YF6Y4F8S4R)
 
-### Analytics (Complete - Feb 2026)
-- Google Analytics 4 integrated with Measurement ID G-YF6Y4F8S4R
+## Known API Limitation
+Website shows 1044 scorers, API returns 994. Difference (50 players) exists in website database but not accessible via API. App accurately reflects API data.
 
 ## Prioritized Backlog
-
-### P1 - Pending User Decision
-- Skytteliga count: website shows 395 (5 divisions), app shows 994 (6 divisions). Awaiting user decision on whether to filter Division 4.
-
-### P2 - Future
-- Notification settings from API (user profile page)
-- Backend caching strategy review (consider Redis for production)
+- P2: Notification settings
+- P3: Backend caching review
 
 ## Key Files
-- `backend/server.py` - All API proxy logic, caching, auth endpoints, stats endpoint
-- `frontend/lib/auth.tsx` - AuthContext provider
-- `frontend/lib/config.ts` - Platform-aware API URL
-- `frontend/app/(tabs)/index.tsx` - Home with dynamic stats from /api/stats
-- `frontend/app/(tabs)/tabell.tsx` - Marathon table with search & pull-to-refresh
-- `frontend/app/(tabs)/skytteliga.tsx` - Top scorers with pull-to-refresh
+- `backend/server.py` - API proxy with stats endpoint
+- `frontend/app/(tabs)/index.tsx` - Home with dynamic stats
+- `frontend/app/(tabs)/skytteliga.tsx` - Top scorers with Division 4
 - `frontend/app/(tabs)/mer.tsx` - Auth-aware menu
 - `frontend/app/team.tsx` - Team detail with follow button
-- `frontend/app/login.tsx` - Login/Register page
-- `frontend/app/+html.tsx` - HTML template with GA4
-
-## Testing
-- Backend: 18/18 API tests passing
-- Frontend: All pages verified with screenshots
-- Test report: /app/test_reports/iteration_1.json
+- `frontend/lib/auth.tsx` - AuthContext

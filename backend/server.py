@@ -106,10 +106,22 @@ async def get_marathon_table(
 
 @api_router.get("/top-scorers")
 async def get_top_scorers(division: Optional[str] = None, season: int = Query(2025)):
-    params = {"season": season}
+    params: dict = {"season": season, "limit": 2000}
     if division:
         params["division"] = division
-    return await proxy_get("/top-scorers", params)
+    data = await proxy_get("/top-scorers", params)
+    # Compute accurate stats from ALL players
+    players = data.get("players", [])
+    unique_teams = set(p.get("team_name", "") for p in players)
+    unique_divs = set(p.get("division", "") for p in players)
+    total_goals = sum(p.get("goals", 0) for p in players)
+    data["computed_stats"] = {
+        "total_scorers": len(players),
+        "total_goals": total_goals,
+        "unique_teams": len(unique_teams),
+        "divisions": len(unique_divs),
+    }
+    return data
 
 
 @api_router.get("/ads")

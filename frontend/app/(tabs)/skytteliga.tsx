@@ -36,6 +36,7 @@ const DIVISIONS = [
   { value: 'Division 1', label: 'Division 1' },
   { value: 'Division 2', label: 'Division 2' },
   { value: 'Division 3', label: 'Division 3' },
+  { value: 'Division 4', label: 'Division 4' },
 ];
 
 export default function SkytteligaScreen() {
@@ -120,7 +121,7 @@ export default function SkytteligaScreen() {
         <Ionicons name="chevron-down" size={16} color="#ffc107" />
       </TouchableOpacity>
       
-      <Text style={styles.screenSubtitle}>{data?.total || 0} målskyttar</Text>
+      <Text style={styles.screenSubtitle}>{data?.computed_stats?.total_scorers || data?.total || 0} målskyttar</Text>
       
       {/* Season Picker Modal */}
       <Modal
@@ -207,13 +208,23 @@ export default function SkytteligaScreen() {
       {/* Stats Summary */}
       <View style={styles.summaryContainer}>
         <View style={styles.summaryItem}>
-          <Text style={styles.summaryValue}>{data?.total || '-'}</Text>
-          <Text style={styles.summaryLabel}>Spelare</Text>
+          <Text style={styles.summaryValue}>{data?.computed_stats?.total_scorers || data?.players?.length || '-'}</Text>
+          <Text style={styles.summaryLabel}>Skyttar</Text>
         </View>
         <View style={styles.summaryDivider} />
         <View style={styles.summaryItem}>
-          <Text style={styles.summaryValue}>{data?.divisions?.length || '-'}</Text>
+          <Text style={styles.summaryValue}>{data?.computed_stats?.total_goals?.toLocaleString('sv-SE') || '-'}</Text>
+          <Text style={styles.summaryLabel}>Totala mål</Text>
+        </View>
+        <View style={styles.summaryDivider} />
+        <View style={styles.summaryItem}>
+          <Text style={styles.summaryValue}>{data?.computed_stats?.divisions || '-'}</Text>
           <Text style={styles.summaryLabel}>Divisioner</Text>
+        </View>
+        <View style={styles.summaryDivider} />
+        <View style={styles.summaryItem}>
+          <Text style={styles.summaryValue}>{data?.computed_stats?.unique_teams || '-'}</Text>
+          <Text style={styles.summaryLabel}>Unika lag</Text>
         </View>
       </View>
     </View>
