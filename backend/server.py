@@ -9,19 +9,28 @@ import hashlib
 import json
 from pathlib import Path
 from pydantic import BaseModel
-from typing import Optional
+from typing import Optional, List
 from datetime import datetime, timezone
+from motor.motor_asyncio import AsyncIOMotorClient
 
 ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / '.env')
 
 UPSTREAM_API = "https://www.fotbollsliv.com/api"
+MONGO_URL = os.environ.get("MONGO_URL")
+DB_NAME = os.environ.get("DB_NAME")
 
 app = FastAPI(title="Fotbollsliv API")
 api_router = APIRouter(prefix="/api")
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
+
+# --- MongoDB ---
+mongo_client = AsyncIOMotorClient(MONGO_URL)
+db = mongo_client[DB_NAME]
+push_tokens_col = db["push_tokens"]
+team_snapshots_col = db["team_snapshots"]
 
 
 # --- Cache ---
@@ -350,6 +359,158 @@ async def unfollow_team(request: Request, body: FollowTeamRequest):
     if resp.status_code != 200:
         raise HTTPException(resp.status_code, resp.json().get("detail", "Kunde inte sluta följa laget"))
     return resp.json()
+
+
+# --- Push Notification Models ---
+class PushTokenRequest(BaseModel):
+    push_token: str
+    team_ids: List[str] = []
+
+class NotificationPrefsRequest(BaseModel):
+    push_token: str
+    team_ids: List[str] = []
+    enabled: bool = True
+
+
+# --- Push Notification Endpoints ---
+@api_router.post("/notifications/register")
+async def register_push_token(body: PushTokenRequest):
+    await push_tokens_col.update_one(
+        {"push_token": body.push_token},
+        {"$set": {
+            "push_token": body.push_token,
+            "team_ids": body.team_ids,
+            "enabled": True,
+            "updated_at": datetime.now(timezone.utc).isoformat(),
+        }},
+        upsert=True,
+    )
+    return {"status": "ok", "message": "Push-token registrerad"}
+
+
+@api_router.post("/notifications/update-teams")
+async def update_notification_teams(body: NotificationPrefsRequest):
+    await push_tokens_col.update_one(
+        {"push_token": body.push_token},
+        {"$set": {
+            "team_ids": body.team_ids,
+            "enabled": body.enabled,
+            "updated_at": datetime.now(timezone.utc).isoformat(),
+        }},
+    )
+    return {"status": "ok"}
+
+
+@api_router.post("/notifications/check-updates")
+async def check_team_updates(body: PushTokenRequest):
+    """Check if followed teams have new stats (= played a match)."""
+    if not body.team_ids:
+        return {"updates": [], "message": "Inga lag att bevaka"}
+
+    entries, _ = await fetch_all_teams(2025)
+    team_map = {e.get("team_name", ""): e for e in entries}
+    updates = []
+
+    for team_id in body.team_ids:
+        team = team_map.get(team_id)
+        if not team:
+            continue
+
+        snapshot = await team_snapshots_col.find_one(
+            {"team_name": team_id}, {"_id": 0}
+        )
+        current_matches = team.get("matches_played", 0)
+        current_points = team.get("weighted_points", 0)
+        current_rank = team.get("rank", 0)
+
+        if snapshot:
+            old_matches = snapshot.get("matches_played", 0)
+            old_rank = snapshot.get("rank", 0)
+            if current_matches > old_matches:
+                new_matches = current_matches - old_matches
+                rank_change = old_rank - current_rank
+                rank_text = ""
+                if rank_change > 0:
+                    rank_text = f" och klättrat {rank_change} placeringar till #{current_rank}"
+                elif rank_change < 0:
+                    rank_text = f" och fallit {abs(rank_change)} placeringar till #{current_rank}"
+
+                updates.append({
+                    "team_name": team_id,
+                    "title": f"{team_id} har spelat!",
+                    "body": f"{team_id} har spelat {new_matches} ny(a) match(er){rank_text}. Poäng: {current_points} VP.",
+                    "rank": current_rank,
+                    "matches_played": current_matches,
+                    "points": current_points,
+                })
+
+        # Save current snapshot
+        await team_snapshots_col.update_one(
+            {"team_name": team_id},
+            {"$set": {
+                "team_name": team_id,
+                "matches_played": current_matches,
+                "weighted_points": current_points,
+                "rank": current_rank,
+                "goals_for": team.get("goals_for", 0),
+                "goals_against": team.get("goals_against", 0),
+                "updated_at": datetime.now(timezone.utc).isoformat(),
+            }},
+            upsert=True,
+        )
+
+    return {"updates": updates}
+
+
+@api_router.post("/notifications/send-push")
+async def send_push_notifications():
+    """Trigger push notifications for all registered tokens with updates."""
+    registrations = await push_tokens_col.find(
+        {"enabled": True, "team_ids": {"$ne": []}}, {"_id": 0}
+    ).to_list(1000)
+
+    if not registrations:
+        return {"sent": 0, "message": "Inga registrerade enheter"}
+
+    entries, _ = await fetch_all_teams(2025)
+    team_map = {e.get("team_name", ""): e for e in entries}
+    messages = []
+
+    for reg in registrations:
+        token = reg.get("push_token", "")
+        for team_id in reg.get("team_ids", []):
+            team = team_map.get(team_id)
+            if not team:
+                continue
+            snapshot = await team_snapshots_col.find_one(
+                {"team_name": team_id}, {"_id": 0}
+            )
+            if snapshot and team.get("matches_played", 0) > snapshot.get("matches_played", 0):
+                messages.append({
+                    "to": token,
+                    "title": f"{team_id} har spelat!",
+                    "body": f"Ny match! Poäng: {team.get('weighted_points', 0)} VP, Rank: #{team.get('rank', 0)}",
+                    "data": {"team_name": team_id},
+                    "sound": "default",
+                })
+
+    # Send via Expo Push API
+    sent = 0
+    if messages:
+        async with httpx.AsyncClient(timeout=15) as client:
+            for i in range(0, len(messages), 100):
+                batch = messages[i:i+100]
+                try:
+                    resp = await client.post(
+                        "https://exp.host/--/api/v2/push/send",
+                        json=batch,
+                        headers={"Content-Type": "application/json"},
+                    )
+                    sent += len(batch)
+                except Exception as e:
+                    logger.error(f"Push send error: {e}")
+
+    return {"sent": sent, "total_registrations": len(registrations)}
 
 
 app.include_router(api_router)

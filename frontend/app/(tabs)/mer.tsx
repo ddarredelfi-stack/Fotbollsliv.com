@@ -11,9 +11,11 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { useAuth } from '../../lib/auth';
+import { useNotifications } from '../../lib/notifications';
 
 export default function MerScreen() {
   const { user, logout } = useAuth();
+  const { notificationsEnabled, toggleNotifications, checkForUpdates } = useNotifications();
 
   const openLink = (url: string) => {
     Linking.openURL(url);
@@ -207,6 +209,65 @@ export default function MerScreen() {
               </View>
               <Ionicons name="chevron-forward" size={20} color="#6b7280" />
             </TouchableOpacity>
+          )}
+        </View>
+
+        {/* Notification Section */}
+        <View style={styles.menuSection}>
+          <Text style={styles.sectionTitle}>Notiser</Text>
+          
+          <TouchableOpacity
+            style={styles.menuItem}
+            onPress={toggleNotifications}
+            data-testid="toggle-notifications-btn"
+          >
+            <View style={[styles.menuIcon, { backgroundColor: notificationsEnabled ? '#065f46' : '#1e293b' }]}>
+              <Ionicons
+                name={notificationsEnabled ? 'notifications' : 'notifications-off-outline'}
+                size={20}
+                color={notificationsEnabled ? '#10b981' : '#6b7280'}
+              />
+            </View>
+            <View style={styles.menuContent}>
+              <Text style={styles.menuText}>Push-notiser</Text>
+              <Text style={styles.menuSubtext}>
+                {notificationsEnabled ? 'Aktiverat — du får notiser om dina lag' : 'Avaktiverat — aktivera för att bevaka lag'}
+              </Text>
+            </View>
+            <View style={[styles.toggleDot, notificationsEnabled && styles.toggleDotActive]} />
+          </TouchableOpacity>
+
+          {user && user.followed_teams?.length > 0 && (
+            <TouchableOpacity
+              style={styles.menuItem}
+              onPress={async () => {
+                const updates = await checkForUpdates();
+                if (updates.length === 0) {
+                  // Show inline message
+                }
+              }}
+              data-testid="check-updates-btn"
+            >
+              <View style={[styles.menuIcon, { backgroundColor: '#1e293b' }]}>
+                <Ionicons name="refresh" size={20} color="#ffc107" />
+              </View>
+              <View style={styles.menuContent}>
+                <Text style={styles.menuText}>Kolla uppdateringar</Text>
+                <Text style={styles.menuSubtext}>Har dina {user.followed_teams.length} följda lag spelat?</Text>
+              </View>
+            </TouchableOpacity>
+          )}
+
+          {!user && (
+            <View style={[styles.menuItem, { opacity: 0.6 }]}>
+              <View style={[styles.menuIcon, { backgroundColor: '#1e293b' }]}>
+                <Ionicons name="information-circle-outline" size={20} color="#6b7280" />
+              </View>
+              <View style={styles.menuContent}>
+                <Text style={[styles.menuText, { color: '#6b7280' }]}>Logga in och följ lag</Text>
+                <Text style={styles.menuSubtext}>för att få notiser om matcher</Text>
+              </View>
+            </View>
           )}
         </View>
 
@@ -422,5 +483,16 @@ const styles = StyleSheet.create({
     color: '#4b5563',
     fontSize: 10,
     marginTop: 8,
+  },
+  toggleDot: {
+    width: 36,
+    height: 20,
+    borderRadius: 10,
+    backgroundColor: '#374151',
+    justifyContent: 'center',
+    paddingHorizontal: 2,
+  },
+  toggleDotActive: {
+    backgroundColor: '#065f46',
   },
 });
