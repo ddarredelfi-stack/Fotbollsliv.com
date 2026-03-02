@@ -12,46 +12,27 @@ Build a mobile application for Swedish football statistics, "Skytteliga Stats", 
 ## What's Been Implemented
 
 ### Core Features (Complete)
-- Home page with hero section, season selector, team stats, weekly highlights
+- Home page with dynamic stats from /api/stats (no hardcoded values)
 - Marathon Table with search, pagination, division/season filters, pull-to-refresh
-- Top Scorers (Skytteliga) with division/season filters, pull-to-refresh
-- News feed from Swedish sports media
-- Team detail pages with full stats (clickable from all lists)
-- Compare Teams feature
-- Blog, About Us, Contact pages
-- Real advertisement display from API
-- Search functionality in tables
+- Top Scorers (Skytteliga) with search, Division 4 filter, computed stats, pull-to-refresh
+- News feed, Team detail pages, Compare Teams, Blog, About Us, Contact
+- Real advertisements from API, Google Analytics 4 (G-YF6Y4F8S4R)
 
-### Authentication & User Features (Complete - Feb 2026)
-- Login/Register with proxied auth to fotbollsliv.com
-- Auth context with token persistence via AsyncStorage
-- "Follow/Unfollow Team" button on team detail pages
+### Authentication & User Features (Complete)
+- Login/Register proxied to fotbollsliv.com
+- Follow/Unfollow Team on team detail pages
 - Auth-aware "Mer" tab with profile/logout
-- Login prompt for non-authenticated users
 
 ### Data Accuracy (Complete - Mar 2026)
-- All home page stats dynamic from /api/stats (no hardcoded values)
-- Highlights (Flest mål, Bäst försvar, Bäst målskillnad) computed from ALL 690 teams
-- Division counts dynamic from API
-- Top-scorers fetches ALL players (994 vs previous 500) via limit=2000
-- Skytteliga shows 4 stats: Skyttar, Totala mål, Divisioner, Unika lag
-- Division 4 added to skytteliga filter
-
-### Other Features
-- Pull-to-refresh on Home, Tabell, Skytteliga
-- Google Analytics 4 (G-YF6Y4F8S4R)
+- All stats computed from ALL teams (690) and ALL scorers (994)
+- Top-scorers uses limit=2000 for full dataset
+- Skytteliga shows: Skyttar, Totala mål, Divisioner, Unika lag
+- Search in skytteliga ("Sök spelare eller lag...")
+- Division 4 added to all filters
 
 ## Known API Limitation
-Website shows 1044 scorers, API returns 994. Difference (50 players) exists in website database but not accessible via API. App accurately reflects API data.
+Website: 1044 scorers, API: 994. ~50 players with fewer goals exist in website database but not API.
 
 ## Prioritized Backlog
 - P2: Notification settings
 - P3: Backend caching review
-
-## Key Files
-- `backend/server.py` - API proxy with stats endpoint
-- `frontend/app/(tabs)/index.tsx` - Home with dynamic stats
-- `frontend/app/(tabs)/skytteliga.tsx` - Top scorers with Division 4
-- `frontend/app/(tabs)/mer.tsx` - Auth-aware menu
-- `frontend/app/team.tsx` - Team detail with follow button
-- `frontend/lib/auth.tsx` - AuthContext

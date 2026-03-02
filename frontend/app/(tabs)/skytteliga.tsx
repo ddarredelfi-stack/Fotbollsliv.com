@@ -1,4 +1,4 @@
-import React, { useState, useCallback } from 'react';
+import React, { useState, useCallback, useMemo } from 'react';
 import {
   View,
   Text,
@@ -8,6 +8,7 @@ import {
   ActivityIndicator,
   RefreshControl,
   Modal,
+  TextInput,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -44,6 +45,7 @@ export default function SkytteligaScreen() {
   const [selectedSeason, setSelectedSeason] = useState(2025);
   const [showDivisionPicker, setShowDivisionPicker] = useState(false);
   const [showSeasonPicker, setShowSeasonPicker] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
 
   const { data, isLoading, refetch, isRefetching } = useQuery({
     queryKey: ['top-scorers', selectedDivision, selectedSeason],
@@ -57,6 +59,16 @@ export default function SkytteligaScreen() {
       return response.data;
     },
   });
+
+  const filteredPlayers = useMemo(() => {
+    const players = data?.players || [];
+    if (!searchQuery.trim()) return players;
+    const q = searchQuery.toLowerCase();
+    return players.filter((p: PlayerEntry) =>
+      p.player_name.toLowerCase().includes(q) ||
+      p.team_name.toLowerCase().includes(q)
+    );
+  }, [data?.players, searchQuery]);
 
   const onRefresh = useCallback(() => {
     refetch();
@@ -122,6 +134,27 @@ export default function SkytteligaScreen() {
       </TouchableOpacity>
       
       <Text style={styles.screenSubtitle}>{data?.computed_stats?.total_scorers || data?.total || 0} målskyttar</Text>
+      
+      {/* Search Bar */}
+      <View style={styles.searchContainer}>
+        <Ionicons name="search" size={18} color="#6b7280" />
+        <TextInput
+          style={styles.searchInput}
+          placeholder="Sök spelare eller lag..."
+          placeholderTextColor="#6b7280"
+          value={searchQuery}
+          onChangeText={setSearchQuery}
+          data-testid="search-player-input"
+        />
+        {searchQuery.length > 0 && (
+          <TouchableOpacity onPress={() => setSearchQuery('')} data-testid="clear-search-btn">
+            <Ionicons name="close-circle" size={20} color="#6b7280" />
+          </TouchableOpacity>
+        )}
+      </View>
+      {searchQuery.trim().length > 0 && (
+        <Text style={styles.searchResultText}>{filteredPlayers.length} träffar för "{searchQuery}"</Text>
+      )}
       
       {/* Season Picker Modal */}
       <Modal
@@ -244,7 +277,7 @@ export default function SkytteligaScreen() {
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
       <FlatList
-        data={data?.players?.slice(0, 100) || []}
+        data={filteredPlayers.slice(0, 100)}
         renderItem={renderPlayerItem}
         keyExtractor={(item, index) => `${item.player_name}-${item.team_name}-${index}`}
         ListHeaderComponent={renderHeader}
@@ -257,6 +290,14 @@ export default function SkytteligaScreen() {
             tintColor="#10b981"
             colors={['#10b981']}
           />
+        }
+        ListEmptyComponent={
+          searchQuery.trim() ? (
+            <View style={styles.emptyContainer}>
+              <Ionicons name="search-outline" size={48} color="#4b5563" />
+              <Text style={styles.emptyText}>Inga spelare hittades för "{searchQuery}"</Text>
+            </View>
+          ) : null
         }
       />
     </SafeAreaView>
@@ -518,5 +559,37 @@ const styles = StyleSheet.create({
     color: '#6b7280',
     fontSize: 10,
     marginTop: 2,
+  },
+  searchContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#1e293b',
+    borderRadius: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    marginTop: 12,
+    gap: 10,
+    borderWidth: 1,
+    borderColor: '#1e3a5f',
+  },
+  searchInput: {
+    flex: 1,
+    color: '#ffffff',
+    fontSize: 14,
+    padding: 0,
+  },
+  searchResultText: {
+    color: '#10b981',
+    fontSize: 13,
+    marginTop: 8,
+  },
+  emptyContainer: {
+    alignItems: 'center',
+    paddingVertical: 60,
+    gap: 12,
+  },
+  emptyText: {
+    color: '#6b7280',
+    fontSize: 14,
   },
 });
