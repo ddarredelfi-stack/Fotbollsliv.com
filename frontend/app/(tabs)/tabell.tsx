@@ -46,6 +46,7 @@ const DIVISIONS = [
   { value: 'Division 2', label: 'Division 2' },
   { value: 'Division 3', label: 'Division 3' },
   { value: 'Division 4', label: 'Division 4' },
+  { value: 'Division 5', label: 'Division 5' },
 ];
 
 export default function TabellScreen() {
