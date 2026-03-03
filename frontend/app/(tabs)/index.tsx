@@ -156,7 +156,7 @@ export default function HomeScreen() {
         <View style={styles.heroSection}>
           <Text style={styles.heroTitle}>Hela Sveriges{"\n"}fotbollsranking</Text>
           <Text style={styles.heroSubtitle}>
-            Super-maratontabell för svensk herrfotboll. Hitta din klubb bland {totalTeams} lag - från Allsvenskan till Division 4.
+            Super-maratontabell för svensk herrfotboll. Hitta din klubb bland {totalTeams} lag — från Allsvenskan till Division 4.
           </Text>
           
           <View style={styles.heroButtons}>
@@ -412,7 +412,7 @@ export default function HomeScreen() {
                 {statsData?.division_counts ? (
                   Object.entries(statsData.division_counts as Record<string, number>)
                     .sort(([a], [b]) => {
-                      const order = ['Allsvenskan', 'Superettan', 'Division 1', 'Division 2', 'Division 3', 'Division 4'];
+                      const order = ['Allsvenskan', 'Superettan', 'Division 1', 'Division 2', 'Division 3', 'Division 4', 'Division 5', 'Division 6', 'Division 7'];
                       return order.indexOf(a) - order.indexOf(b);
                     })
                     .map(([div, count]) => (

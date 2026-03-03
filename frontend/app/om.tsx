@@ -22,7 +22,14 @@ const DIVISIONS_2026 = [
   { name: 'Division 1 (Ettan)', teams: 32 },
   { name: 'Division 2', teams: 84 },
   { name: 'Division 3', teams: 144 },
-  { name: 'Division 4', teams: 220 },
+  { name: 'Division 4', teams: 364 },
+];
+
+const COMING_SOON = [
+  { name: 'Division 4 (fler serier)', status: 'Pågår' },
+  { name: 'Division 5', teams: '~300 lag' },
+  { name: 'Division 6', teams: '~400 lag' },
+  { name: 'Division 7', teams: '~500 lag' },
 ];
 
 function FeatureCard({ icon, title, desc }: { icon: string; title: string; desc: string }) {
@@ -58,7 +65,7 @@ export default function OmScreen() {
           <FeatureCard icon="checkmark-shield-outline" title="Riktig data" desc="Verifierad statistik från officiella källor" />
           <FeatureCard icon="scale-outline" title="Viktade poäng" desc="Rättvist system som belönar alla nivåer" />
           <FeatureCard icon="refresh-outline" title="Dagliga uppdateringar" desc="Automatisk uppdatering varje kväll" />
-          <FeatureCard icon="layers-outline" title="Alla divisioner" desc="Från Allsvenskan till Division 4+" />
+          <FeatureCard icon="layers-outline" title="Alla divisioner" desc="Från Allsvenskan till Division 4 — och fler kommer" />
         </View>
 
         {/* Vision */}
@@ -137,8 +144,21 @@ export default function OmScreen() {
           ))}
           <View style={styles.totalRow}>
             <Text style={styles.totalLabel}>Totalt</Text>
-            <Text style={styles.totalValue}>656+ lag</Text>
+            <Text style={styles.totalValue}>690+ lag</Text>
           </View>
+
+          <Text style={[styles.subsectionTitle, { marginTop: 20 }]}>Kommer snart</Text>
+          {COMING_SOON.map((d) => (
+            <View key={d.name} style={styles.divisionRow}>
+              <Text style={styles.divisionName}>{d.name}</Text>
+              <Text style={[styles.divisionTeams, { color: d.status ? '#10b981' : '#6b7280' }]}>
+                {d.status || d.teams}
+              </Text>
+            </View>
+          ))}
+          <Text style={{ color: '#6b7280', fontSize: 12, marginTop: 10, lineHeight: 18 }}>
+            Data läggs till löpande när officiella källor blir tillgängliga
+          </Text>
         </View>
 
         {/* CTA */}
