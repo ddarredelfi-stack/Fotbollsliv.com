@@ -122,7 +122,7 @@ function StatRow({ label, val1, val2, higherBetter = true }: { label: string; va
 export default function JamforScreen() {
   const [team1Name, setTeam1Name] = useState('');
   const [team2Name, setTeam2Name] = useState('');
-  const [season] = useState(2025);
+  const [season] = useState(2026);
 
   const { data: teamsList } = useQuery({
     queryKey: ['teams-list', season],

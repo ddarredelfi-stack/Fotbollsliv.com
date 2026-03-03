@@ -43,7 +43,7 @@ const DIVISIONS = [
 
 export default function SkytteligaScreen() {
   const [selectedDivision, setSelectedDivision] = useState('');
-  const [selectedSeason, setSelectedSeason] = useState(2025);
+  const [selectedSeason, setSelectedSeason] = useState(2026);
   const [showDivisionPicker, setShowDivisionPicker] = useState(false);
   const [showSeasonPicker, setShowSeasonPicker] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');

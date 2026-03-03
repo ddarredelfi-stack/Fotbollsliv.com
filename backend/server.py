@@ -105,7 +105,7 @@ async def get_marathon_table(
     page: int = Query(1, ge=1),
     per_page: int = Query(50, ge=1, le=200),
     division: Optional[str] = None,
-    season: int = Query(2025)
+    season: int = Query(2026)
 ):
     params = {"page": page, "per_page": per_page, "season": season}
     if division:
@@ -114,7 +114,7 @@ async def get_marathon_table(
 
 
 @api_router.get("/top-scorers")
-async def get_top_scorers(division: Optional[str] = None, season: int = Query(2025)):
+async def get_top_scorers(division: Optional[str] = None, season: int = Query(2026)):
     params: dict = {"season": season, "limit": 2000}
     if division:
         params["division"] = division
@@ -144,7 +144,7 @@ async def get_seasons():
 
 
 @api_router.get("/divisions")
-async def get_divisions(season: int = Query(2025)):
+async def get_divisions(season: int = Query(2026)):
     return await proxy_get("/divisions", {"season": season})
 
 
@@ -159,7 +159,7 @@ async def get_blog():
 
 
 @api_router.get("/stats")
-async def get_stats(season: int = Query(2025)):
+async def get_stats(season: int = Query(2026)):
     entries, total_teams = await fetch_all_teams(season)
     total_goals = sum(e.get("goals_for", 0) for e in entries)
     total_matches = sum(e.get("matches_played", 0) for e in entries) // 2
@@ -219,14 +219,14 @@ async def get_stats(season: int = Query(2025)):
 
 
 @api_router.get("/teams-list")
-async def get_teams_list(season: int = Query(2025)):
+async def get_teams_list(season: int = Query(2026)):
     entries, _ = await fetch_all_teams(season)
     teams = sorted([e["team_name"] for e in entries])
     return {"teams": teams, "season": season}
 
 
 @api_router.get("/search-teams")
-async def search_teams(q: str = Query(..., min_length=2), season: int = Query(2025)):
+async def search_teams(q: str = Query(..., min_length=2), season: int = Query(2026)):
     entries, _ = await fetch_all_teams(season)
     query = q.lower()
     results = [e for e in entries if query in e["team_name"].lower()]
@@ -234,7 +234,7 @@ async def search_teams(q: str = Query(..., min_length=2), season: int = Query(20
 
 
 @api_router.get("/compare-teams")
-async def compare_teams(team1: str = Query(...), team2: str = Query(...), season: int = Query(2025)):
+async def compare_teams(team1: str = Query(...), team2: str = Query(...), season: int = Query(2026)):
     entries, _ = await fetch_all_teams(season)
     def find(name):
         for e in entries:

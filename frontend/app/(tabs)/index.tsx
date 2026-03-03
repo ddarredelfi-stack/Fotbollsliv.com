@@ -37,7 +37,7 @@ interface TeamEntry {
 }
 
 export default function HomeScreen() {
-  const [selectedSeason, setSelectedSeason] = useState(2025);
+  const [selectedSeason, setSelectedSeason] = useState(2026);
   const [showSeasonPicker, setShowSeasonPicker] = useState(false);
   const queryClient = useQueryClient();
   const [refreshing, setRefreshing] = useState(false);
@@ -156,7 +156,7 @@ export default function HomeScreen() {
         <View style={styles.heroSection}>
           <Text style={styles.heroTitle}>Hela Sveriges{"\n"}fotbollsranking</Text>
           <Text style={styles.heroSubtitle}>
-            Super-maratontabell för svensk herrfotboll. Hitta din klubb bland {totalTeams} lag — från Allsvenskan till Division 4.
+            Super-maratontabell för svensk herrfotboll. Hitta din klubb bland {totalTeams} lag — från Allsvenskan till Division 5.
           </Text>
           
           <View style={styles.heroButtons}>

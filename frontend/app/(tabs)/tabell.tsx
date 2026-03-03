@@ -52,7 +52,7 @@ const DIVISIONS = [
 export default function TabellScreen() {
   const [page, setPage] = useState(1);
   const [selectedDivision, setSelectedDivision] = useState('');
-  const [selectedSeason, setSelectedSeason] = useState(2025);
+  const [selectedSeason, setSelectedSeason] = useState(2026);
   const [showDivisionPicker, setShowDivisionPicker] = useState(false);
   const [showSeasonPicker, setShowSeasonPicker] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
