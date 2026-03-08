@@ -37,7 +37,7 @@ interface TeamEntry {
 }
 
 export default function HomeScreen() {
-  const [selectedSeason, setSelectedSeason] = useState(2026);
+  const [selectedSeason, setSelectedSeason] = useState(2025);
   const [showSeasonPicker, setShowSeasonPicker] = useState(false);
   const queryClient = useQueryClient();
   const [refreshing, setRefreshing] = useState(false);
