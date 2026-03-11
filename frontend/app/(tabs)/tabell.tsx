@@ -176,15 +176,25 @@ export default function TabellScreen() {
         )}
       </View>
       
-      {/* Season Selector */}
-      <TouchableOpacity 
-        style={styles.seasonSelector}
-        onPress={() => setShowSeasonPicker(true)}
-      >
-        <Ionicons name="calendar" size={16} color="#ffc107" />
-        <Text style={styles.seasonText}>Säsong {selectedSeason}</Text>
-        <Ionicons name="chevron-down" size={16} color="#ffc107" />
-      </TouchableOpacity>
+      {/* Season Selector + Refresh */}
+      <View style={styles.filterRow}>
+        <TouchableOpacity 
+          style={styles.seasonSelector}
+          onPress={() => setShowSeasonPicker(true)}
+        >
+          <Ionicons name="calendar" size={16} color="#ffc107" />
+          <Text style={styles.seasonText}>Säsong {selectedSeason}</Text>
+          <Ionicons name="chevron-down" size={16} color="#ffc107" />
+        </TouchableOpacity>
+        <TouchableOpacity
+          style={styles.refreshBtn}
+          onPress={onRefresh}
+          data-testid="refresh-tabell-btn"
+        >
+          <Ionicons name="refresh" size={16} color="#ffc107" />
+          <Text style={styles.refreshBtnText}>Uppdatera</Text>
+        </TouchableOpacity>
+      </View>
       
       <Text style={styles.screenSubtitle}>{data?.total || 400} lag</Text>
       
@@ -393,11 +403,32 @@ const styles = StyleSheet.create({
     fontSize: 14,
     paddingVertical: 10,
   },
+  filterRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: 8,
+  },
   seasonSelector: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    marginTop: 8,
+  },
+  refreshBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: '#1e293b',
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: '#1e3a5f',
+  },
+  refreshBtnText: {
+    color: '#ffc107',
+    fontSize: 11,
+    fontWeight: '600',
   },
   seasonText: {
     color: '#ffc107',

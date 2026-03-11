@@ -101,15 +101,25 @@ export default function HomeScreen() {
           />
         }
       >
-        {/* Season Selector */}
-        <TouchableOpacity 
-          style={styles.seasonBadge}
-          onPress={() => setShowSeasonPicker(true)}
-        >
-          <Text style={styles.seasonLabel}>Säsong</Text>
-          <Text style={styles.seasonYear}>{selectedSeason}</Text>
-          <Ionicons name="chevron-down" size={16} color="#ffc107" />
-        </TouchableOpacity>
+        {/* Season Selector + Refresh */}
+        <View style={styles.topBar}>
+          <TouchableOpacity 
+            style={styles.seasonBadge}
+            onPress={() => setShowSeasonPicker(true)}
+          >
+            <Text style={styles.seasonLabel}>Säsong</Text>
+            <Text style={styles.seasonYear}>{selectedSeason}</Text>
+            <Ionicons name="chevron-down" size={16} color="#ffc107" />
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={styles.refreshBtn}
+            onPress={onRefresh}
+            data-testid="refresh-data-btn"
+          >
+            <Ionicons name="refresh" size={18} color={refreshing ? '#10b981' : '#ffc107'} />
+            <Text style={styles.refreshBtnText}>{refreshing ? 'Uppdaterar...' : 'Uppdatera'}</Text>
+          </TouchableOpacity>
+        </View>
 
         {/* Season Picker Modal */}
         <Modal
@@ -467,13 +477,33 @@ const styles = StyleSheet.create({
   scrollView: {
     flex: 1,
   },
+  topBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 16,
+    paddingTop: 12,
+  },
   seasonBadge: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'flex-end',
-    paddingHorizontal: 16,
-    paddingTop: 12,
     gap: 8,
+  },
+  refreshBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: '#1e293b',
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: '#1e3a5f',
+  },
+  refreshBtnText: {
+    color: '#ffc107',
+    fontSize: 12,
+    fontWeight: '600',
   },
   seasonLabel: {
     color: '#9ca3af',
