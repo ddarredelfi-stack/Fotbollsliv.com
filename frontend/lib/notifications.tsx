@@ -32,24 +32,32 @@ const NotificationContext = createContext<NotificationContextType>({
 export const useNotifications = () => useContext(NotificationContext);
 
 async function registerForPushNotifications(): Promise<string | null> {
-  if (Platform.OS === 'web') {
-    return null; // Web push not supported in Expo
-  }
-  if (!Device.isDevice) {
-    return null; // Must be physical device
-  }
-  const { status: existing } = await Notifications.getPermissionsAsync();
-  let finalStatus = existing;
-  if (existing !== 'granted') {
-    const { status } = await Notifications.requestPermissionsAsync();
-    finalStatus = status;
-  }
-  if (finalStatus !== 'granted') {
+  try {
+    if (Platform.OS === 'web') {
+      return null;
+    }
+    if (!Device.isDevice) {
+      return null;
+    }
+    const { status: existing } = await Notifications.getPermissionsAsync();
+    let finalStatus = existing;
+    if (existing !== 'granted') {
+      const { status } = await Notifications.requestPermissionsAsync();
+      finalStatus = status;
+    }
+    if (finalStatus !== 'granted') {
+      return null;
+    }
+    const projectId = Constants.expoConfig?.extra?.eas?.projectId;
+    if (!projectId) {
+      // No EAS project configured yet — skip push token registration
+      return null;
+    }
+    const token = await Notifications.getExpoPushTokenAsync({ projectId });
+    return token.data;
+  } catch (e) {
     return null;
   }
-  const projectId = Constants.expoConfig?.extra?.eas?.projectId;
-  const token = await Notifications.getExpoPushTokenAsync({ projectId });
-  return token.data;
 }
 
 export function NotificationProvider({ children }: { children: React.ReactNode }) {
