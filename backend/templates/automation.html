@@ -1,0 +1,46 @@
+{% extends "page.html" %}
+{% block main %}
+<p class="back"><a href="/admin/automationer">Automationer</a></p>
+<h1>{{ job.name }} {{ status(status_now) }}</h1>
+<p class="lead">{{ job.description }}</p>
+{% if state.failures and state.last_run %}
+<section class="card{% if stuck %} alert{% endif %}">
+  <h2>{{ "Det här behöver hjälp" if stuck else "Senaste försöket gick inte" }}</h2>
+  <p>{{ state.last_run.summary }}</p>
+  <p class="muted">{{ number(state.failures, "misslyckat försök", "misslyckade försök") }} sedan {{ state.failing_since|when }}.
+    {{ "Sajten visar det senaste som fungerade. Kopiera texten ovan till Claude, så löser vi det." if stuck else "Den försöker igen av sig själv." }}</p>
+</section>
+{% endif %}
+<div class="columns">
+  <section class="card">
+    <h2>Styrning</h2>
+    <form method="post" action="/admin/automationer/{{ job.key }}">
+      <label class="switch"><input type="checkbox" name="on" value="true"{% if state.on %} checked{% endif %}><span></span>Påslagen</label>
+      {% if job.can_ask %}
+      <label class="switch"><input type="checkbox" name="wait_for_yes" value="true"{% if state.ask %} checked{% endif %}><span></span>Fråga mig alltid först</label>
+      {% endif %}
+      <div class="pair">
+        <label>Hur ofta<select name="often">
+          {% if choice not in schedules %}<option value="60">{{ state.schedule|schedule }}</option>{% endif %}
+          {% for value, label in schedules.items() %}<option value="{{ value }}"{% if value == choice %} selected{% endif %}>{{ label }}</option>{% endfor %}
+        </select></label>
+        <label>Klockan<input type="time" name="at" value="{{ state.schedule.get('at', '05:30') }}"><small>För dag och vecka</small></label>
+      </div>
+      <button data-busy="Sparar…">Spara</button>
+    </form>
+  </section>
+  <section class="card">
+    <h2>Just nu</h2>
+    <dl>
+      <dt>Senast</dt><dd>{{ state.last_run.started_at|when if state.last_run else "Inte körd än" }}</dd>
+      <dt>Nästa gång</dt><dd>{% if not state.on %}Aldrig, den är avstängd{% elif paused %}Nödstoppet är på{% elif state.next_run_at %}{{ state.next_run_at|when }}{% else %}Inom tio minuter{% endif %}</dd>
+      <dt>Resultat</dt><dd>{{ state.last_run.summary if state.last_run else "–" }}</dd>
+    </dl>
+    <form method="post" action="/admin/automationer/{{ job.key }}/kor"><button class="quiet" data-busy="Kör… det kan ta en halv minut">Kör nu</button></form>
+  </section>
+</div>
+<section class="card">
+  <h2>Historik</h2>
+  <ul class="rows">{% for run in runs %}{{ run_row(run) }}{% else %}<li class="muted">Inget har körts än.</li>{% endfor %}</ul>
+</section>
+{% endblock %}

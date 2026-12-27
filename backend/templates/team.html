@@ -1,0 +1,26 @@
+{% extends "page.html" %}
+{% block main %}
+<p class="back"><a href="/admin/tabeller/{{ season }}">Säsongen {{ season }}</a></p>
+<h1>{{ team.team_name }}</h1>
+<p class="lead">{{ team.league_group }}. Det du ändrar här gäller även nästa gång tabellerna hämtas.</p>
+{% if similar %}
+<section class="card alert">
+  <h2>Är det ett lag vi redan har?</h2>
+  <p>{{ team.team_name }} finns inte i någon tidigare säsong, men det gör {{ similar|join(", ") }}. Är det samma lag, välj det gamla
+    namnet nedan. Då behåller laget sina följare.</p>
+</section>
+{% endif %}
+<section class="card narrow">
+  <form method="post" action="/admin/tabeller/{{ season }}/lag/{{ team.team_id }}">
+    <label>Namn på sajten<input name="name" value="{{ team.team_name }}" list="kanda" maxlength="60" required></label>
+    <datalist id="kanda">{% for name in other_names %}<option value="{{ name }}">{% endfor %}</datalist>
+    <label>Län<select name="county" required>
+      <option value="">Välj län</option>
+      {% for county in counties %}<option{% if county == team.county %} selected{% endif %}>{{ county }}</option>{% endfor %}
+    </select></label>
+    <button data-busy="Sparar…">Spara</button>
+  </form>
+</section>
+<p class="muted">Resultaten hämtas från Wikipedia och går inte att ändra här. Är en siffra fel, rätta den på Wikipedia. Då är den rätt på
+  sajten nästa morgon.</p>
+{% endblock %}

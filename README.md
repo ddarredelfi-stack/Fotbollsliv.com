@@ -6,72 +6,73 @@ och lagjämförelse. Samma kod blir webbplats, iPhone-app och Android-app.
 ## Arkitektur
 
 ```
-Webb / iPhone / Android  ──>  Backend (FastAPI)  ──>  backend/data/ (tabeller, skytteliga, blogg och annonser)
-      frontend/                   backend/       ──>  Fotbolldirekt, Bollsvenskan och SVT (nyheter via RSS)
-                                                 ──>  MongoDB (konton och notiser)
-                                                 ──>  Expo Push (notiser till telefoner)
+Sajten, iPhone, Android      frontend/  ──┐                              ┌──>  backend/data/ (resultaten som grund)
+Adminpanelen                 /admin     ──┼──>  backend/ (FastAPI)  ─────┼──>  MongoDB (det som ändrats, konton, historik)
+Vercels schema, var 10:e minut          ──┘                              ├──>  Wikipedia (resultat) och RSS (nyheter)
+                                                                         └──>  Expo Push (notiser till telefoner)
 ```
 
 - **`frontend/`** – Expo (React Native) med TypeScript. Skärmarna ligger i `app/`, där filnamnet är adressen:
   `app/(tabs)/tabell.tsx` är `/tabell`. Gemensam kod ligger i `lib/` och `components/`.
-- **`backend/`** – hela API:et ligger i `server.py`. När servern startar läser den filerna i `data/` och räknar fram
-  poäng, placeringar och statistik. Utan databas fungerar allt utom konton och notiser.
-- **Tabellerna** kommer från svenska Wikipedia och täcker Allsvenskan, Superettan, Ettan (Division 1) och Division 2.
-  Skytteligan har de främsta i varje serie. Division 3 och nedåt saknas, eftersom Svenska Fotbollförbundets data
-  kräver ett avtal med dem.
+- **`backend/`** – servern, i Python. Den räknar fram poäng, placeringar och statistik ur resultaten.
 
-Vad appen ska kunna beskrivs i [docs/PRD.md](docs/PRD.md).
+| Fil i `backend/` | Vad den gör |
+| --- | --- |
+| `server.py` | Startar allt och svarar på det som sajten och apparna frågar efter |
+| `content.py` | Innehållet: läser `data/` och databasen och räknar fram rankingen |
+| `automation.py` | Automationerna, deras schema, frågor till ägaren och ångra |
+| `import_season.py`, `news.py` | Hämtar en säsong från Wikipedia och nyheter från sportmedierna |
+| `accounts.py`, `notifications.py` | Besökarnas konton och notiserna till telefoner |
+| `admin.py`, `admin_content.py` | Adminpanelens sidor. Utseendet ligger i `templates/` och `static/` |
+| `config.py`, `database.py` | Miljövariablerna och databasen |
 
-## Sköta innehållet
+**Tabellerna** kommer från svenska Wikipedia och täcker Allsvenskan, Superettan, Ettan (Division 1) och Division 2.
+Skytteligan har de främsta i varje serie. Division 3 och nedåt saknas, eftersom Svenska Fotbollförbundets data kräver ett
+avtal med dem.
 
-Allt innehåll är filer i `backend/data/`. Kör [testerna](#tester) efter varje ändring, de kontrollerar filerna också. En
-ändring syns när den är [publicerad](#driftsättning).
+**Utan databas** visar sajten resultaten i `backend/data/` och nyheterna. Panelen, automationerna, bloggen, annonserna,
+konton och notiser är då avstängda.
 
-### Resultat och nya säsonger
+Vad appen ska kunna beskrivs i [docs/PRD.md](docs/PRD.md) och vägen framåt i [docs/PLAN.md](docs/PLAN.md).
+
+## Sköta sajten
+
+Allt innehåll styrs i adminpanelen, på `/admin`. Det som väntar på en människa står i listan *Att göra*. Är den tom
+behöver ingen göra någonting.
+
+### Första gången
+
+1. Slå på [databasen](#databasen).
+2. Sätt `CRON_SECRET` och `ADMIN_SETUP_CODE` bland [miljövariablerna](#miljövariabler) och publicera.
+3. Öppna `/admin/start`, skriv in startkoden och välj ett lösenord. Koden fungerar en gång.
+
+Har ägaren glömt sitt lösenord sätter du en ny `ADMIN_SETUP_CODE`, publicerar och gör om steg 3 med samma e-post. En
+redaktör får ett nytt lösenord av ägaren, under *Användare*.
+
+### Automationerna
+
+| Automation | Förval | Vad den gör |
+| --- | --- | --- |
+| Tabeller och skytteliga | 05:30 | Hämtar resultaten från Wikipedia och räknar om rankingen. Lägger upp en ny säsong när den börjar |
+| Nyheter | Varje halvtimme | Samlar artiklar och säger till om en källa har tystnat |
+| Notiser till följare | 09:00 | Berättar för den som följer ett lag att det har spelat |
+| Städning | 04:00 | Tar bort gammalt, så att databasen inte blir full |
+
+Schemat i `vercel.json` anropar `/api/cron/tick` var tionde minut. Då körs det som är dags enligt panelen, där tiderna
+ändras. Tabellerna publiceras direkt när siffrorna går ihop. Ser något konstigt ut, till exempel att ett lag är borta,
+ligger de gamla kvar och frågan hamnar under *Godkännanden*. De tio senaste versionerna av en säsong går att återställa.
+
+### Resultaten i `backend/data/`
+
+En fil per säsong, som sajten utgår från. När en säsong har uppdaterats av automationen gäller databasens version. Så här
+skapas filen för en ny säsong, om den behövs i koden:
 
 ```bash
 cd backend
 python import_season.py 2027
 ```
 
-Skriptet hämtar säsongens tabeller och skytteligor och skriver `data/seasons/2027.json`. Det skriver ingenting om
-siffrorna inte går ihop. Titta igenom ändringen i git efteråt.
-
-- Listar skriptet lag utan län (`county`) fyller du i dem i filen. Wikipedia har inte länen för Division 2.
-- Är ett gammalt lag stavat på ett nytt sätt, ändra till namnet i den tidigare säsongen. Annars räknas det som ett nytt
-  lag. För 2025 är det redan gjort, så hämta inte den säsongen igen.
-
-### Bloggen
-
-Lägg inlägget i `data/blog.json`. Texten är ren text och `\n\n` ger ett nytt stycke. `category` kan utelämnas.
-
-```json
-[
-  {
-    "id": "infor-2027",
-    "title": "Inför säsongen 2027",
-    "excerpt": "En mening som syns i listan.",
-    "content": "Första stycket.\n\nAndra stycket.",
-    "category": "Analys",
-    "published_at": "2027-03-28"
-  }
-]
-```
-
-### Annonser
-
-Lägg bilden i `frontend/public/annonser/` och annonsen i `data/ads.json`. Båda adresserna ska vara fullständiga. Bildens
-adress börjar med `https://fotbollsliv.vercel.app` tills domänen är flyttad.
-
-```json
-[
-  {
-    "id": "annonsor-var-2027",
-    "image_url": "https://www.fotbollsliv.com/annonser/annonsor.png",
-    "link_url": "https://annonsor.se"
-  }
-]
-```
+Skriptet skriver ingenting om siffrorna inte går ihop. Hämta inte 2025 igen, där är några lagnamn rättade för hand.
 
 ## Kom igång med Docker
 
@@ -81,11 +82,12 @@ Du behöver Docker med Compose 2.24 eller senare.
 docker compose up --build
 ```
 
-Öppna http://localhost:8080.
+Öppna http://localhost:8080. För panelen kopierar du först `backend/.env.example` till `backend/.env` och fyller i
+`ADMIN_SETUP_CODE`.
 
 ## Kom igång utan Docker
 
-Du behöver Python 3.13, Node 22 och Yarn 1. MongoDB behövs bara om du ska arbeta med konton eller notiser.
+Du behöver Python 3.13, Node 22 och Yarn 1. MongoDB behövs för panelen, automationerna och konton.
 
 Backend, på http://localhost:8001:
 
@@ -107,7 +109,7 @@ cp .env.example .env
 yarn web
 ```
 
-Öppna http://localhost:8081.
+Öppna http://localhost:8081. Panelen finns på http://localhost:8001/admin.
 
 ### På en telefon
 
@@ -123,12 +125,13 @@ Mallar finns i `backend/.env.example` och `frontend/.env.example`. Själva `.env
 
 | Variabel | Var | Beskrivning |
 | --- | --- | --- |
-| `MONGO_URL` | backend | MongoDB. Utan den är konton och notiser avstängda, allt annat fungerar. `MONGODB_URI`, som MongoDB Atlas lägger in på Vercel, går lika bra |
+| `MONGO_URL` | backend | MongoDB. `MONGODB_URI`, som MongoDB Atlas lägger in på Vercel, går lika bra |
 | `DB_NAME` | backend | Databasens namn. Förval: `fotbollsliv` |
-| `CRON_SECRET` | backend | Hemlig nyckel för jobbet som skickar push-notiser. Utan den är jobbet avstängt |
+| `CRON_SECRET` | backend | Hemlig nyckel för schemat som väcker automationerna. Vercel skickar med den av sig själv. Utan den körs inget |
+| `ADMIN_SETUP_CODE` | backend | Engångskod för att skapa ägarens konto. Minst 16 tecken. Kan tas bort när kontot finns |
 | `CORS_ORIGINS` | backend | Webbadresser som får anropa API:et från en annan domän. Förval: alla |
 | `PORT` | båda Docker-bilderna | Porten. Förval: 8001 för backend, 80 för webben |
-| `BACKEND_URL` | webbens Docker-bild | Dit `/api` skickas vidare, utan snedstreck på slutet. Förval: `http://backend:8001` |
+| `BACKEND_URL` | webbens Docker-bild | Dit `/api` och `/admin` skickas vidare, utan snedstreck på slutet. Förval: `http://backend:8001` |
 | `EXPO_PUBLIC_BACKEND_URL` | frontend | Backendens adress, utan `/api`. Krävs för mobilapparna. Tom på webben när sidan och `/api` delar adress. Byggs in i appen, så den är aldrig hemlig |
 
 ## Tester
@@ -175,9 +178,10 @@ på sajten.
 
 ### Databasen
 
-Konton och notiser behöver MongoDB. På Vercel installerar du [MongoDB Atlas](https://vercel.com/marketplace/mongodbatlas),
-väljer gratisnivån och kopplar databasen till projektet. Då läggs `MONGODB_URI` in av sig själv. Publicera sedan en gång
-till, så börjar den gälla.
+På Vercel installerar du [MongoDB Atlas](https://vercel.com/marketplace/mongodbatlas), väljer gratisnivån och kopplar
+databasen till projektet. Då läggs `MONGODB_URI` in av sig själv. Publicera sedan en gång till, så börjar den gälla.
+
+Gratisnivån har inga säkerhetskopior. Ladda ner en ibland, under *Inställningar* i panelen.
 
 ### Domänen
 
@@ -192,15 +196,11 @@ Sajten går också att köra på en server med Docker. Klona repot, skapa `backe
 docker compose up --build -d
 ```
 
-Lägg en omvänd proxy med HTTPS (till exempel Caddy) framför port 8080.
+Lägg en omvänd proxy med HTTPS (till exempel Caddy) framför port 8080. Schemat i `vercel.json` gäller bara på Vercel, så
+väck automationerna med en rad i serverns crontab:
 
-### Push-notiser
-
-Inget skickas av sig självt. Gör det här anropet när nya resultat är publicerade. Det första anropet sparar bara
-utgångsläget och skickar inget.
-
-```bash
-curl -fsS -X POST -H "X-Cron-Secret: DIN_NYCKEL" https://din-adress.se/api/notifications/send-push
+```
+*/10 * * * * curl -fsS -H "Authorization: Bearer DIN_NYCKEL" https://din-adress.se/api/cron/tick
 ```
 
 ### Mobilapparna

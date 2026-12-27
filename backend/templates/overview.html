@@ -1,0 +1,49 @@
+{% extends "page.html" %}
+{% block main %}
+<div class="hello">
+  <p class="muted">{{ today }}</p>
+  <h1>Hej, {{ user.name.split()[0] }}</h1>
+  <p>{% if todos %}{{ number(todos|length, "sak", "saker") }} väntar på dig.{% else %}Inget väntar på dig.{% endif %}
+    {% if paused %}{{ status(("Nödstoppet är på", "danger")) }}{% else %}{{ status((number(running, "automation", "automationer") ~ " igång", "ok" if running == jobs|length else "warn")) }}{% endif %}</p>
+</div>
+
+<section class="dark-box">
+  {% if todos %}
+  <h2>{{ number(todos|length, "sak", "saker") }} väntar på dig. Resten sköter sig självt.</h2>
+  <ol>
+    {% for todo in todos %}
+    <li><a href="{{ todo.url }}"><b>{{ loop.index }}</b><span>{{ todo.title }}<small>{{ todo.area }}</small></span>{{ icon("arrow") }}</a></li>
+    {% endfor %}
+  </ol>
+  {% else %}
+  <h2>{{ icon("check") }} Inget väntar på dig. Allt sköter sig självt.</h2>
+  {% endif %}
+</section>
+
+<section class="figures">
+  <a href="/admin/tabeller/{{ season }}"><h2>Lag i tabellen</h2><strong>{{ teams|thousands }}</strong><small>Säsongen {{ season }}</small></a>
+  <a href="/admin/tabeller/{{ season }}"><h2>Spelade matcher</h2><strong>{{ matches|thousands }}</strong><small>{{ goals|thousands }} mål</small></a>
+  <a href="/admin/nyheter"><h2>Nya artiklar</h2><strong>{{ new_articles|thousands }}</strong><small>Senaste dygnet, från {{ number(sources, "källa", "källor") }}</small></a>
+  <div><h2>Konton</h2><strong>{{ accounts|thousands }}</strong><small>{{ number(devices, "telefon", "telefoner") }} med notiser</small></div>
+</section>
+
+<div class="columns">
+  <section class="card">
+    <h2>Automationer <a href="/admin/automationer">Visa alla</a></h2>
+    <ul class="rows">
+      {% for row in jobs %}
+      <li><a href="/admin/automationer/{{ row.job.key }}">
+        <div><p class="row-title">{{ row.job.name }}</p>
+          <p class="muted">{% if row.state.last_run %}{{ row.state.last_run.started_at|when }} · {{ row.state.last_run.summary }}{% else %}{{ row.state.schedule|schedule }}{% endif %}</p></div>
+        {{ status(row.status) }}</a></li>
+      {% endfor %}
+    </ul>
+  </section>
+  <section class="card">
+    <h2>Senaste ändringarna <a href="/admin/logg">Visa alla</a></h2>
+    <ul class="rows">
+      {% for change in changes %}{{ change_row(change) }}{% else %}<li class="muted">Inget har ändrats än.</li>{% endfor %}
+    </ul>
+  </section>
+</div>
+{% endblock %}

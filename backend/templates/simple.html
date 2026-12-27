@@ -1,0 +1,20 @@
+{# The frame for somebody who is not logged in, and for errors #}
+{% from "macros.html" import logo %}
+<!DOCTYPE html>
+<html lang="sv">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>{% block title %}{% endblock %} · Fotbollsliv</title>
+<link rel="icon" href="/favicon.ico">
+<link rel="stylesheet" href="/admin/static/admin.css?v={{ VERSION }}">
+<script src="/admin/static/admin.js?v={{ VERSION }}" defer></script>
+</head>
+<body class="simple">
+<main>
+  <p class="logo">{{ logo() }}</p>
+  <div class="card">{% block main %}{% endblock %}</div>
+</main>
+</body>
+</html>

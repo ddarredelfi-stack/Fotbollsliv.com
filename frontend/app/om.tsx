@@ -6,20 +6,9 @@ import { useQuery } from '@tanstack/react-query';
 import { router } from 'expo-router';
 import axios from 'axios';
 import { API_BASE } from '../lib/config';
+import { decimal } from '../lib/format';
 import { goBack } from '../lib/navigation';
-import { useSeasons } from '../lib/seasons';
-
-const MULTIPLIERS = [
-  { level: 1, division: 'Allsvenskan', mult: '×3.0', win: '9.0', draw: '3.0', tag: 'Högst' },
-  { level: 2, division: 'Superettan', mult: '×2.5', win: '7.5', draw: '2.5' },
-  { level: 3, division: 'Division 1', mult: '×2.0', win: '6.0', draw: '2.0' },
-  { level: 4, division: 'Division 2', mult: '×1.6', win: '4.8', draw: '1.6' },
-  { level: 5, division: 'Division 3', mult: '×1.3', win: '3.9', draw: '1.3' },
-  { level: 6, division: 'Division 4', mult: '×1.0', win: '3.0', draw: '1.0' },
-  { level: 7, division: 'Division 5', mult: '×0.8', win: '2.4', draw: '0.8' },
-  { level: 8, division: 'Division 6', mult: '×0.6', win: '1.8', draw: '0.6' },
-  { level: 9, division: 'Division 7', mult: '×0.4', win: '1.2', draw: '0.4' },
-];
+import { useDivisions, useSeasons } from '../lib/seasons';
 
 function FeatureCard({ icon, title, desc }: { icon: string; title: string; desc: string }) {
   return (
@@ -33,6 +22,7 @@ function FeatureCard({ icon, title, desc }: { icon: string; title: string; desc:
 
 export default function OmScreen() {
   const { season } = useSeasons();
+  const { multipliers } = useDivisions();
   const { data: statsData } = useQuery({
     queryKey: ['stats', undefined],
     queryFn: async () => {
@@ -107,16 +97,16 @@ export default function OmScreen() {
               <Text style={[styles.tableHeader, { flex: 0.7 }]}>Vinst</Text>
               <Text style={[styles.tableHeader, { flex: 0.7 }]}>Oavg.</Text>
             </View>
-            {MULTIPLIERS.map((m) => (
-              <View key={m.level} style={[styles.tableRow, m.level <= 2 && styles.tableRowHighlight]}>
-                <Text style={[styles.tableCell, { flex: 0.5 }]}>{m.level}</Text>
+            {Object.entries(multipliers).map(([division, multiplier], index) => (
+              <View key={division} style={[styles.tableRow, index < 2 && styles.tableRowHighlight]}>
+                <Text style={[styles.tableCell, { flex: 0.5 }]}>{index + 1}</Text>
                 <View style={{ flex: 1.5, flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-                  <Text style={styles.tableCell}>{m.division}</Text>
-                  {m.tag && <Text style={styles.tableBadge}>{m.tag}</Text>}
+                  <Text style={styles.tableCell}>{division}</Text>
+                  {index === 0 && <Text style={styles.tableBadge}>Högst</Text>}
                 </View>
-                <Text style={[styles.tableCell, styles.tableCellBold, { flex: 0.8 }]}>{m.mult}</Text>
-                <Text style={[styles.tableCell, { flex: 0.7, color: '#10b981' }]}>{m.win}</Text>
-                <Text style={[styles.tableCell, { flex: 0.7, color: '#f59e0b' }]}>{m.draw}</Text>
+                <Text style={[styles.tableCell, styles.tableCellBold, { flex: 0.8 }]}>×{decimal(multiplier)}</Text>
+                <Text style={[styles.tableCell, { flex: 0.7, color: '#10b981' }]}>{decimal(multiplier * 3)}</Text>
+                <Text style={[styles.tableCell, { flex: 0.7, color: '#f59e0b' }]}>{decimal(multiplier)}</Text>
               </View>
             ))}
           </View>
@@ -124,7 +114,7 @@ export default function OmScreen() {
           <View style={styles.exampleCard}>
             <Ionicons name="bulb-outline" size={16} color="#ffc107" />
             <Text style={styles.exampleText}>
-              <Text style={styles.bold}>Exempel:</Text> En vinst i Allsvenskan ger 9.0 VP medan en vinst i Division 3 ger 3.9 VP. Lag i lägre divisioner kan nå höga placeringar genom många segrar.
+              <Text style={styles.bold}>Exempel:</Text> En vinst i Allsvenskan ger {decimal(multipliers.Allsvenskan * 3)} VP medan en vinst i Division 3 ger {decimal(multipliers['Division 3'] * 3)} VP. Lag i lägre divisioner kan nå höga placeringar genom många segrar.
             </Text>
           </View>
         </View>

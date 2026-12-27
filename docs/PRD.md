@@ -5,9 +5,11 @@ Build a mobile application for Swedish football statistics, mirroring fotbollsli
 
 ## Architecture
 - **Frontend**: React Native (Expo) with expo-router, TypeScript, React Context API
-- **Backend**: FastAPI (Python) with its own data in `backend/data/`: seasons from Swedish Wikipedia, blog and ads
+- **Backend**: FastAPI (Python). The seasons in `backend/data/` come from Swedish Wikipedia
 - **News**: RSS from Fotbolldirekt, Bollsvenskan and SVT
-- **Database**: MongoDB (accounts, sessions, push tokens, team snapshots)
+- **Database**: MongoDB (what the automations and the admin panel have changed, accounts, push tokens)
+- **Automations**: results, news, notifications and cleaning, started by a schedule on Vercel
+- **Admin panel**: `/admin`, in Swedish, for the owner and editors
 - **Notifications**: Expo Push Notifications + local notifications
 
 ## Implemented Features
@@ -21,8 +23,15 @@ Build a mobile application for Swedish football statistics, mirroring fotbollsli
 ### Auth & User Features
 - Login/Register, Follow/Unfollow Team, Auth-aware UI
 
+### Admin Panel and Automations (Dec 2026)
+- One list with everything that waits for a person, also shown as numbers in the menu
+- Approvals: results that look wrong wait for a yes, and the old ones stay on the site
+- Every automation has a switch, a schedule, a history and a button to run it now. An emergency stop for all of them
+- Results with the ten latest versions, team names and counties, news sources, blog, ads, division weights
+- Two roles, a log of all changes, and a backup to download
+
 ### Push Notifications (Mar 2026)
-- Backend: /api/notifications/register, update-teams, check-updates, send-push
+- Backend: /api/notifications/register, update-teams, check-updates. An automation sends them every day
 - Frontend: NotificationProvider context, toggle in Mer tab
 - Detects stat changes (= matches played) via MongoDB snapshots
 - Expo Push API for native iOS/Android delivery
@@ -41,5 +50,4 @@ Build a mobile application for Swedish football statistics, mirroring fotbollsli
 ## Backlog
 - P1: Division 3 and below, when there is a source that we may use
 - P1: Reset a forgotten password
-- P2: Import results and send push notifications every night during the season
 - P2: Notification settings granularity

@@ -1,0 +1,25 @@
+{% extends "page.html" %}
+{% block main %}
+<h1>Inställningar</h1>
+<section class="card narrow">
+  <h2>Så mycket väger serierna</h2>
+  <p>Ett lags poäng gånger seriens vikt ger platsen i maratontabellen. Rankingen räknas om direkt, för alla säsonger.</p>
+  <form method="post" action="/admin/installningar/vikter" data-confirm="Rankingen ändras för alla säsonger. Vill du fortsätta?">
+    <div class="weights">
+      {% for division, weight in weights.items() %}
+      <label>{{ division }}<input type="number" name="{{ division }}" value="{{ weight }}" min="0" max="10" step="0.1" required>{% if weight != standard[division] %}<small>Från början {{ standard[division] }}</small>{% endif %}</label>
+      {% endfor %}
+    </div>
+    <button data-busy="Räknar om…">Spara vikterna</button>
+  </form>
+</section>
+<section class="card narrow">
+  <h2>Säkerhetskopia</h2>
+  <p>En fil med tabellerna, bloggen, annonserna och inställningarna. Konton, lösenord och annonsernas bilder är inte med.</p>
+  <p><a class="button quiet" href="/admin/installningar/sakerhetskopia">Ladda ner</a></p>
+</section>
+<section class="card narrow">
+  <h2>Nödstopp</h2>
+  <p>Finns på sidan <a href="/admin/automationer">Automationer</a>. Där väljer du också när allt ska köras.</p>
+</section>
+{% endblock %}

@@ -1,23 +1,26 @@
 #!/usr/bin/env python3
 """
-Fetches the tables and top scorers of a season from Swedish Wikipedia and writes data/seasons/<year>.json.
+Reads the tables and top scorers of a season from Swedish Wikipedia. The site does it by itself, see automation.py. This
+writes them to data/seasons/<year>.json, which is what the site shows until the database has something newer:
 
     python import_season.py 2026
 
 Nothing is written unless the numbers add up. Wikipedia does not say which county a Division 2 team is from. It is
 taken from the season files that already exist, and the script lists the teams for which you have to fill it in.
 """
+import asyncio
 import json
 import re
 import sys
-import time
-import urllib.error
 import urllib.parse
-import urllib.request
 from html.parser import HTMLParser
-from pathlib import Path
+from typing import Optional
 
-SEASONS_DIR = Path(__file__).parent / "data" / "seasons"
+import httpx
+
+from config import DATA_DIR
+
+SEASONS_DIR = DATA_DIR / "seasons"
 
 PAGES = {
     "Allsvenskan": "Fotbollsallsvenskan_{year}",
@@ -26,23 +29,44 @@ PAGES = {
     "Division 2": "Division_2_i_fotboll_för_herrar_{year}",
 }
 TABLE_COLUMNS = ["Nr", "Lag", "S", "V", "O", "F", "GM", "IM", "MS", "P"]
+PAUSE = 3  # Seconds between the pages. Wikipedia asks scripts to be slow.
+
+
+class PageError(Exception):
+    """The page cannot be used. The text is shown in the admin panel."""
+
+
+class NoTable(PageError):
+    """Normal for a season that has not started"""
 
 
 def page_url(division: str, year: int) -> str:
     return "https://sv.wikipedia.org/wiki/" + urllib.parse.quote(PAGES[division].format(year=year))
 
 
-def fetch(url: str) -> str:
-    request = urllib.request.Request(url, headers={"User-Agent": "football-table-import/1.0"})
-    for _ in range(10):
-        try:
-            with urllib.request.urlopen(request, timeout=30) as response:
-                return response.read().decode()
-        except urllib.error.HTTPError as error:
-            if error.code != 429:  # Too many requests: wait and try again
-                raise
-            time.sleep(max(5, int(error.headers.get("Retry-After") or 0)))
-    raise SystemExit(f"Wikipedia is too busy at the moment. Try again later: {url}")
+async def fetch(client: httpx.AsyncClient, url: str) -> Optional[str]:
+    """None if there is no such page"""
+    for _ in range(5):
+        response = await client.get(url)
+        if response.status_code == 404:
+            return None
+        if response.status_code != 429:  # Too many requests: wait and try again
+            response.raise_for_status()
+            return response.text
+        await asyncio.sleep(max(PAUSE, int(response.headers.get("Retry-After") or 0)))
+    raise PageError("Wikipedia har för mycket att göra just nu.")
+
+
+async def fetch_season(year: int) -> dict[str, str]:
+    """The HTML for each division that has a page. The pages of a new season are written one by one in the spring."""
+    pages = {}
+    async with httpx.AsyncClient(
+        headers={"User-Agent": "football-table-import/1.0"}, timeout=30, follow_redirects=True
+    ) as client:
+        for division in PAGES:
+            pages[division] = await fetch(client, page_url(division, year))
+            await asyncio.sleep(PAUSE)
+    return {division: page for division, page in pages.items() if page}
 
 
 class PageParser(HTMLParser):
@@ -156,10 +180,11 @@ def read_division(division: str, page: str) -> tuple[list, list]:
                 int(cell["text"].strip().replace("−", "-")) for cell in row[2:10]
             )
             if wins + draws + losses != played or scored - conceded != difference:
-                raise SystemExit(f"{division}: the row for {name} does not add up")
+                raise PageError(f"Raden för {name} går inte ihop.")
             # Norrland has one table for the spring and one for the autumn, to which the teams bring points
-            if total != 3 * wins + draws and "Höst" not in headings:
-                raise SystemExit(f"{division}: the wins and draws of {name} do not give {total} points. A penalty?")
+            deducted = 3 * wins + draws - total if "Höst" not in headings else 0
+            if deducted < 0:
+                raise PageError(f"{name} har {total} poäng, men vinsterna och de oavgjorda matcherna ger färre.")
             names[article(row[1])] = name
             team = teams.setdefault(name, {
                 "team_name": name, "division": division, "league_group": group,
@@ -169,6 +194,8 @@ def read_division(division: str, page: str) -> tuple[list, list]:
             for key, value in zip(["wins", "draws", "losses", "goals_for", "goals_against"],
                                   [wins, draws, losses, scored, conceded]):
                 team[key] += value
+            if deducted:
+                team["deducted"] = deducted
     check_division(division, list(teams.values()))
 
     scorers = []
@@ -185,30 +212,28 @@ def read_division(division: str, page: str) -> tuple[list, list]:
 
 def check_division(division: str, teams: list):
     if not teams:
-        raise SystemExit(f"{division}: found no tables on the page")
+        raise NoTable("Sidan har ingen tabell.")
     for group in {team["league_group"] for team in teams}:
         def total(key):
             return sum(team[key] for team in teams if team["league_group"] == group)
 
         if total("goals_for") != total("goals_against") or total("wins") != total("losses") or total("draws") % 2:
-            raise SystemExit(f"{group}: goals, wins or draws differ between the teams and their opponents")
+            raise PageError(f"Målen, vinsterna eller de oavgjorda matcherna i {group} går inte ihop.")
 
 
-def build_season(year: int, pages: dict[str, str]) -> dict:
-    """pages has the HTML of the page for each division."""
-    teams, scorers = [], []
-    for division, page in pages.items():
-        division_teams, division_scorers = read_division(division, page)
-        teams += division_teams
-        scorers += division_scorers
-
-    known = {}
-    for path in sorted(SEASONS_DIR.glob("*.json")):
-        known |= {team["team_name"]: team["county"] for team in json.loads(path.read_text("utf-8"))["teams"]}
+def build_season(year: int, divisions: dict[str, tuple], counties: dict[str, str]) -> dict:
+    """divisions has the teams and top scorers of each division, counties what we know from before."""
+    teams = [team for division_teams, _ in divisions.values() for team in division_teams]
+    scorers = [player for _, division_scorers in divisions.values() for player in division_scorers]
     for team in teams:
-        team["county"] = team["county"] or known.get(team["team_name"], "")
-    return {"season": year, "source": [page_url(division, year) for division in pages],
+        team["county"] = team["county"] or counties.get(team["team_name"], "")
+    return {"season": year, "source": [page_url(division, year) for division in divisions],
             "teams": teams, "scorers": scorers}
+
+
+def known_counties(seasons: list[dict]) -> dict[str, str]:
+    """The latest season wins"""
+    return {team["team_name"]: team["county"] for season in seasons for team in season["teams"] if team["county"]}
 
 
 def to_json(season: dict) -> str:
@@ -224,13 +249,19 @@ def to_json(season: dict) -> str:
 
 def main():
     year = int(sys.argv[1])
-    pages = {}
+    print("Reading Wikipedia...")
+    pages = asyncio.run(fetch_season(year))
+    divisions = {}
     for division in PAGES:
-        print(f"Fetching {division}...")
-        pages[division] = fetch(page_url(division, year))
-        time.sleep(3)  # Wikipedia asks scripts to be slow
+        try:
+            if division not in pages:
+                raise PageError("Det finns ingen sida än.")
+            divisions[division] = read_division(division, pages[division])
+        except PageError as error:
+            raise SystemExit(f"{division}: {error}")
 
-    season = build_season(year, pages)
+    counties = known_counties([json.loads(path.read_text("utf-8")) for path in sorted(SEASONS_DIR.glob("*.json"))])
+    season = build_season(year, divisions, counties)
     path = SEASONS_DIR / f"{year}.json"
     path.write_text(to_json(season), "utf-8")
     print(f"Wrote {path}: {len(season['teams'])} teams, {len(season['scorers'])} top scorers")

@@ -9,9 +9,11 @@ server {
     resolver ${NGINX_LOCAL_RESOLVERS} valid=30s;
     set $backend ${BACKEND_URL};
 
-    location /api/ {
+    # The API and the admin panel
+    location ~ ^/(api|admin)(/|$) {
         proxy_pass $backend;
         proxy_ssl_server_name on;
+        client_max_body_size 5m;  # Pictures for ads
     }
 
     # These file names change with the content

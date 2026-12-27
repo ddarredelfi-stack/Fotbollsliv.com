@@ -18,7 +18,7 @@ import { router } from 'expo-router';
 import axios from 'axios';
 import { ErrorState } from '../../components/ErrorState';
 import { useAuth } from '../../lib/auth';
-import { API_BASE } from '../../lib/config';
+import { API_BASE, BACKEND_URL } from '../../lib/config';
 import { signed, teamInitials, timeAgo } from '../../lib/format';
 import { useSeasons } from '../../lib/seasons';
 
@@ -313,7 +313,7 @@ export default function HomeScreen() {
                     testID="ad-banner"
                   >
                     <Image
-                      source={{ uri: ad.image_url }}
+                      source={{ uri: `${BACKEND_URL}${ad.image_url}` }}
                       style={styles.adImage}
                       resizeMode="contain"
                     />

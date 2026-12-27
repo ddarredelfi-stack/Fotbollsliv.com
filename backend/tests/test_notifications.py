@@ -3,11 +3,13 @@ Backend API Tests for Fotbollsliv Push Notification Endpoints
 Tests the new notification system for following teams
 """
 
+import asyncio
+
 import pytest
 
+import automation
+import database
 import server
-
-CRON = {"X-Cron-Secret": "test-secret"}
 
 
 class TestNotificationRegister:
@@ -159,100 +161,102 @@ class TestNotificationCheckUpdates:
         assert len(self.check(api_client, "phone", ["aik", "bk-hacken"])) == 1
 
 
-class TestNotificationSendPush:
-    """Test POST /api/notifications/send-push endpoint"""
-    
-    def test_send_push_notifications(self, api_client):
-        """Test triggering push notifications - returns sent count"""
-        response = api_client.post("/api/notifications/send-push", headers=CRON)
-        assert response.status_code == 200
-        
-        data = response.json()
-        assert "sent" in data
-        assert isinstance(data["sent"], int)
-        print(f"Send push OK: {data['sent']} notifications sent, {data.get('total_registrations', 0)} registrations")
+class TestPush:
+    """Test the automation that sends push notifications"""
 
     def register(self, api_client, device, team_ids):
         api_client.post("/api/notifications/register", json={"push_token": device, "team_ids": team_ids})
 
-    def send(self, api_client):
-        return api_client.post("/api/notifications/send-push", headers=CRON).json()
-
-    def test_requires_the_secret(self, api_client, monkeypatch):
-        """Only the scheduled job may trigger a push"""
-        url = "/api/notifications/send-push"
-        assert api_client.post(url).status_code == 401
-        assert api_client.post(url, headers={"X-Cron-Secret": "wrong"}).status_code == 401
-
-        monkeypatch.setattr(server, "CRON_SECRET", None)
-        assert api_client.post(url).status_code == 503
-        assert api_client.post(url, headers={"X-Cron-Secret": ""}).status_code == 503
-
-    def test_one_push_per_match(self, api_client, network, play):
+    def test_one_push_per_match(self, api_client, network, play, run):
         """The first run only remembers the table. After that every match gives one push."""
         self.register(api_client, "phone", ["aik"])
         self.register(api_client, "other phone", ["malmo-ff"])
-        assert self.send(api_client) == {"sent": 0, "total_registrations": 2}
+        assert run("notiser")["summary"] == "Inget lag har spelat sedan sist."
 
         name = play("aik")["team_name"]
-        assert self.send(api_client)["sent"] == 1
+        assert run("notiser")["summary"] == "1 lag har spelat. 1 notis till 1 telefon."
         assert [(p["to"], p["title"]) for p in network.pushes] == [("phone", f"{name} har spelat!")]
 
-        assert self.send(api_client)["sent"] == 0
+        run("notiser")
+        assert len(network.pushes) == 1
 
-    def test_team_followed_on_match_day(self, api_client, play):
+    def test_team_followed_on_match_day(self, api_client, network, play, run):
         """The job remembers all teams, not only those that somebody already followed"""
-        self.send(api_client)
+        run("notiser")
         self.register(api_client, "phone", ["aik"])
         play("aik")
-        assert self.send(api_client)["sent"] == 1
+        run("notiser")
+        assert len(network.pushes) == 1
 
-    def test_checking_in_the_app_does_not_stop_the_push(self, api_client, play):
+    def test_checking_in_the_app_does_not_stop_the_push(self, api_client, network, play, run):
         """The push job and the button in the app keep track separately"""
         body = {"push_token": "phone", "team_ids": ["aik"]}
         self.register(api_client, "phone", ["aik"])
-        self.send(api_client)
+        run("notiser")
         api_client.post("/api/notifications/check-updates", json=body)
         play("aik")
         assert len(api_client.post("/api/notifications/check-updates", json=body).json()["updates"]) == 1
-        assert self.send(api_client)["sent"] == 1
+        run("notiser")
+        assert len(network.pushes) == 1
 
-    def test_a_device_cannot_disturb_the_push_job(self, api_client, play):
+    def test_a_device_cannot_disturb_the_push_job(self, api_client, network, play, run):
         """The token comes from outside, so "push" as a token must not hit the job's own snapshot"""
         self.register(api_client, "phone", ["aik"])
-        self.send(api_client)
+        run("notiser")
         api_client.post("/api/notifications/check-updates", json={"push_token": "push", "team_ids": ["malmo-ff"]})
         play("aik")
-        assert self.send(api_client)["sent"] == 1
+        run("notiser")
+        assert len(network.pushes) == 1
 
-    def test_disabled_device_gets_nothing(self, api_client, network, play):
+    def test_disabled_device_gets_nothing(self, api_client, network, play, run):
         """Test the switch in the app"""
         self.register(api_client, "phone", ["aik"])
-        self.send(api_client)
+        run("notiser")
         api_client.post("/api/notifications/update-teams", json={"push_token": "phone", "team_ids": ["aik"], "enabled": False})
         play("aik")
-        assert self.send(api_client) == {"sent": 0, "total_registrations": 0}
+        assert run("notiser")["summary"] == "1 lag har spelat, men ingen följer dem i appen."
+        assert network.pushes == []
 
-    def test_tries_again_after_an_expo_failure(self, api_client, network, play):
+    def test_tries_again_after_an_expo_failure(self, api_client, network, play, run):
         """A push must not be lost because Expo was down"""
         self.register(api_client, "phone", ["aik"])
-        self.send(api_client)
+        run("notiser")
         play("aik")
         network.expo_down = True
-        assert api_client.post("/api/notifications/send-push", headers=CRON).status_code == 502
+        assert run("notiser")["status"] == "failed"
         network.expo_down = False
-        assert self.send(api_client)["sent"] == 1
+        assert run("notiser")["status"] == "ok"
+        assert len(network.pushes) == 1
 
-    def test_many_devices(self, api_client, network, play):
+    def test_many_devices(self, api_client, network, play, run, call, db):
         """Expo accepts at most 100 messages per request, and phones without the app are forgotten"""
         for n in range(230):
             self.register(api_client, f"phone {n}", ["aik"])
-        self.send(api_client)
+        run("notiser")
         play("aik")
         network.uninstalled = {"phone 7"}
-        assert self.send(api_client) == {"sent": 229, "total_registrations": 230}
+        assert run("notiser")["summary"] == "1 lag har spelat. 229 notiser till 230 telefoner."
         assert [len(batch) for batch in network.push_batches] == [100, 100, 30]
-        assert self.send(api_client)["total_registrations"] == 229
+        assert call(db["push_tokens"].count_documents, {}) == 229
+
+    def test_stopped_halfway(self, api_client, network, play, run, monkeypatch):
+        """The ones who already got the notification do not get it again"""
+        for n in range(150):
+            self.register(api_client, f"phone {n}", ["aik"])
+        run("notiser")
+        play("aik")
+        answer = network.handle_async_request
+
+        async def slow_after_the_first(request):
+            await asyncio.sleep(60 if network.push_batches else 0)
+            return await answer(request)
+
+        with monkeypatch.context() as patch:
+            patch.setattr(network, "handle_async_request", slow_after_the_first)
+            patch.setattr(automation, "MAX_SECONDS", 0.5)
+            assert run("notiser")["summary"] == "Det tog för lång tid, så jobbet avbröts."
+        assert run("notiser")["summary"] == "Inget lag har spelat sedan sist."
+        assert len(network.pushes) == 100
 
 
 class TestWithoutDatabase:
@@ -260,7 +264,7 @@ class TestWithoutDatabase:
 
     def test_only_accounts_and_notifications_are_disabled(self, api_client):
         """The rest of the API works without MONGO_URL"""
-        server.app.dependency_overrides.clear()
+        server.app.dependency_overrides[database.find_db] = lambda: None
         account = {"email": "test@example.com", "password": "hemligt123", "name": "Test"}
         for path, body in (
             ("auth/register", account), ("auth/login", account), ("notifications/register", {"push_token": "phone"})
@@ -275,7 +279,7 @@ class TestWithoutDatabase:
         def broken():
             raise server.PyMongoError("No servers found")
 
-        server.app.dependency_overrides[server.get_db] = broken
+        server.app.dependency_overrides[database.get_db] = broken
         response = api_client.get("/api/auth/me", headers={"X-Session-Token": "a-valid-token"})
         assert response.status_code == 503
         assert response.json()["detail"] == "Databasen svarar inte just nu. Försök igen om en stund."

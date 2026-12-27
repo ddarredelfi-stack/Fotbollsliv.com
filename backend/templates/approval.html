@@ -1,0 +1,43 @@
+{% extends "page.html" %}
+{% block main %}
+<p class="back"><a href="/admin/godkannanden">Godkännanden</a></p>
+<h1>Säsongen {{ question.season }}</h1>
+<p class="lead">Wikipedia har nya siffror som ser konstiga ut. Ska de visas på sajten?</p>
+<section class="card">
+  <h2>Därför frågar jag</h2>
+  <ul class="plain-list">{% for reason in question.reasons %}<li>{{ reason }}</li>{% endfor %}</ul>
+  <p class="muted">Jämför gärna med källan:
+    {% for url in question.results.source %}<a href="{{ url }}" target="_blank" rel="noopener">{{ url.split("/")[-1]|replace("_", " ")|urldecode }}</a>{% if not loop.last %}, {% endif %}{% endfor %}</p>
+  {% if question.status == "waiting" %}
+  <form method="post" action="/admin/godkannanden/{{ question._id }}" class="buttons">
+    <button name="answer" value="yes" data-busy="Publicerar…">Ja, visa de nya</button>
+    <button name="answer" value="no" class="quiet" data-busy="Sparar…">Nej, behåll de gamla</button>
+  </form>
+  {% else %}
+  <p>{{ status(("Ja", "ok") if question.status == "yes" else ("Nej", "muted")) }} {{ question.decided_by }}, {{ question.decided_at|when }}</p>
+  {% endif %}
+</section>
+{% if question.status == "waiting" %}
+<section class="card">
+  <h2>{{ number(teams|length, "lag", "lag") }} ändras</h2>
+  <div class="scroll"><table>
+    <thead><tr><th>Lag</th><th>På sajten nu</th><th>Nytt</th></tr></thead>
+    <tbody>
+      {% for team in teams %}<tr><td><strong>{{ team.name }}</strong><small>{{ team.division }}</small></td><td>{{ team.before }}</td><td>{{ team.after }}</td></tr>{% endfor %}
+    </tbody>
+  </table></div>
+  <p class="muted">Matcher, vunna-oavgjorda-förlorade, gjorda–insläppta mål.</p>
+</section>
+{% if players %}
+<section class="card">
+  <h2>{{ number(players|length, "målskytt", "målskyttar") }} ändras</h2>
+  <div class="scroll"><table>
+    <thead><tr><th>Spelare</th><th>Mål nu</th><th>Nytt</th></tr></thead>
+    <tbody>
+      {% for player in players %}<tr><td><strong>{{ player.name }}</strong><small>{{ player.team }}</small></td><td>{{ player.before }}</td><td>{{ player.after }}</td></tr>{% endfor %}
+    </tbody>
+  </table></div>
+</section>
+{% endif %}
+{% endif %}
+{% endblock %}

@@ -9,7 +9,9 @@ import unicodedata
 import httpx
 import pytest
 
-import server
+import accounts
+import content
+import news
 from conftest import NEW_SEASON, PLAYED_SEASON
 
 
@@ -176,7 +178,8 @@ class TestSeasons:
         """Gives empty answers, not an error"""
         assert api_client.get("/api/marathon-table?season=1999").json()["entries"] == []
         assert api_client.get("/api/top-scorers?season=1999").json()["players"] == []
-        assert api_client.get("/api/divisions?season=1999").json() == {"divisions": [], "scorer_divisions": []}
+        divisions = api_client.get("/api/divisions?season=1999").json()
+        assert (divisions["divisions"], divisions["scorer_divisions"]) == ([], [])
         stats = api_client.get("/api/stats?season=1999").json()
         assert (stats["total_teams"], stats["top_team"], stats["weekly_team"]) == (0, None, None)
 
@@ -257,11 +260,11 @@ class TestNews:
         assert [s["name"] for s in api_client.get("/api/news").json()["sources"]] == ["Fotbolldirekt", "Bollsvenskan"]
 
         network.feeds["www.svt.se"] = working
-        monkeypatch.setattr(server, "_news_cached_at", 0.0)
+        monkeypatch.setattr(news, "_news_cached_at", 0.0)
         assert len(api_client.get("/api/news").json()["items"]) == 3
 
         network.feeds["www.svt.se"] = problem
-        monkeypatch.setattr(server, "_news_cached_at", 0.0)
+        monkeypatch.setattr(news, "_news_cached_at", 0.0)
         assert len(api_client.get("/api/news").json()["items"]) == 3
 
     def test_everything_is_down(self, api_client, network):
@@ -302,6 +305,7 @@ class TestDivisions:
         assert data == {  # From the top down
             "divisions": ["Allsvenskan", "Superettan", "Division 1", "Division 2"],
             "scorer_divisions": ["Allsvenskan", "Superettan", "Division 1"],
+            "multipliers": content.MULTIPLIERS,
         }
 
 
@@ -468,11 +472,9 @@ class TestAuth:
         response = api_client.post("/api/auth/register", json=account)
         assert (response.status_code, response.json()["detail"]) == (400, problem)
 
-    def test_nothing_in_the_database_can_be_used_to_log_in(self, api_client, session, db, mongo):
+    def test_nothing_in_the_database_can_be_used_to_log_in(self, session, db, call):
         """Neither the password nor the session token is stored"""
-        if mongo is not None:
-            pytest.skip("Looks inside the in-memory database")
-        stored = repr([collection.docs for collection in db.values()])
+        stored = repr([call(db[name].find({}).to_list) for name in ("users", "sessions")])
         assert "test@example.com" in stored
         assert self.ACCOUNT["password"] not in stored
         assert session["X-Session-Token"] not in stored
@@ -493,7 +495,7 @@ class TestAuth:
     def test_session_expires(self, api_client, session, monkeypatch):
         """And the next login works as usual"""
         now = time.time()
-        monkeypatch.setattr(server.time, "time", lambda: now + server.SESSION_SECONDS + 60)
+        monkeypatch.setattr(accounts.time, "time", lambda: now + accounts.SESSION_SECONDS + 60)
         assert api_client.get("/api/auth/me", headers=session).status_code == 401
         new = {"X-Session-Token": api_client.post("/api/auth/login", json=self.ACCOUNT).json()["session_token"]}
         assert api_client.get("/api/auth/me", headers=new).status_code == 200
@@ -512,7 +514,7 @@ class TestAuth:
         assert api_client.get("/api/auth/me", headers=session).status_code == 200  # Does not log anybody out
 
         now = time.time()
-        monkeypatch.setattr(server.time, "time", lambda: now + server.FAILED_LOGIN_SECONDS)
+        monkeypatch.setattr(accounts.time, "time", lambda: now + accounts.FAILED_LOGIN_SECONDS)
         assert login(self.ACCOUNT["password"]).status_code == 200
 
     def test_login_without_password(self, api_client):
@@ -542,8 +544,8 @@ class TestServer:
             "search-teams?q=AIK", "team?name=AIK", "compare-teams?team1=AIK&team2=Gais",
         ):
             header = api_client.get(f"/api/{path}").headers["cache-control"]
-            assert header.startswith("public, max-age=0, s-maxage=600"), path
-            assert ("stale-while-revalidate" in header) == (path != "news"), path  # Old news is no news
+            # The news sites are not asked more often. Everything else can have been changed in the admin panel.
+            assert header.startswith(f"public, max-age=0, s-maxage={600 if path == 'news' else 60}"), path
 
         account = {"email": "test@example.com", "password": "hemligt123", "name": "Test"}
         api_client.post("/api/auth/register", json=account)

@@ -1,0 +1,24 @@
+{% extends "page.html" %}
+{% block main %}
+<p class="back"><a href="/admin/blogg">Blogg</a></p>
+<h1>{{ post.title or "Nytt inlägg" }} {% if status_now %}{{ status(status_now) }}{% endif %}</h1>
+{% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+<section class="card">
+  <form method="post" action="/admin/blogg/{{ post._id or 'nytt' }}">
+    <label>Rubrik<input name="title" value="{{ post.title }}" maxlength="150" required></label>
+    <label>Ingress<textarea name="excerpt" rows="2" maxlength="400">{{ post.excerpt }}</textarea><small>En mening som syns i listan.</small></label>
+    <label>Text<textarea name="text" rows="16" maxlength="50000">{{ post.content }}</textarea><small>En tom rad ger ett nytt stycke.</small></label>
+    <div class="pair">
+      <label>Kategori<input name="category" value="{{ post.category or '' }}" maxlength="40" placeholder="Till exempel Analys"></label>
+      <label>Publiceras<input type="datetime-local" name="published_at" value="{{ post.published_at|for_input }}"><small>Tomt betyder nu. Välj en tid framåt för att schemalägga.</small></label>
+    </div>
+    <div class="buttons">
+      <button name="action" value="publish" data-busy="Sparar…">{{ "Spara" if post._id and not post.draft else "Publicera" }}</button>
+      <button name="action" value="draft" class="quiet" data-busy="Sparar…">{{ "Gör till utkast" if post._id and not post.draft else "Spara utkast" }}</button>
+    </div>
+  </form>
+</section>
+{% if post._id %}
+<form method="post" action="/admin/blogg/{{ post._id }}/ta-bort" data-confirm="Vill du ta bort inlägget för alltid?"><button class="danger">Ta bort inlägget</button></form>
+{% endif %}
+{% endblock %}

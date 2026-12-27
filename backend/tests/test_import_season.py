@@ -99,27 +99,32 @@ def test_division_2_norrland():
     ]
 
 
-def test_county_from_an_earlier_season(monkeypatch, tmp_path):
+def test_county_from_an_earlier_season():
     """The page for Division 2 has no counties"""
-    folder = tmp_path / "seasons"
-    folder.mkdir()
-    monkeypatch.setattr(import_season, "SEASONS_DIR", folder)
-    earlier = {"teams": [{"team_name": "Bodens BK", "county": "Norrbotten"}]}
-    (folder / "2025.json").write_text(json.dumps(earlier), "utf-8")
-    season = import_season.build_season(2026, {"Allsvenskan": ALLSVENSKAN, "Division 2": DIVISION_2})
+    earlier = [{"teams": [{"team_name": "Bodens BK", "county": county}]} for county in ("Fel", "Norrbotten", "")]
+    pages = {"Allsvenskan": ALLSVENSKAN, "Division 2": DIVISION_2}
+    divisions = {division: import_season.read_division(division, page) for division, page in pages.items()}
+    season = import_season.build_season(2026, divisions, import_season.known_counties(earlier))
     assert [team["county"] for team in season["teams"]] == ["Stockholm", "Västra Götaland", "Norrbotten", "", "", ""]
     assert season["source"][0] == "https://sv.wikipedia.org/wiki/Fotbollsallsvenskan_2026"
     assert json.loads(import_season.to_json(season)) == season
 
 
+def test_deducted_points():
+    """A team can lose points off the pitch"""
+    page = ALLSVENSKAN.replace("<td >+2</td><td >4</td>", "<td >+2</td><td >1</td>")
+    teams, _ = import_season.read_division("Allsvenskan", page)
+    assert {team["team_name"]: team.get("deducted") for team in teams} == {"AIK": 3, "Gais": None}
+
+
 @pytest.mark.parametrize("right, wrong, problem", [
-    ("<td >1</td><td >1</td><td >0</td>", "<td >2</td><td >1</td><td >0</td>", "AIK does not add up"),
-    ("<td >+2</td><td >4</td>", "<td >+2</td><td >3</td>", "AIK do not give 3 points"),
-    ("<td >3</td><td >1</td><td >+2</td>", "<td >4</td><td >1</td><td >+3</td>", "goals, wins or draws differ"),
-    ("<th>Nr</th>", "<th>Plats</th>", "found no tables"),
+    ("<td >1</td><td >1</td><td >0</td>", "<td >2</td><td >1</td><td >0</td>", "Raden för AIK går inte ihop"),
+    ("<td >+2</td><td >4</td>", "<td >+2</td><td >5</td>", "AIK har 5 poäng, men"),
+    ("<td >3</td><td >1</td><td >+2</td>", "<td >4</td><td >1</td><td >+3</td>", "i Allsvenskan går inte ihop"),
+    ("<th>Nr</th>", "<th>Plats</th>", "ingen tabell"),
 ])
 def test_refuses_numbers_that_are_wrong(right, wrong, problem):
     """Wikipedia can be wrong for a moment, for example when somebody has updated only one of two teams"""
     assert right in ALLSVENSKAN
-    with pytest.raises(SystemExit, match=problem):
+    with pytest.raises(import_season.PageError, match=problem):
         import_season.read_division("Allsvenskan", ALLSVENSKAN.replace(right, wrong))

@@ -1,0 +1,31 @@
+{% extends "page.html" %}
+{% block main %}
+<h1>Godkännanden</h1>
+<p class="lead">Här hamnar det som ser konstigt ut. Tills du har svarat visar sajten de gamla tabellerna.</p>
+<section class="card">
+  <h2>Väntar på dig</h2>
+  <ul class="rows">
+    {% for question in waiting %}
+    <li><a href="/admin/godkannanden/{{ question._id }}">
+      <div><p class="row-title">Säsongen {{ question.season }}</p>
+        {% for reason in question.reasons[:3] %}<p>{{ reason }}</p>{% endfor %}
+        <p class="muted">Sedan {{ question.created_at|when }}</p></div>
+      {{ icon("arrow") }}</a></li>
+    {% else %}
+    <li class="muted">Inget väntar.</li>
+    {% endfor %}
+  </ul>
+</section>
+{% if done %}
+<section class="card">
+  <h2>Klara</h2>
+  <ul class="rows">
+    {% for question in done %}
+    <li><div><p class="row-title">Säsongen {{ question.season }}</p><p>{{ question.reasons|join(". ") }}</p>
+        <p class="muted">{{ question.decided_at|when }} · {{ question.decided_by }}</p></div>
+      {{ status(("Ja", "ok") if question.status == "yes" else ("Nej", "muted")) }}</li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+{% endblock %}

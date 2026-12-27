@@ -1,0 +1,42 @@
+{% extends "page.html" %}
+{% block main %}
+<h1>Nyheter</h1>
+<p class="lead">Artiklarna samlas in {{ state.schedule|schedule|lower }}. Dölj det som inte ska synas, och välj vilka sajter de kommer från.</p>
+<section class="card">
+  <h2>Källor</h2>
+  <ul class="rows">
+    {% for source in sources %}
+    {% set report = reports.get(source.name) %}
+    <li><div><p class="row-title">{{ source.name }}</p>
+        <p class="muted">{% if not source.on %}Avstängd{% elif not report %}Inte hämtad än{% elif report.silent_since %}Har inte svarat sedan {{ report.silent_since|when }}{% else %}{{ number(report.articles, "artikel", "artiklar") }} i flödet{% endif %}</p></div>
+      {% if source.on and report and report.silent_since %}{{ status(("Tyst", "warn")) }}{% endif %}
+      <span class="buttons">
+        <form method="post" action="/admin/nyheter/kallor/{{ 'av' if source.on else 'pa' }}"><button name="name" value="{{ source.name }}" class="quiet small">{{ "Stäng av" if source.on else "Slå på" }}</button></form>
+        <form method="post" action="/admin/nyheter/kallor/ta-bort" data-confirm="Vill du ta bort {{ source.name }}?"><button name="name" value="{{ source.name }}" class="quiet small">Ta bort</button></form>
+      </span></li>
+    {% endfor %}
+  </ul>
+  <details class="more">
+    <summary>Lägg till en källa</summary>
+    <form method="post" action="/admin/nyheter/kallor">
+      <div class="pair">
+        <label>Namn<input name="name" maxlength="40" required></label>
+        <label>Adress till nyhetsflödet (RSS)<input type="url" name="url" placeholder="https://" maxlength="300" required></label>
+      </div>
+      <button data-busy="Provar…">Prova och lägg till</button>
+    </form>
+  </details>
+</section>
+<section class="card">
+  <h2>Senaste artiklarna</h2>
+  <ul class="rows">
+    {% for article in articles %}
+    <li{% if article.hidden %} class="hidden-row"{% endif %}><div><p class="row-title"><a href="{{ article.link }}" target="_blank" rel="noopener noreferrer">{{ article.title }}</a></p><p class="muted">{{ article.source }} · {{ article.published|when }}</p></div>
+      {% if article.hidden %}{{ status(("Dold", "muted")) }}{% endif %}
+      <form method="post" action="/admin/nyheter/artikel"><input type="hidden" name="article_id" value="{{ article._id }}"><button name="hidden" value="{{ 'false' if article.hidden else 'true' }}" class="quiet small">{{ "Visa" if article.hidden else "Dölj" }}</button></form></li>
+    {% else %}
+    <li class="muted">Inga artiklar är hämtade än.</li>
+    {% endfor %}
+  </ul>
+</section>
+{% endblock %}

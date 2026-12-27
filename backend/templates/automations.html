@@ -1,0 +1,31 @@
+{% extends "page.html" %}
+{% block main %}
+<h1>Automationer</h1>
+<p class="lead">Det här gör sajten själv. Klicka på en rad för att stänga av den, ändra när den körs eller köra den nu.</p>
+<section class="card">
+  <ul class="rows">
+    {% for row in jobs %}
+    <li><a href="/admin/automationer/{{ row.job.key }}">
+      <div><p class="row-title">{{ row.job.name }}</p><p>{{ row.job.description }}</p>
+        <p class="muted">{{ row.state.schedule|schedule }}{% if row.state.last_run %} · senast {{ row.state.last_run.started_at|when }}{% endif %}</p></div>
+      {{ status(row.status) }}</a></li>
+    {% endfor %}
+  </ul>
+</section>
+<section class="card">
+  <h2>Nödstopp</h2>
+  {% if paused %}
+  <p>Allt är stoppat. Sajten visar det som är publicerat, men inget uppdateras av sig självt.</p>
+  {% else %}
+  <p>Stoppar alla automationer på en gång, om något har blivit helt fel. Sajten fortsätter att fungera.</p>
+  {% endif %}
+  <form method="post" action="/admin/nodstopp">
+    <button name="stop" value="{{ 'false' if paused else 'true' }}"{% if not paused %} class="danger"{% endif %}>{{ "Starta automatiken igen" if paused else "Stoppa allt" }}</button>
+  </form>
+  <p class="muted">{% if last_tick %}Schemat väckte automatiken senast {{ last_tick|when }}.{% else %}Schemat har inte väckt automatiken än.{% endif %}</p>
+</section>
+<section class="card">
+  <h2>Senaste körningarna</h2>
+  <ul class="rows">{% for run in runs %}{{ run_row(run, names[run.job].name if run.job in names else run.job) }}{% else %}<li class="muted">Inget har körts än.</li>{% endfor %}</ul>
+</section>
+{% endblock %}

@@ -2,24 +2,33 @@
 The tests run the API in-process on the real season files, but against fake news sites and a fake Expo, so they never
 touch the network.
 
-The database is a small in-memory stand-in. To run the same tests against a real MongoDB:
+The database is an imitation of MongoDB in memory. To run the same tests against a real MongoDB:
     TEST_MONGO_URL=mongodb://localhost:27017 pytest
 """
 import copy
 import json
 import os
 import uuid
+from datetime import datetime, timedelta, timezone
 
 # Before server is imported, so that a developer's own .env is never used in the tests
-os.environ.update(MONGO_URL="", MONGODB_URI="", DB_NAME="", CRON_SECRET="test-secret", CORS_ORIGINS="")
+os.environ.update(
+    MONGO_URL="", MONGODB_URI="", DB_NAME="", CRON_SECRET="test-secret", ADMIN_SETUP_CODE="test-code", CORS_ORIGINS=""
+)
 
 import httpx
+import mongomock
 import pytest
+import time_machine
 from fastapi.testclient import TestClient
 from pymongo import AsyncMongoClient, MongoClient
-from pymongo.errors import DuplicateKeyError
 
+import automation
+import content
+import import_season
+import news
 import server
+from database import find_db
 
 PLAYED_SEASON = 2026
 NEW_SEASON = PLAYED_SEASON + 1  # Has the same teams, but no matches have been played yet
@@ -48,6 +57,7 @@ class FakeNetwork(httpx.AsyncBaseTransport):
             "www.svt.se": FEED.format(name="SVT", hour=11, description="Ren text"),
         }
         self.feed_calls = 0
+        self.wikipedia = {}  # (Division, year) -> the page, or a response. The others do not exist.
         self.expo_down = False
         self.uninstalled = set()  # Push tokens of phones that no longer have the app
         self.push_batches = []
@@ -59,6 +69,11 @@ class FakeNetwork(httpx.AsyncBaseTransport):
             batch = json.loads(await request.aread())
             self.push_batches.append(batch)
             return httpx.Response(200, json={"data": [self.ticket(message) for message in batch]})
+
+        if request.url.host == "sv.wikipedia.org":
+            pages = {import_season.page_url(*page): answer for page, answer in self.wikipedia.items()}
+            answer = pages.get(str(request.url), httpx.Response(404))
+            return answer if isinstance(answer, httpx.Response) else httpx.Response(200, text=answer)
 
         assert request.url.host in self.feeds, f"Unexpected request to {request.url}"
         self.feed_calls += 1
@@ -77,56 +92,52 @@ class FakeNetwork(httpx.AsyncBaseTransport):
         return [message for batch in self.push_batches for message in batch]
 
 
-class FakeCollection:
-    """The few MongoDB operations that server.py uses"""
+class AsyncCursor:
+    def __init__(self, cursor):
+        self.cursor = cursor
 
-    def __init__(self):
-        self.docs = {}
-
-    async def insert_one(self, doc):
-        if doc["_id"] in self.docs:
-            raise DuplicateKeyError("Duplicate _id")
-        self.docs[doc["_id"]] = copy.deepcopy(doc)
-
-    async def update_one(self, query, update, upsert=False):
-        if upsert:
-            self.docs.setdefault(query["_id"], {"_id": query["_id"]})
-        doc = self.docs[query["_id"]]
-        (operator, changes), = copy.deepcopy(update).items()
-        for field, value in changes.items():
-            if operator == "$set":
-                doc[field] = value
-            elif operator == "$push":
-                doc[field] = (doc[field] + value["$each"])[value["$slice"]:]
-            elif operator == "$addToSet":
-                doc[field] += [value] if value not in doc[field] else []
-            elif operator == "$pull":
-                doc[field] = [item for item in doc[field] if item != value]
-            else:
-                raise NotImplementedError(operator)
-
-    async def find_one(self, query):
-        return copy.deepcopy(self.docs.get(query["_id"]))
-
-    def find(self, query):
-        assert query == {"enabled": True, "team_ids": {"$ne": []}}
-        self.found = [copy.deepcopy(d) for d in self.docs.values() if d["enabled"] and d["team_ids"]]
+    def sort(self, *args):
+        self.cursor.sort(*args)
         return self
 
-    async def to_list(self, _):
-        return self.found
+    def limit(self, number):
+        self.cursor.limit(number)
+        return self
 
-    async def delete_one(self, query):
-        self.docs.pop(query["_id"], None)
+    async def to_list(self):
+        return list(self.cursor)
 
-    async def delete_many(self, query):
-        if "_id" in query:
-            old = query["_id"]["$in"]
-        else:
-            old = [_id for _id, doc in self.docs.items()
-                   if doc["email"] == query["email"] and doc["expires_at"] < query["expires_at"]["$lt"]]
-        for _id in old:
-            self.docs.pop(_id, None)
+
+class AsyncCollection:
+    def __init__(self, collection):
+        self.collection = collection
+
+    def find(self, *args, **kwargs):
+        return AsyncCursor(self.collection.find(*args, **kwargs))
+
+    async def bulk_write(self, operations, ordered=True):
+        """mongomock cannot take these from the version of PyMongo that we use"""
+        class Result:
+            upserted_count = sum(self.collection.update_one(op._filter, op._doc, op._upsert).upserted_id is not None
+                                 for op in operations)
+        return Result
+
+    def __getattr__(self, name):
+        method = getattr(self.collection, name)
+
+        async def call(*args, **kwargs):
+            return method(*args, **kwargs)
+        return call
+
+
+class AsyncDatabase:
+    """mongomock with the interface of PyMongo's async driver"""
+
+    def __init__(self, database):
+        self.database = database
+
+    def __getitem__(self, name):
+        return AsyncCollection(self.database[name])
 
 
 @pytest.fixture(scope="session")
@@ -141,29 +152,30 @@ def network(monkeypatch):
     fake = FakeNetwork()
     real_client = httpx.AsyncClient
     monkeypatch.setattr(httpx, "AsyncClient", lambda **kwargs: real_client(transport=fake, **kwargs))
-    monkeypatch.setattr(server, "_news", {})
-    monkeypatch.setattr(server, "_news_cached_at", 0.0)
+    monkeypatch.setattr(import_season, "PAUSE", 0)
+    monkeypatch.setattr(news, "_news", {})
+    monkeypatch.setattr(news, "_news_cached_at", 0.0)
     return fake
 
 
 @pytest.fixture(autouse=True)
-def seasons(monkeypatch, tmp_path):
+def seasons(monkeypatch):
     """The real seasons up to PLAYED_SEASON, and one that has not started"""
-    seasons = {year: season for year, season in server.SEASONS.items() if year <= PLAYED_SEASON}
-    file = json.loads((server.DATA_DIR / "seasons" / f"{PLAYED_SEASON}.json").read_text("utf-8"))
-    results = {"wins": 0, "draws": 0, "losses": 0, "goals_for": 0, "goals_against": 0}
-    teams = [team | results for team in file["teams"]]
-    new = {"season": NEW_SEASON, "source": [], "teams": teams, "scorers": []}
-    (tmp_path / "new.json").write_text(json.dumps(new), "utf-8")
-    seasons[NEW_SEASON] = server.load_season(tmp_path / "new.json")
-    monkeypatch.setattr(server, "SEASONS", copy.deepcopy(seasons))
+    results = {year: season for year, season in content.files.results.items() if year <= PLAYED_SEASON}
+    nothing = {"wins": 0, "draws": 0, "losses": 0, "goals_for": 0, "goals_against": 0}
+    teams = [team | nothing for team in results[PLAYED_SEASON]["teams"]]
+    results[NEW_SEASON] = {"season": NEW_SEASON, "source": [], "teams": teams, "scorers": []}
+    files = content.Content(copy.deepcopy(results))
+    monkeypatch.setattr(content, "files", files)
+    monkeypatch.setattr(content, "current", files)
+    monkeypatch.setattr(content, "_checked_at", 0.0)
 
 
 @pytest.fixture
 def play():
     """Let a team win a match"""
     def play_match(team_id, season=NEW_SEASON):
-        team = next(team for team in server.get_entries("teams", season) if team["team_id"] == team_id)
+        team = next(team for team in content.get_entries("teams", season) if team["team_id"] == team_id)
         team["matches_played"] += 1
         team["wins"] += 1
         return team
@@ -173,7 +185,7 @@ def play():
 @pytest.fixture(scope="session")
 def mongo():
     url = os.environ.get("TEST_MONGO_URL")
-    return AsyncMongoClient(url) if url else None
+    return AsyncMongoClient(url, tz_aware=True) if url else None
 
 
 @pytest.fixture(autouse=True)
@@ -183,10 +195,40 @@ def db(mongo):
         name = f"fotbollsliv_test_{uuid.uuid4().hex[:8]}"
         database = mongo[name]
     else:
-        database = {name: FakeCollection() for name in ("users", "sessions", "push_tokens", "team_snapshots")}
-    server.app.dependency_overrides[server.get_db] = lambda: database
+        database = AsyncDatabase(mongomock.MongoClient(tz_aware=True)["test"])
+    server.app.dependency_overrides[find_db] = lambda: database
     yield database
     server.app.dependency_overrides.clear()
     if mongo is not None:
         with MongoClient(os.environ["TEST_MONGO_URL"]) as cleaner:
             cleaner.drop_database(name)
+
+
+@pytest.fixture
+def call(api_client):
+    """Run an async function on the event loop of the API"""
+    return api_client.portal.call
+
+
+@pytest.fixture
+def run(call, db):
+    """Run an automation now, whatever its schedule says"""
+    return lambda key: call(automation.run_job, db, automation.JOBS[key])
+
+
+@pytest.fixture
+def clock():
+    """It is an early morning in the season that has just started. The clock stands still until somebody shifts it."""
+    with time_machine.travel(datetime(NEW_SEASON, 4, 10, 3, 30, tzinfo=timezone.utc), tick=False) as clock:
+        yield clock
+
+
+@pytest.fixture
+def tick(api_client, clock):
+    """Let some time pass and see which automations that run"""
+    def move_and_tick(**time):
+        clock.shift(timedelta(**time))
+        response = api_client.get("/api/cron/tick", headers={"Authorization": "Bearer test-secret"})
+        assert response.status_code == 200
+        return {run["job"]: run["status"] for run in response.json()["runs"]}
+    return move_and_tick

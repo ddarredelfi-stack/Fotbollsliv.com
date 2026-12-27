@@ -1,0 +1,15 @@
+{% extends "page.html" %}
+{% block main %}
+<div class="title-row"><h1>Annonser</h1><a class="button" href="/admin/annonser/ny">Ny annons</a></div>
+<p class="lead">Annonserna visas på startsidan, märkta med ordet annons.</p>
+<section class="card">
+  <ul class="rows">
+    {% for ad in ads %}
+    <li><a href="/admin/annonser/{{ ad._id }}"><img src="{{ ad.image_url }}" alt="" class="thumbnail"><div><p class="row-title">{{ ad.name }}</p>
+      <p class="muted">{{ ad.link_url }}</p>{% if ad.starts_on or ad.ends_on %}<p class="muted">{{ ad.starts_on or "Nu" }} – {{ ad.ends_on or "tills vidare" }}</p>{% endif %}</div>{{ status(ad.status) }}</a></li>
+    {% else %}
+    <li class="muted">Det finns inga annonser.</li>
+    {% endfor %}
+  </ul>
+</section>
+{% endblock %}

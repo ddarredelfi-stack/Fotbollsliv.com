@@ -1,0 +1,8 @@
+{% extends "page.html" %}
+{% block main %}
+<h1>Ändringslogg</h1>
+<p class="lead">Allt som har ändrats på sajten, av automatiken eller av någon i panelen. Sparas i ett år.</p>
+<section class="card">
+  <ul class="rows">{% for change in changes %}{{ change_row(change) }}{% else %}<li class="muted">Inget har ändrats än.</li>{% endfor %}</ul>
+</section>
+{% endblock %}

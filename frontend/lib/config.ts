@@ -1,7 +1,7 @@
 import { Platform } from 'react-native';
 
 // The address of the backend, without /api. See .env.example.
-const BACKEND_URL = (process.env.EXPO_PUBLIC_BACKEND_URL || '').replace(/\/+$/, '');
+export const BACKEND_URL = (process.env.EXPO_PUBLIC_BACKEND_URL || '').replace(/\/+$/, '');
 
 // On web an empty address means the same host as the page itself. A phone has no such host.
 if (Platform.OS !== 'web' && !BACKEND_URL) {

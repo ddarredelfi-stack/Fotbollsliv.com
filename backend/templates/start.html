@@ -1,0 +1,16 @@
+{% extends "simple.html" %}
+{% block title %}Kom igång{% endblock %}
+{% block main %}
+<h1>Kom igång</h1>
+<p>Skapa ägarens konto. Startkoden får du av Claude, och den fungerar en gång.</p>
+{% if error %}<p class="error" role="alert">{{ error }}.</p>{% endif %}
+<form method="post" action="/admin/start">
+  <label>Startkod<input type="password" name="code" autocomplete="off" required></label>
+  <label>Namn<input name="name" value="{{ name }}" autocomplete="name" maxlength="100" required></label>
+  <label>E-post<input type="email" name="email" value="{{ email }}" autocomplete="username" maxlength="254" required></label>
+  <label>Välj ett lösenord<input type="password" name="password" autocomplete="new-password" minlength="{{ min_length }}" maxlength="200" required>
+    <small>Minst {{ min_length }} tecken. Använd det bara här.</small></label>
+  <button data-busy="Skapar kontot…">Skapa kontot</button>
+</form>
+<p class="muted">Finns kontot redan får det ett nytt lösenord. <a href="/admin/logga-in">Till inloggningen</a></p>
+{% endblock %}

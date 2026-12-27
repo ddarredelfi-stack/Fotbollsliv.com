@@ -1,0 +1,23 @@
+{% extends "page.html" %}
+{% block main %}
+<p class="back"><a href="/admin/annonser">Annonser</a></p>
+<h1>{{ ad.name or "Ny annons" }}</h1>
+{% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+<section class="card narrow">
+  <form method="post" action="/admin/annonser/{{ ad._id or 'ny' }}" enctype="multipart/form-data">
+    <label>Namn<input name="name" value="{{ ad.name }}" maxlength="80" required><small>Syns bara här.</small></label>
+    <label>Länk<input type="url" name="link_url" value="{{ ad.link_url }}" placeholder="https://" maxlength="500" required></label>
+    {% if ad.image_url %}<img src="{{ ad.image_url }}" alt="Annonsens bild" class="preview">{% endif %}
+    <label>{{ "Byt bild" if ad.image_url else "Bild" }}<input type="file" name="image" accept="image/png,image/jpeg,image/gif,image/webp"{% if not ad.image_url %} required{% endif %}><small>PNG, JPG, GIF eller WebP, högst 2 MB. Liggande format passar bäst.</small></label>
+    <div class="pair">
+      <label>Första dagen<input type="date" name="starts_on" value="{{ ad.starts_on or '' }}"><small>Tomt betyder nu.</small></label>
+      <label>Sista dagen<input type="date" name="ends_on" value="{{ ad.ends_on or '' }}"><small>Tomt betyder tills vidare.</small></label>
+    </div>
+    <label class="switch"><input type="checkbox" name="on" value="true"{% if ad.on %} checked{% endif %}><span></span>Påslagen</label>
+    <button data-busy="Sparar…">Spara</button>
+  </form>
+</section>
+{% if ad._id %}
+<form method="post" action="/admin/annonser/{{ ad._id }}/ta-bort" data-confirm="Vill du ta bort annonsen {{ ad.name }}?"><button class="danger">Ta bort annonsen</button></form>
+{% endif %}
+{% endblock %}

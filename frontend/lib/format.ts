@@ -19,6 +19,12 @@ export function signed(n: number): string {
   return n > 0 ? `+${n}` : `${n}`;
 }
 
+/** 9 → "9.0" and 4.800000000000001 → "4.8" */
+export function decimal(n: number): string {
+  const rounded = Math.round(n * 100) / 100;
+  return Number.isInteger(rounded) ? rounded.toFixed(1) : `${rounded}`;
+}
+
 /** Does the name contain the text? An "ö" can be stored as one or two characters, so make them compare equal. */
 export function matches(name: string, search: string): boolean {
   return name.normalize('NFC').toLowerCase().includes(search.trim().normalize('NFC').toLowerCase());

@@ -30,16 +30,20 @@ CHECKS = [
     ("Blog", "/api/blog", 200, lambda data: "posts" in data),
     ("Ads", "/api/ads", 200, lambda data: "ads" in data),
     ("Login required", "/api/auth/me", 401, lambda data: data["detail"]),
+    ("Automations need a key", "/api/cron/tick", 401, lambda data: data["detail"]),
+    ("Admin panel", "/admin/unknown-page", 404, lambda page: "Adminpanel" in page),
 ]
 
 
 def get(path):
     request = urllib.request.Request(BASE_URL + path, headers={"User-Agent": "fotbollsliv-smoke-test"})
     try:
-        with urllib.request.urlopen(request, timeout=20) as response:
-            return response.status, json.load(response)
+        response = urllib.request.urlopen(request, timeout=20)
     except urllib.error.HTTPError as error:
-        return error.code, json.load(error)
+        response = error
+    with response:
+        body = response.read().decode()
+        return response.status, json.loads(body) if "json" in response.headers["Content-Type"] else body
 
 
 failed = 0

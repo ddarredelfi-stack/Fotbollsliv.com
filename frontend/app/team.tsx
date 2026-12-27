@@ -9,7 +9,7 @@ import { ErrorState } from '../components/ErrorState';
 import { API_BASE } from '../lib/config';
 import { useAuth } from '../lib/auth';
 import { errorMessage, isRejected } from '../lib/errors';
-import { signed, teamInitials } from '../lib/format';
+import { decimal, signed, teamInitials } from '../lib/format';
 import { goBack } from '../lib/navigation';
 
 interface TeamData {
@@ -28,6 +28,7 @@ interface TeamData {
   goal_difference: number;
   points: number;
   weighted_points: number;
+  multiplier: number;
 }
 
 function StatCard({ label, value, color }: { label: string; value: string | number; color?: string }) {
@@ -222,7 +223,7 @@ export default function TeamScreen() {
               <View style={styles.statsGrid}>
                 <StatCard label="Tabellpoäng" value={team.points} />
                 <StatCard label="Viktade poäng" value={team.weighted_points} color="#ffc107" />
-                <StatCard label="Multiplikator" value={team.points > 0 ? `${(team.weighted_points / team.points).toFixed(1)}x` : '-'} />
+                <StatCard label="Multiplikator" value={`${decimal(team.multiplier)}x`} />
                 <StatCard label="Poäng/match" value={team.matches_played > 0 ? (team.points / team.matches_played).toFixed(1) : '0'} />
               </View>
             </View>

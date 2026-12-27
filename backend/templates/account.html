@@ -1,0 +1,13 @@
+{% extends "page.html" %}
+{% block main %}
+<h1>Ditt konto</h1>
+<p class="lead">{{ user.name }}, {{ user._id }}. Du är {{ ROLES[user.role]|lower }}.</p>
+<section class="card narrow">
+  <h2>Byt lösenord</h2>
+  <form method="post" action="/admin/konto">
+    <label>Nuvarande lösenord<input type="password" name="old" autocomplete="current-password" maxlength="200" required></label>
+    <label>Nytt lösenord<input type="password" name="new" autocomplete="new-password" minlength="{{ min_length }}" maxlength="200" required><small>Minst {{ min_length }} tecken. Du loggas ut överallt utom här.</small></label>
+    <button data-busy="Sparar…">Byt lösenord</button>
+  </form>
+</section>
+{% endblock %}

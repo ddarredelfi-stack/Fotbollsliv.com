@@ -1,0 +1,47 @@
+{% extends "page.html" %}
+{% block main %}
+<p class="back"><a href="/admin/tabeller">Tabeller</a></p>
+<h1>Säsongen {{ season }}</h1>
+<p class="lead">{{ number(teams|length, "lag", "lag") }}, {{ matches|thousands }} spelade matcher och {{ number(players|length, "målskytt", "målskyttar") }}.
+  {% if results.updated_at is defined %}Ändrad {{ results.updated_at|when }} av {{ results.updated_by }}.{% endif %}</p>
+{% if missing %}
+<section class="card alert">
+  <h2>Län saknas för {{ number(missing|length, "lag", "lag") }}</h2>
+  <p>Wikipedia har inte länen för alla serier. Välj länet en gång, sedan kommer sajten ihåg det.</p>
+  <ul class="rows">
+    {% for team in missing %}
+    <li><a href="/admin/tabeller/{{ season }}/lag/{{ team.team_id }}"><div><p class="row-title">{{ team.team_name }}</p><p class="muted">{{ team.league_group }}</p></div>{{ icon("arrow") }}</a></li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+<section class="card">
+  <h2>Lagen</h2>
+  <label class="search">Sök<input type="search" data-filter="#lagen" placeholder="Lag, län eller serie"></label>
+  <div id="lagen">
+    {% for division, division_teams in divisions.items() %}
+    <h3>{{ division }}</h3>
+    <div class="scroll"><table class="numbers">
+      <thead><tr><th>Lag</th><th>Plats</th><th>S</th><th>V</th><th>O</th><th>F</th><th>Mål</th><th>P</th><th>Viktat</th></tr></thead>
+      <tbody>
+        {% for team in division_teams %}
+        <tr><td><a href="/admin/tabeller/{{ season }}/lag/{{ team.team_id }}">{{ team.team_name }}</a><small>{{ team.county or "Län saknas" }}{% if team.league_group != division %} · {{ team.league_group }}{% endif %}</small></td>
+          <td>{{ team.rank }}</td><td>{{ team.matches_played }}</td><td>{{ team.wins }}</td><td>{{ team.draws }}</td><td>{{ team.losses }}</td><td>{{ team.goals_for }}–{{ team.goals_against }}</td><td>{{ team.points }}</td><td>{{ team.weighted_points }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table></div>
+    {% endfor %}
+  </div>
+</section>
+<section class="card">
+  <h2>Äldre versioner</h2>
+  <ul class="rows">
+    {% for version in versions %}
+    <li><div><p class="row-title">Som det var före {{ version.replaced_at|when }}</p><p class="muted">Då ändrat av {{ version.replaced_by }}: {{ version.what }}</p></div>
+      <form method="post" action="/admin/tabeller/{{ season }}/tillbaka/{{ version._id }}" data-confirm="Vill du gå tillbaka till hur tabellerna såg ut före {{ version.replaced_at|when }}?"><button class="quiet small" data-busy="Ändrar…">Gå tillbaka</button></form></li>
+    {% else %}
+    <li class="muted">Det finns ingen äldre version. De tio senaste sparas.</li>
+    {% endfor %}
+  </ul>
+</section>
+{% endblock %}

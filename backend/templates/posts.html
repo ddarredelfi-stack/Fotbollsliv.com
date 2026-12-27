@@ -1,0 +1,14 @@
+{% extends "page.html" %}
+{% block main %}
+<div class="title-row"><h1>Blogg</h1><a class="button" href="/admin/blogg/nytt">Nytt inlägg</a></div>
+<section class="card">
+  <ul class="rows">
+    {% for post in posts %}
+    <li><a href="/admin/blogg/{{ post._id }}"><div><p class="row-title">{{ post.title }}</p><p>{{ post.excerpt }}</p>
+      <p class="muted">{{ post.published_at|when }}{% if post.category %} · {{ post.category }}{% endif %}</p></div>{{ status(post.status) }}</a></li>
+    {% else %}
+    <li class="muted">Det finns inga inlägg än.</li>
+    {% endfor %}
+  </ul>
+</section>
+{% endblock %}

@@ -1,0 +1,43 @@
+{% macro icon(name) %}
+{% set shapes = {
+  "home": '<path d="M3 11.5 12 4l9 7.5"/><path d="M5.5 9.8V20h13V9.8"/>',
+  "check": '<circle cx="12" cy="12" r="9"/><path d="m8 12.2 2.8 2.8L16 9.5"/>',
+  "table": '<rect x="3.5" y="4.5" width="17" height="15" rx="2"/><path d="M3.5 9.5h17M9.5 9.5v10"/>',
+  "news": '<rect x="3.5" y="5" width="17" height="14" rx="2"/><path d="M7 9h6M7 12.5h10M7 16h10"/>',
+  "pen": '<path d="m4 20 1-4.5L16.5 4 20 7.5 8.5 19z"/><path d="m14 6.5 3.5 3.5"/>',
+  "ad": '<path d="M4 10v4h3l8 4.5v-13L7 10z"/><path d="M18 9.5a4 4 0 0 1 0 5"/>',
+  "bolt": '<path d="M13 3 5 13.5h6L10 21l8-10.5h-6z"/>',
+  "people": '<circle cx="9" cy="8.5" r="3.5"/><path d="M2.5 19.5c.6-3.6 3.2-5.5 6.5-5.5s5.9 1.9 6.5 5.5"/><path d="M15.5 5.2a3.5 3.5 0 0 1 0 6.6M17.5 14.4c2.2.7 3.6 2.4 4 5.1"/>',
+  "settings": '<path d="M4 7h9M17 7h3M4 12h3M11 12h9M4 17h9M17 17h3"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="15" cy="17" r="2"/>',
+  "log": '<path d="M9 6.5h11M9 12h11M9 17.5h11M4.5 6.5h.01M4.5 12h.01M4.5 17.5h.01"/>',
+  "more": '<path d="M4 7h16M4 12h16M4 17h16"/>',
+  "logout": '<path d="M14 4.5H6.5A1.5 1.5 0 0 0 5 6v12a1.5 1.5 0 0 0 1.5 1.5H14"/><path d="M10 12h10.5M17 8.5l3.5 3.5-3.5 3.5"/>',
+  "arrow": '<path d="M5 12h14M13 6l6 6-6 6"/>',
+  "close": '<path d="m6 6 12 12M18 6 6 18"/>',
+} %}
+<svg class="icon" viewBox="0 0 24 24" aria-hidden="true">{{ shapes[name]|safe }}</svg>
+{% endmacro %}
+
+{% macro status(value) %}<span class="status {{ value[1] }}">{{ value[0] }}</span>{% endmacro %}
+
+{% macro logo() %}<strong>FOTBOLLS<em>LIV</em></strong><span>Adminpanel</span>{% endmacro %}
+
+{% macro run_status(run) %}
+{{ status({"ok": ("Klart", "ok"), "waiting": ("Väntar", "warn"), "failed": ("Fel", "danger")}[run.status]) }}
+{% endmacro %}
+
+{% macro run_row(run, name="") %}
+<li>
+  <div>
+    <p class="row-title">{{ name or run.summary }}</p>
+    {% if name %}<p>{{ run.summary }}</p>{% endif %}
+    {% for detail in run.details %}<p>{{ detail }}</p>{% endfor %}
+    <p class="muted">{{ run.started_at|when }}{% if run.by %} · startad av {{ run.by }}{% endif %}</p>
+  </div>
+  {{ run_status(run) }}
+</li>
+{% endmacro %}
+
+{% macro change_row(change) %}
+<li><div><p class="row-title">{{ change.text }}</p><p class="muted">{{ change.at|when }} · {{ change.by }}</p></div></li>
+{% endmacro %}
