@@ -1,0 +1,4 @@
+# Only what the server needs. Keeps .env out of the image.
+*
+!requirements.txt
+!server.py

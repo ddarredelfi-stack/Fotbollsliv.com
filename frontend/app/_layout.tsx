@@ -1,26 +1,38 @@
 import { Stack } from 'expo-router';
+import Head from 'expo-router/head';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { useFonts } from 'expo-font';
 import { StatusBar } from 'expo-status-bar';
-import { View, StyleSheet } from 'react-native';
+import { Platform, View, StyleSheet } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import React from 'react';
 import { AuthProvider } from '../lib/auth';
+import { isRejected } from '../lib/errors';
 import { NotificationProvider } from '../lib/notifications';
 
 const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
-      retry: 2,
+      retry: (failures, error) => failures < 2 && !isRejected(error),
       staleTime: 1000 * 60 * 5,
     },
   },
 });
 
 export default function RootLayout() {
+  // Without this the icons are missing in the exported HTML, which then does not match the page (React error 418)
+  useFonts(Ionicons.font);
+
   return (
     <QueryClientProvider client={queryClient}>
       <AuthProvider>
         <NotificationProvider>
           <View style={styles.container}>
+            {Platform.OS === 'web' && (
+              <Head>
+                <title>Fotbollsliv.com – Sveriges nationella super-maratontabell</title>
+              </Head>
+            )}
             <StatusBar style="light" />
             <Stack
             screenOptions={{

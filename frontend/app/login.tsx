@@ -5,8 +5,9 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-import { router } from 'expo-router';
 import { useAuth } from '../lib/auth';
+import { errorMessage } from '../lib/errors';
+import { goBack } from '../lib/navigation';
 
 export default function LoginScreen() {
   const { user, login, register, logout } = useAuth();
@@ -24,7 +25,7 @@ export default function LoginScreen() {
       <SafeAreaView style={styles.container} edges={['top']}>
         <ScrollView style={styles.scrollView}>
           <View style={styles.header}>
-            <TouchableOpacity style={styles.backButton} onPress={() => router.back()} data-testid="login-back-btn">
+            <TouchableOpacity style={styles.backButton} onPress={goBack} testID="login-back-btn">
               <Ionicons name="arrow-back" size={22} color="#fff" />
             </TouchableOpacity>
             <Text style={styles.headerTitle}>Min profil</Text>
@@ -47,8 +48,8 @@ export default function LoginScreen() {
 
           <TouchableOpacity
             style={styles.logoutBtn}
-            onPress={async () => { await logout(); router.back(); }}
-            data-testid="logout-btn"
+            onPress={async () => { await logout(); goBack(); }}
+            testID="logout-btn"
           >
             <Ionicons name="log-out-outline" size={18} color="#ef4444" />
             <Text style={styles.logoutText}>Logga ut</Text>
@@ -66,15 +67,15 @@ export default function LoginScreen() {
       if (isLogin) {
         await login(email, password);
         if (Platform.OS === 'web') window.alert('Du är nu inloggad!');
-        router.back();
+        goBack();
       } else {
         if (!name) { setError('Fyll i namn'); setLoading(false); return; }
         await register(email, password, name);
         setSuccess('Konto skapat! Du kan nu logga in.');
         setIsLogin(true); setPassword('');
       }
-    } catch (err: any) {
-      setError(err?.response?.data?.detail || 'Något gick fel');
+    } catch (err) {
+      setError(errorMessage(err));
     } finally { setLoading(false); }
   };
 
@@ -82,17 +83,17 @@ export default function LoginScreen() {
     <SafeAreaView style={styles.container} edges={['top']}>
       <ScrollView style={styles.scrollView} showsVerticalScrollIndicator={false}>
         <View style={styles.header}>
-          <TouchableOpacity style={styles.backButton} onPress={() => router.back()} data-testid="login-back-btn">
+          <TouchableOpacity style={styles.backButton} onPress={goBack} testID="login-back-btn">
             <Ionicons name="arrow-back" size={22} color="#fff" />
           </TouchableOpacity>
           <Text style={styles.headerTitle}>{isLogin ? 'Logga in' : 'Skapa konto'}</Text>
         </View>
 
         <View style={styles.toggleRow}>
-          <TouchableOpacity style={[styles.toggleBtn, isLogin && styles.toggleBtnActive]} onPress={() => { setIsLogin(true); setError(''); setSuccess(''); }} data-testid="login-tab">
+          <TouchableOpacity style={[styles.toggleBtn, isLogin && styles.toggleBtnActive]} onPress={() => { setIsLogin(true); setError(''); setSuccess(''); }} testID="login-tab">
             <Text style={[styles.toggleText, isLogin && styles.toggleTextActive]}>Logga in</Text>
           </TouchableOpacity>
-          <TouchableOpacity style={[styles.toggleBtn, !isLogin && styles.toggleBtnActive]} onPress={() => { setIsLogin(false); setError(''); setSuccess(''); }} data-testid="register-tab">
+          <TouchableOpacity style={[styles.toggleBtn, !isLogin && styles.toggleBtnActive]} onPress={() => { setIsLogin(false); setError(''); setSuccess(''); }} testID="register-tab">
             <Text style={[styles.toggleText, !isLogin && styles.toggleTextActive]}>Registrera</Text>
           </TouchableOpacity>
         </View>
@@ -103,7 +104,7 @@ export default function LoginScreen() {
               <Text style={styles.inputLabel}>Namn</Text>
               <View style={styles.inputRow}>
                 <Ionicons name="person-outline" size={18} color="#6b7280" />
-                <TextInput style={styles.input} placeholder="Ditt namn" placeholderTextColor="#6b7280" value={name} onChangeText={setName} data-testid="name-input" />
+                <TextInput style={styles.input} placeholder="Ditt namn" placeholderTextColor="#6b7280" value={name} onChangeText={setName} testID="name-input" />
               </View>
             </View>
           )}
@@ -111,21 +112,21 @@ export default function LoginScreen() {
             <Text style={styles.inputLabel}>E-post</Text>
             <View style={styles.inputRow}>
               <Ionicons name="mail-outline" size={18} color="#6b7280" />
-              <TextInput style={styles.input} placeholder="din@email.com" placeholderTextColor="#6b7280" value={email} onChangeText={setEmail} keyboardType="email-address" autoCapitalize="none" data-testid="email-input" />
+              <TextInput style={styles.input} placeholder="din@email.com" placeholderTextColor="#6b7280" value={email} onChangeText={setEmail} keyboardType="email-address" autoCapitalize="none" testID="email-input" />
             </View>
           </View>
           <View style={styles.inputGroup}>
             <Text style={styles.inputLabel}>Lösenord</Text>
             <View style={styles.inputRow}>
               <Ionicons name="lock-closed-outline" size={18} color="#6b7280" />
-              <TextInput style={styles.input} placeholder="Ditt lösenord" placeholderTextColor="#6b7280" value={password} onChangeText={setPassword} secureTextEntry data-testid="password-input" />
+              <TextInput style={styles.input} placeholder="Ditt lösenord" placeholderTextColor="#6b7280" value={password} onChangeText={setPassword} secureTextEntry testID="password-input" />
             </View>
           </View>
 
           {error ? <View style={styles.errorBox}><Ionicons name="alert-circle" size={16} color="#ef4444" /><Text style={styles.errorText}>{error}</Text></View> : null}
           {success ? <View style={styles.successBox}><Ionicons name="checkmark-circle" size={16} color="#10b981" /><Text style={styles.successText}>{success}</Text></View> : null}
 
-          <TouchableOpacity style={[styles.submitBtn, loading && { opacity: 0.6 }]} onPress={handleSubmit} disabled={loading} data-testid="submit-btn">
+          <TouchableOpacity style={[styles.submitBtn, loading && { opacity: 0.6 }]} onPress={handleSubmit} disabled={loading} testID="submit-btn">
             {loading ? <ActivityIndicator size="small" color="#0a1628" /> : <Text style={styles.submitText}>{isLogin ? 'Logga in' : 'Skapa konto'}</Text>}
           </TouchableOpacity>
         </View>

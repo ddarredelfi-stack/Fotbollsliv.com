@@ -14,9 +14,10 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useQuery } from '@tanstack/react-query';
 import axios from 'axios';
+import { ErrorState } from '../../components/ErrorState';
 import { API_BASE } from '../../lib/config';
-
-const AVAILABLE_SEASONS = [2026, 2025, 2024, 2023, 2022, 2021, 2020];
+import { matches } from '../../lib/format';
+import { useSeasons } from '../../lib/seasons';
 
 interface PlayerEntry {
   rank: number;
@@ -43,32 +44,24 @@ const DIVISIONS = [
 
 export default function SkytteligaScreen() {
   const [selectedDivision, setSelectedDivision] = useState('');
-  const [selectedSeason, setSelectedSeason] = useState(2025);
+  const { season: shownSeason, seasons, selectedSeason, setSelectedSeason } = useSeasons();
   const [showDivisionPicker, setShowDivisionPicker] = useState(false);
   const [showSeasonPicker, setShowSeasonPicker] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
 
-  const { data, isLoading, refetch, isRefetching } = useQuery({
+  const { data, isLoading, error, refetch, isRefetching } = useQuery({
     queryKey: ['top-scorers', selectedDivision, selectedSeason],
     queryFn: async () => {
-      const params = new URLSearchParams();
-      params.append('season', selectedSeason.toString());
-      if (selectedDivision) {
-        params.append('division', selectedDivision);
-      }
-      const response = await axios.get(`${API_BASE}/top-scorers?${params}`);
+      const response = await axios.get(`${API_BASE}/top-scorers`, {
+        params: { season: selectedSeason, division: selectedDivision || undefined },
+      });
       return response.data;
     },
   });
 
   const filteredPlayers = useMemo(() => {
     const players = data?.players || [];
-    if (!searchQuery.trim()) return players;
-    const q = searchQuery.toLowerCase();
-    return players.filter((p: PlayerEntry) =>
-      p.player_name.toLowerCase().includes(q) ||
-      p.team_name.toLowerCase().includes(q)
-    );
+    return players.filter((p: PlayerEntry) => matches(p.player_name, searchQuery) || matches(p.team_name, searchQuery));
   }, [data?.players, searchQuery]);
 
   const onRefresh = useCallback(() => {
@@ -130,11 +123,13 @@ export default function SkytteligaScreen() {
         onPress={() => setShowSeasonPicker(true)}
       >
         <Ionicons name="calendar" size={16} color="#ffc107" />
-        <Text style={styles.seasonText}>Säsong {selectedSeason}</Text>
+        <Text style={styles.seasonText}>Säsong {shownSeason}</Text>
         <Ionicons name="chevron-down" size={16} color="#ffc107" />
       </TouchableOpacity>
       
-      <Text style={styles.screenSubtitle}>{data?.computed_stats?.total_scorers || data?.total || 0} målskyttar</Text>
+      <Text style={styles.screenSubtitle}>
+        {data ? `${data.computed_stats.total_scorers.toLocaleString('sv-SE')} målskyttar` : ' '}
+      </Text>
       
       {/* Search Bar */}
       <View style={styles.searchContainer}>
@@ -145,16 +140,16 @@ export default function SkytteligaScreen() {
           placeholderTextColor="#6b7280"
           value={searchQuery}
           onChangeText={setSearchQuery}
-          data-testid="search-player-input"
+          testID="search-player-input"
         />
         {searchQuery.length > 0 && (
-          <TouchableOpacity onPress={() => setSearchQuery('')} data-testid="clear-search-btn">
+          <TouchableOpacity onPress={() => setSearchQuery('')} testID="clear-search-btn">
             <Ionicons name="close-circle" size={20} color="#6b7280" />
           </TouchableOpacity>
         )}
       </View>
       {searchQuery.trim().length > 0 && (
-        <Text style={styles.searchResultText}>{filteredPlayers.length} träffar för "{searchQuery}"</Text>
+        <Text style={styles.searchResultText}>{filteredPlayers.length} träffar för ”{searchQuery}”</Text>
       )}
       
       {/* Season Picker Modal */}
@@ -171,12 +166,12 @@ export default function SkytteligaScreen() {
         >
           <View style={styles.pickerModal}>
             <Text style={styles.pickerTitle}>Välj säsong</Text>
-            {AVAILABLE_SEASONS.map((season) => (
+            {seasons.map((season) => (
               <TouchableOpacity
                 key={season}
                 style={[
                   styles.pickerOption,
-                  selectedSeason === season && styles.pickerOptionActive
+                  shownSeason === season && styles.pickerOptionActive
                 ]}
                 onPress={() => {
                   setSelectedSeason(season);
@@ -185,11 +180,11 @@ export default function SkytteligaScreen() {
               >
                 <Text style={[
                   styles.pickerOptionText,
-                  selectedSeason === season && styles.pickerOptionTextActive
+                  shownSeason === season && styles.pickerOptionTextActive
                 ]}>
                   {season}
                 </Text>
-                {selectedSeason === season && (
+                {shownSeason === season && (
                   <Ionicons name="checkmark" size={20} color="#ffc107" />
                 )}
               </TouchableOpacity>
@@ -264,24 +259,35 @@ export default function SkytteligaScreen() {
     </View>
   );
 
-  if (isLoading && !data) {
-    return (
-      <SafeAreaView style={styles.container} edges={['top']}>
-        <View style={styles.loadingContainer}>
+  const renderEmpty = () => {
+    if (isLoading) {
+      return (
+        <View style={styles.emptyContainer}>
           <ActivityIndicator size="large" color="#10b981" />
-          <Text style={styles.loadingText}>Laddar skytteligan...</Text>
+          <Text style={styles.emptyText}>Laddar skytteligan...</Text>
         </View>
-      </SafeAreaView>
+      );
+    }
+    if (error) return <ErrorState error={error} />;
+    return (
+      <View style={styles.emptyContainer}>
+        <Ionicons name="search-outline" size={48} color="#4b5563" />
+        <Text style={styles.emptyText}>
+          {searchQuery.trim() ? `Inga spelare hittades för ”${searchQuery}”` : `Inga målskyttar att visa för säsong ${shownSeason}`}
+        </Text>
+      </View>
     );
-  }
+  };
 
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
       <FlatList
-        data={filteredPlayers.slice(0, 100)}
+        data={filteredPlayers}
         renderItem={renderPlayerItem}
         keyExtractor={(item, index) => `${item.player_name}-${item.team_name}-${index}`}
-        ListHeaderComponent={renderHeader}
+        // Elements, not functions: a new function on every render would recreate the search field and drop its focus
+        ListHeaderComponent={renderHeader()}
+        ListEmptyComponent={renderEmpty()}
         contentContainerStyle={styles.listContent}
         showsVerticalScrollIndicator={false}
         refreshControl={
@@ -292,14 +298,6 @@ export default function SkytteligaScreen() {
             colors={['#10b981']}
           />
         }
-        ListEmptyComponent={
-          searchQuery.trim() ? (
-            <View style={styles.emptyContainer}>
-              <Ionicons name="search-outline" size={48} color="#4b5563" />
-              <Text style={styles.emptyText}>Inga spelare hittades för "{searchQuery}"</Text>
-            </View>
-          ) : null
-        }
       />
     </SafeAreaView>
   );
@@ -309,16 +307,6 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: '#0a1628',
-  },
-  loadingContainer: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  loadingText: {
-    color: '#9ca3af',
-    marginTop: 12,
-    fontSize: 14,
   },
   listContent: {
     paddingHorizontal: 16,

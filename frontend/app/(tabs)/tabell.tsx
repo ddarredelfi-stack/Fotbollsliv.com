@@ -12,12 +12,13 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-import { useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { router } from 'expo-router';
 import axios from 'axios';
+import { ErrorState } from '../../components/ErrorState';
 import { API_BASE } from '../../lib/config';
-
-const AVAILABLE_SEASONS = [2026, 2025, 2024, 2023, 2022, 2021, 2020];
+import { signed, teamInitials } from '../../lib/format';
+import { useSeasons } from '../../lib/seasons';
 
 interface TeamEntry {
   rank: number;
@@ -52,43 +53,43 @@ const DIVISIONS = [
 export default function TabellScreen() {
   const [page, setPage] = useState(1);
   const [selectedDivision, setSelectedDivision] = useState('');
-  const [selectedSeason, setSelectedSeason] = useState(2025);
+  const { season: shownSeason, seasons, selectedSeason, setSelectedSeason } = useSeasons();
   const [showDivisionPicker, setShowDivisionPicker] = useState(false);
   const [showSeasonPicker, setShowSeasonPicker] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
+  const searchText = searchQuery.trim();
+  const isSearching = searchText.length >= 2;
+  const queryClient = useQueryClient();
 
-  const { data, isLoading, refetch, isRefetching } = useQuery({
+  const { data, isLoading, error, isRefetching } = useQuery({
     queryKey: ['marathon-table', page, selectedDivision, selectedSeason],
     queryFn: async () => {
-      const params = new URLSearchParams({
-        page: page.toString(),
-        per_page: '25',
-        season: selectedSeason.toString(),
+      const response = await axios.get(`${API_BASE}/marathon-table`, {
+        params: { page, per_page: 25, season: selectedSeason, division: selectedDivision || undefined },
       });
-      if (selectedDivision) {
-        params.append('division', selectedDivision);
-      }
-      const response = await axios.get(`${API_BASE}/marathon-table?${params}`);
       return response.data;
     },
   });
 
-  const { data: searchData, isLoading: searchLoading } = useQuery({
-    queryKey: ['search-teams', searchQuery, selectedSeason],
+  const { data: searchData, isLoading: searchLoading, error: searchError } = useQuery({
+    queryKey: ['search-teams', searchText, selectedDivision, selectedSeason],
     queryFn: async () => {
-      const response = await axios.get(`${API_BASE}/search-teams?q=${encodeURIComponent(searchQuery)}&season=${selectedSeason}`);
+      const response = await axios.get(`${API_BASE}/search-teams`, {
+        params: { q: searchText, season: selectedSeason, division: selectedDivision || undefined },
+      });
       return response.data;
     },
-    enabled: searchQuery.length >= 2,
+    enabled: isSearching,
+    placeholderData: keepPreviousData,
   });
 
-  const isSearching = searchQuery.length >= 2;
   const displayEntries = isSearching ? (searchData?.results || []) : (data?.entries || []);
+  const total = isSearching ? searchData?.total : data?.total;
 
   const onRefresh = useCallback(() => {
     setPage(1);
-    refetch();
-  }, [refetch]);
+    queryClient.invalidateQueries({ queryKey: ['marathon-table'] });
+  }, [queryClient]);
 
   const renderTeamItem = ({ item, index }: { item: TeamEntry; index: number }) => {
     const isTopThree = item.rank <= 3;
@@ -96,8 +97,8 @@ export default function TabellScreen() {
     return (
       <TouchableOpacity 
         style={[styles.teamCard, isTopThree && styles.topThreeCard]}
-        onPress={() => router.push(`/team?name=${encodeURIComponent(item.team_name)}&season=${selectedSeason}`)}
-        data-testid={`team-card-${item.rank}`}
+        onPress={() => router.push({ pathname: '/team', params: { name: item.team_name, season: shownSeason } })}
+        testID={`team-card-${item.rank}`}
       >
         <View style={styles.teamRow}>
           <View style={[styles.rankContainer, isTopThree && styles.topThreeRank]}>
@@ -108,7 +109,7 @@ export default function TabellScreen() {
           
           <View style={styles.teamInitials}>
             <Text style={styles.initialsText}>
-              {item.team_name.substring(0, 3).toUpperCase()}
+              {teamInitials(item.team_name)}
             </Text>
           </View>
           
@@ -141,7 +142,7 @@ export default function TabellScreen() {
               item.goal_difference > 0 ? styles.positive : 
               item.goal_difference < 0 ? styles.negative : styles.neutral
             ]}>
-              {item.goal_difference > 0 ? '+' : ''}{item.goal_difference}
+              {signed(item.goal_difference)}
             </Text>
             <Text style={styles.statLabel}>+/-</Text>
           </View>
@@ -159,7 +160,7 @@ export default function TabellScreen() {
       <Text style={styles.screenTitle}>Super-Maratontabell</Text>
       
       {/* Search Bar */}
-      <View style={styles.searchBar} data-testid="team-search-bar">
+      <View style={styles.searchBar} testID="team-search-bar">
         <Ionicons name="search" size={18} color="#6b7280" />
         <TextInput
           style={styles.searchInput}
@@ -167,10 +168,10 @@ export default function TabellScreen() {
           placeholderTextColor="#6b7280"
           value={searchQuery}
           onChangeText={setSearchQuery}
-          data-testid="team-search-input"
+          testID="team-search-input"
         />
         {searchQuery.length > 0 && (
-          <TouchableOpacity onPress={() => setSearchQuery('')} data-testid="search-clear-btn">
+          <TouchableOpacity onPress={() => setSearchQuery('')} testID="search-clear-btn">
             <Ionicons name="close-circle" size={18} color="#6b7280" />
           </TouchableOpacity>
         )}
@@ -183,20 +184,23 @@ export default function TabellScreen() {
           onPress={() => setShowSeasonPicker(true)}
         >
           <Ionicons name="calendar" size={16} color="#ffc107" />
-          <Text style={styles.seasonText}>Säsong {selectedSeason}</Text>
+          <Text style={styles.seasonText}>Säsong {shownSeason}</Text>
           <Ionicons name="chevron-down" size={16} color="#ffc107" />
         </TouchableOpacity>
         <TouchableOpacity
           style={styles.refreshBtn}
           onPress={onRefresh}
-          data-testid="refresh-tabell-btn"
+          testID="refresh-tabell-btn"
         >
           <Ionicons name="refresh" size={16} color="#ffc107" />
-          <Text style={styles.refreshBtnText}>Uppdatera</Text>
+          <Text style={styles.refreshBtnText}>{isRefetching ? 'Uppdaterar...' : 'Uppdatera'}</Text>
         </TouchableOpacity>
       </View>
       
-      <Text style={styles.screenSubtitle}>{data?.total || 400} lag</Text>
+      <Text style={styles.screenSubtitle}>
+        {total === undefined ? ' ' : `${total.toLocaleString('sv-SE')} ${isSearching ? 'träffar' : 'lag'}`}
+        {isSearching && total > displayEntries.length ? `, de ${displayEntries.length} första visas` : ''}
+      </Text>
       
       {/* Season Picker Modal */}
       <Modal
@@ -212,12 +216,12 @@ export default function TabellScreen() {
         >
           <View style={styles.pickerModal}>
             <Text style={styles.pickerTitle}>Välj säsong</Text>
-            {AVAILABLE_SEASONS.map((season) => (
+            {seasons.map((season) => (
               <TouchableOpacity
                 key={season}
                 style={[
                   styles.pickerOption,
-                  selectedSeason === season && styles.pickerOptionActive
+                  shownSeason === season && styles.pickerOptionActive
                 ]}
                 onPress={() => {
                   setSelectedSeason(season);
@@ -227,11 +231,11 @@ export default function TabellScreen() {
               >
                 <Text style={[
                   styles.pickerOptionText,
-                  selectedSeason === season && styles.pickerOptionTextActive
+                  shownSeason === season && styles.pickerOptionTextActive
                 ]}>
                   {season}
                 </Text>
-                {selectedSeason === season && (
+                {shownSeason === season && (
                   <Ionicons name="checkmark" size={20} color="#ffc107" />
                 )}
               </TouchableOpacity>
@@ -297,7 +301,7 @@ export default function TabellScreen() {
   );
 
   const renderFooter = () => {
-    if (!data) return null;
+    if (isSearching || !data?.entries?.length) return null;
     
     return (
       <View style={styles.pagination}>
@@ -324,16 +328,26 @@ export default function TabellScreen() {
     );
   };
 
-  if (isLoading && !data) {
-    return (
-      <SafeAreaView style={styles.container} edges={['top']}>
-        <View style={styles.loadingContainer}>
+  const renderEmpty = () => {
+    if (isSearching ? searchLoading : isLoading) {
+      return (
+        <View style={styles.emptyContainer}>
           <ActivityIndicator size="large" color="#ffc107" />
-          <Text style={styles.loadingText}>Laddar tabellen...</Text>
+          <Text style={styles.emptyText}>Laddar tabellen...</Text>
         </View>
-      </SafeAreaView>
+      );
+    }
+    const loadError = isSearching ? searchError : error;
+    if (loadError) return <ErrorState error={loadError} />;
+    return (
+      <View style={styles.emptyContainer}>
+        <Ionicons name="search-outline" size={48} color="#4b5563" />
+        <Text style={styles.emptyText}>
+          {isSearching ? `Inga lag hittades för ”${searchText}”` : `Inga lag att visa för säsong ${shownSeason}`}
+        </Text>
+      </View>
     );
-  }
+  };
 
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
@@ -341,8 +355,10 @@ export default function TabellScreen() {
         data={displayEntries}
         renderItem={renderTeamItem}
         keyExtractor={(item, index) => `${item.team_id}-${index}`}
-        ListHeaderComponent={renderHeader}
-        ListFooterComponent={renderFooter}
+        // Elements, not functions: a new function on every render would recreate the search field and drop its focus
+        ListHeaderComponent={renderHeader()}
+        ListFooterComponent={renderFooter()}
+        ListEmptyComponent={renderEmpty()}
         contentContainerStyle={styles.listContent}
         showsVerticalScrollIndicator={false}
         refreshControl={
@@ -363,14 +379,13 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: '#0a1628',
   },
-  loadingContainer: {
-    flex: 1,
-    justifyContent: 'center',
+  emptyContainer: {
     alignItems: 'center',
+    paddingVertical: 60,
+    gap: 12,
   },
-  loadingText: {
+  emptyText: {
     color: '#9ca3af',
-    marginTop: 12,
     fontSize: 14,
   },
   listContent: {

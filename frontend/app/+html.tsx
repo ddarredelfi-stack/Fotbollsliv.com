@@ -12,7 +12,6 @@ export default function Root({ children }: PropsWithChildren) {
           name="viewport"
           content="width=device-width, initial-scale=1, shrink-to-fit=no"
         />
-        <title>Skytteliga Stats - Fotbollsliv.com</title>
         {/* Google Analytics 4 */}
         <script
           async

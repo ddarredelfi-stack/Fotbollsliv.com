@@ -1,0 +1,30 @@
+server {
+    listen ${PORT};
+    root /usr/share/nginx/html;
+
+    gzip on;
+    gzip_types text/css application/javascript application/json;
+
+    # With a variable nginx looks up the backend again now and then. Its IP address can change while this is running.
+    resolver ${NGINX_LOCAL_RESOLVERS} valid=30s;
+    set $backend ${BACKEND_URL};
+
+    location /api/ {
+        proxy_pass $backend;
+        proxy_ssl_server_name on;
+    }
+
+    # These file names change with the content
+    location /_expo/static/ {
+        add_header Cache-Control "public, max-age=31536000, immutable";
+    }
+
+    location / {
+        # Every page is its own file: /tabell is tabell.html
+        try_files $uri $uri.html $uri/index.html =404;
+        # Otherwise a saved old page may ask for files that are gone in a new version
+        add_header Cache-Control no-cache;
+    }
+
+    error_page 404 /+not-found.html;
+}

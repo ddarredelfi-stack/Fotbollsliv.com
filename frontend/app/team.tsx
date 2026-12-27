@@ -5,14 +5,17 @@ import { Ionicons } from '@expo/vector-icons';
 import { useQuery } from '@tanstack/react-query';
 import { router, useLocalSearchParams } from 'expo-router';
 import axios from 'axios';
+import { ErrorState } from '../components/ErrorState';
 import { API_BASE } from '../lib/config';
 import { useAuth } from '../lib/auth';
+import { errorMessage, isRejected } from '../lib/errors';
+import { signed, teamInitials } from '../lib/format';
+import { goBack } from '../lib/navigation';
 
 interface TeamData {
   rank: number;
   team_id: string;
   team_name: string;
-  team_short: string;
   division: string;
   county: string;
   league_group: string;
@@ -37,67 +40,40 @@ function StatCard({ label, value, color }: { label: string; value: string | numb
 }
 
 export default function TeamScreen() {
-  const { name, season = '2025' } = useLocalSearchParams<{ name: string; season?: string }>();
+  const { name, season } = useLocalSearchParams<{ name: string; season?: string }>();
   const { user, followTeam, unfollowTeam, isFollowing } = useAuth();
   const [followLoading, setFollowLoading] = useState(false);
+  const [followError, setFollowError] = useState('');
 
-  const { data: team, isLoading, error } = useQuery({
+  const { data, isLoading, error } = useQuery({
     queryKey: ['team-detail', name, season],
     queryFn: async () => {
-      // Fetch all teams in pages of 200
-      const firstPage = await axios.get(`${API_BASE}/marathon-table?season=${season}&per_page=200&page=1`);
-      let entries = firstPage.data.entries || [];
-      const total = firstPage.data.total || 0;
-      
-      // If more pages needed
-      if (total > 200) {
-        const page2 = await axios.get(`${API_BASE}/marathon-table?season=${season}&per_page=200&page=2`);
-        entries = [...entries, ...(page2.data.entries || [])];
-      }
-      if (total > 400) {
-        const page3 = await axios.get(`${API_BASE}/marathon-table?season=${season}&per_page=200&page=3`);
-        entries = [...entries, ...(page3.data.entries || [])];
-      }
-      if (total > 600) {
-        const page4 = await axios.get(`${API_BASE}/marathon-table?season=${season}&per_page=200&page=4`);
-        entries = [...entries, ...(page4.data.entries || [])];
-      }
-
-      const searchName = (name || '').normalize('NFC').toLowerCase();
-      const found = entries.find((e: TeamData) => 
-        e.team_name.normalize('NFC').toLowerCase() === searchName
-      );
-      if (!found) throw new Error('Lag hittades inte');
-      return found as TeamData;
+      const res = await axios.get(`${API_BASE}/team`, { params: { name, season } });
+      return res.data as { team: TeamData; season: number };
     },
-    enabled: !!name,
   });
+  const team = data?.team;
 
   const winRate = team && team.matches_played > 0
     ? ((team.wins / team.matches_played) * 100).toFixed(0)
     : '0';
-
-  const divisionMultiplier: Record<string, number> = {
-    'Allsvenskan': 3.0, 'Superettan': 2.5, 'Division 1': 2.0,
-    'Division 2': 1.6, 'Division 3': 1.2, 'Division 4': 1.0,
-  };
 
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
       <ScrollView style={styles.scrollView} showsVerticalScrollIndicator={false}>
         {/* Header */}
         <View style={styles.header}>
-          <TouchableOpacity style={styles.backButton} onPress={() => router.back()} data-testid="team-back-btn">
+          <TouchableOpacity style={styles.backButton} onPress={goBack} testID="team-back-btn">
             <Ionicons name="arrow-back" size={22} color="#fff" />
           </TouchableOpacity>
           <View style={{ flex: 1 }}>
             <Text style={styles.headerTitle} numberOfLines={1}>Lagdetaljer</Text>
-            <Text style={styles.headerSub}>Säsong {season}</Text>
+            <Text style={styles.headerSub}>Säsong {data?.season}</Text>
           </View>
           <TouchableOpacity
             style={styles.compareBtn}
-            onPress={() => router.push(`/jamfor?preselect=${encodeURIComponent(name || '')}`)}
-            data-testid="team-compare-btn"
+            onPress={() => router.push({ pathname: '/jamfor', params: { preselect: name, season } })}
+            testID="team-compare-btn"
           >
             <Ionicons name="swap-horizontal" size={16} color="#ffc107" />
           </TouchableOpacity>
@@ -105,19 +81,21 @@ export default function TeamScreen() {
 
         {isLoading && <ActivityIndicator size="large" color="#ffc107" style={{ marginTop: 60 }} />}
 
-        {error && (
+        {error && !team && (isRejected(error) ? (
           <View style={styles.errorCard}>
             <Ionicons name="alert-circle" size={24} color="#ef4444" />
-            <Text style={styles.errorText}>Laget "{name}" hittades inte</Text>
+            <Text style={styles.errorText}>{errorMessage(error)}</Text>
           </View>
-        )}
+        ) : (
+          <ErrorState error={error} />
+        ))}
 
         {team && (
           <>
             {/* Team Hero */}
             <View style={styles.heroCard}>
               <View style={styles.badge}>
-                <Text style={styles.badgeText}>{team.team_short}</Text>
+                <Text style={styles.badgeText}>{teamInitials(team.team_name)}</Text>
               </View>
               <Text style={styles.teamName}>{team.team_name}</Text>
               <View style={styles.metaRow}>
@@ -149,15 +127,18 @@ export default function TeamScreen() {
                 disabled={followLoading}
                 onPress={async () => {
                   setFollowLoading(true);
+                  setFollowError('');
                   try {
                     if (isFollowing(team.team_id)) {
                       await unfollowTeam(team.team_id);
                     } else {
                       await followTeam(team.team_id);
                     }
-                  } catch {} finally { setFollowLoading(false); }
+                  } catch (err) {
+                    setFollowError(errorMessage(err));
+                  } finally { setFollowLoading(false); }
                 }}
-                data-testid="follow-team-btn"
+                testID="follow-team-btn"
               >
                 <Ionicons
                   name={isFollowing(team.team_id) ? 'heart' : 'heart-outline'}
@@ -165,15 +146,16 @@ export default function TeamScreen() {
                   color={isFollowing(team.team_id) ? '#ef4444' : '#ffc107'}
                 />
                 <Text style={[styles.followBtnText, isFollowing(team.team_id) && styles.followBtnTextActive]}>
-                  {followLoading ? 'Laddar...' : isFollowing(team.team_id) ? 'Slutar följa' : 'Följ lag'}
+                  {followLoading ? 'Laddar...' : isFollowing(team.team_id) ? 'Sluta följa' : 'Följ lag'}
                 </Text>
               </TouchableOpacity>
             )}
+            {followError ? <Text style={styles.followError}>{followError}</Text> : null}
             {!user && (
               <TouchableOpacity
                 style={styles.loginPromptBtn}
                 onPress={() => router.push('/login')}
-                data-testid="login-to-follow-btn"
+                testID="login-to-follow-btn"
               >
                 <Ionicons name="heart-outline" size={16} color="#6b7280" />
                 <Text style={styles.loginPromptText}>Logga in för att följa laget</Text>
@@ -229,7 +211,7 @@ export default function TeamScreen() {
               <View style={styles.statsGrid}>
                 <StatCard label="Gjorda mål" value={team.goals_for} color="#10b981" />
                 <StatCard label="Insläppta" value={team.goals_against} color="#ef4444" />
-                <StatCard label="Målskillnad" value={team.goal_difference > 0 ? `+${team.goal_difference}` : team.goal_difference} color={team.goal_difference > 0 ? '#10b981' : team.goal_difference < 0 ? '#ef4444' : '#9ca3af'} />
+                <StatCard label="Målskillnad" value={signed(team.goal_difference)} color={team.goal_difference > 0 ? '#10b981' : team.goal_difference < 0 ? '#ef4444' : '#9ca3af'} />
                 <StatCard label="Mål/match" value={team.matches_played > 0 ? (team.goals_for / team.matches_played).toFixed(1) : '0'} />
               </View>
             </View>
@@ -240,7 +222,7 @@ export default function TeamScreen() {
               <View style={styles.statsGrid}>
                 <StatCard label="Tabellpoäng" value={team.points} />
                 <StatCard label="Viktade poäng" value={team.weighted_points} color="#ffc107" />
-                <StatCard label="Multiplikator" value={`${divisionMultiplier[team.division] || 1.0}x`} />
+                <StatCard label="Multiplikator" value={team.points > 0 ? `${(team.weighted_points / team.points).toFixed(1)}x` : '-'} />
                 <StatCard label="Poäng/match" value={team.matches_played > 0 ? (team.points / team.matches_played).toFixed(1) : '0'} />
               </View>
             </View>
@@ -279,6 +261,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#1e293b', margin: 16, padding: 16, borderRadius: 12,
   },
   errorText: { color: '#ef4444', fontSize: 14 },
+  followError: { color: '#ef4444', fontSize: 13, textAlign: 'center', marginBottom: 16, paddingHorizontal: 16 },
   heroCard: {
     alignItems: 'center', paddingVertical: 24, paddingHorizontal: 16,
   },

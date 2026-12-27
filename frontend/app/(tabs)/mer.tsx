@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   View,
   Text,
@@ -9,16 +9,40 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
+import { useQuery } from '@tanstack/react-query';
 import { router } from 'expo-router';
+import axios from 'axios';
 import { useAuth } from '../../lib/auth';
+import { API_BASE } from '../../lib/config';
+import { errorMessage } from '../../lib/errors';
 import { useNotifications } from '../../lib/notifications';
 
 export default function MerScreen() {
   const { user, logout } = useAuth();
   const { notificationsEnabled, toggleNotifications, checkForUpdates } = useNotifications();
+  const [pushProblem, setPushProblem] = useState<string>();
+  const [updateResult, setUpdateResult] = useState<string>();
+
+  const { data: statsData } = useQuery({
+    queryKey: ['stats', undefined],
+    queryFn: async () => {
+      const response = await axios.get(`${API_BASE}/stats`);
+      return response.data;
+    },
+  });
 
   const openLink = (url: string) => {
     Linking.openURL(url);
+  };
+
+  const onCheckUpdates = async () => {
+    setUpdateResult('Kollar...');
+    try {
+      const updates = await checkForUpdates();
+      setUpdateResult(updates.map((update) => update.body).join('\n') || 'Inga nya matcher just nu');
+    } catch (error) {
+      setUpdateResult(errorMessage(error));
+    }
   };
 
   return (
@@ -82,7 +106,7 @@ export default function MerScreen() {
           <TouchableOpacity 
             style={styles.menuItem}
             onPress={() => router.push('/jamfor')}
-            data-testid="compare-teams-menu-btn"
+            testID="compare-teams-menu-btn"
           >
             <View style={[styles.menuIcon, { backgroundColor: '#1e3a5f' }]}>
               <Ionicons name="swap-horizontal" size={20} color="#ffc107" />
@@ -102,7 +126,7 @@ export default function MerScreen() {
           <TouchableOpacity 
             style={styles.menuItem}
             onPress={() => router.push('/om')}
-            data-testid="about-menu-btn"
+            testID="about-menu-btn"
           >
             <View style={styles.menuIcon}>
               <Ionicons name="information-circle" size={20} color="#8b5cf6" />
@@ -117,7 +141,7 @@ export default function MerScreen() {
           <TouchableOpacity 
             style={styles.menuItem}
             onPress={() => router.push('/blogg')}
-            data-testid="blog-menu-btn"
+            testID="blog-menu-btn"
           >
             <View style={styles.menuIcon}>
               <Ionicons name="document-text" size={20} color="#f59e0b" />
@@ -132,7 +156,7 @@ export default function MerScreen() {
           <TouchableOpacity 
             style={styles.menuItem}
             onPress={() => router.push('/kontakt')}
-            data-testid="contact-menu-btn"
+            testID="contact-menu-btn"
           >
             <View style={styles.menuIcon}>
               <Ionicons name="mail" size={20} color="#06b6d4" />
@@ -154,7 +178,7 @@ export default function MerScreen() {
               <TouchableOpacity 
                 style={styles.menuItem}
                 onPress={() => router.push('/login')}
-                data-testid="profile-menu-btn"
+                testID="profile-menu-btn"
               >
                 <View style={[styles.menuIcon, { backgroundColor: '#1e3a5f' }]}>
                   <Text style={{ color: '#ffc107', fontWeight: 'bold', fontSize: 16 }}>
@@ -183,7 +207,7 @@ export default function MerScreen() {
               <TouchableOpacity 
                 style={[styles.menuItem, { borderColor: '#7f1d1d' }]}
                 onPress={async () => { await logout(); }}
-                data-testid="logout-menu-btn"
+                testID="logout-menu-btn"
               >
                 <View style={[styles.menuIcon, { backgroundColor: '#1f1215' }]}>
                   <Ionicons name="log-out-outline" size={20} color="#ef4444" />
@@ -198,7 +222,7 @@ export default function MerScreen() {
             <TouchableOpacity 
               style={styles.menuItem}
               onPress={() => router.push('/login')}
-              data-testid="login-menu-btn"
+              testID="login-menu-btn"
             >
               <View style={[styles.menuIcon, { backgroundColor: '#1e3a5f' }]}>
                 <Ionicons name="person" size={20} color="#ffc107" />
@@ -218,8 +242,8 @@ export default function MerScreen() {
           
           <TouchableOpacity
             style={styles.menuItem}
-            onPress={toggleNotifications}
-            data-testid="toggle-notifications-btn"
+            onPress={async () => setPushProblem(await toggleNotifications())}
+            testID="toggle-notifications-btn"
           >
             <View style={[styles.menuIcon, { backgroundColor: notificationsEnabled ? '#065f46' : '#1e293b' }]}>
               <Ionicons
@@ -231,7 +255,7 @@ export default function MerScreen() {
             <View style={styles.menuContent}>
               <Text style={styles.menuText}>Push-notiser</Text>
               <Text style={styles.menuSubtext}>
-                {notificationsEnabled ? 'Aktiverat — du får notiser om dina lag' : 'Avaktiverat — aktivera för att bevaka lag'}
+                {pushProblem || (notificationsEnabled ? 'Aktiverat — du får notiser om dina lag' : 'Avaktiverat — aktivera för att bevaka lag')}
               </Text>
             </View>
             <View style={[styles.toggleDot, notificationsEnabled && styles.toggleDotActive]} />
@@ -240,20 +264,15 @@ export default function MerScreen() {
           {user && user.followed_teams?.length > 0 && (
             <TouchableOpacity
               style={styles.menuItem}
-              onPress={async () => {
-                const updates = await checkForUpdates();
-                if (updates.length === 0) {
-                  // Show inline message
-                }
-              }}
-              data-testid="check-updates-btn"
+              onPress={onCheckUpdates}
+              testID="check-updates-btn"
             >
               <View style={[styles.menuIcon, { backgroundColor: '#1e293b' }]}>
                 <Ionicons name="refresh" size={20} color="#ffc107" />
               </View>
               <View style={styles.menuContent}>
                 <Text style={styles.menuText}>Kolla uppdateringar</Text>
-                <Text style={styles.menuSubtext}>Har dina {user.followed_teams.length} följda lag spelat?</Text>
+                <Text style={styles.menuSubtext}>{updateResult || `Har dina ${user.followed_teams.length} följda lag spelat?`}</Text>
               </View>
             </TouchableOpacity>
           )}
@@ -310,24 +329,26 @@ export default function MerScreen() {
         </View>
 
         {/* Stats Summary */}
-        <View style={styles.statsSection}>
-          <View style={styles.statCard}>
-            <Text style={styles.statNumber}>400+</Text>
-            <Text style={styles.statLabel}>Lag</Text>
+        {statsData && (
+          <View style={styles.statsSection}>
+            <View style={styles.statCard}>
+              <Text style={styles.statNumber}>{statsData.total_teams.toLocaleString('sv-SE')}</Text>
+              <Text style={styles.statLabel}>Lag</Text>
+            </View>
+            <View style={styles.statCard}>
+              <Text style={styles.statNumber}>{statsData.divisions}</Text>
+              <Text style={styles.statLabel}>Divisioner</Text>
+            </View>
+            <View style={styles.statCard}>
+              <Text style={styles.statNumber}>{statsData.total_goals.toLocaleString('sv-SE')}</Text>
+              <Text style={styles.statLabel}>Mål</Text>
+            </View>
           </View>
-          <View style={styles.statCard}>
-            <Text style={styles.statNumber}>6</Text>
-            <Text style={styles.statLabel}>Divisioner</Text>
-          </View>
-          <View style={styles.statCard}>
-            <Text style={styles.statNumber}>395</Text>
-            <Text style={styles.statLabel}>Målskyttar</Text>
-          </View>
-        </View>
+        )}
 
         {/* Footer */}
         <View style={styles.footer}>
-          <Text style={styles.footerText}>© 2025 Fotbollsliv.com</Text>
+          <Text style={styles.footerText}>© Fotbollsliv.com</Text>
           <Text style={styles.footerSubtext}>Alla rättigheter förbehållna</Text>
           <Text style={styles.versionText}>App version 1.0.0</Text>
         </View>

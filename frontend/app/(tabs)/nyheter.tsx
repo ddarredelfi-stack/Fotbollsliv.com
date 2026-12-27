@@ -7,12 +7,15 @@ import {
   TouchableOpacity,
   Linking,
   ActivityIndicator,
+  RefreshControl,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useQuery } from '@tanstack/react-query';
 import axios from 'axios';
+import { ErrorState } from '../../components/ErrorState';
 import { API_BASE } from '../../lib/config';
+import { timeAgo } from '../../lib/format';
 
 const SOURCE_COLORS: Record<string, string> = {
   'Fotbolldirekt': '#3b82f6',
@@ -20,22 +23,10 @@ const SOURCE_COLORS: Record<string, string> = {
   'SVT Fotboll': '#ef4444',
 };
 
-function timeAgo(dateStr: string): string {
-  const now = new Date();
-  const date = new Date(dateStr);
-  const diff = now.getTime() - date.getTime();
-  const minutes = Math.floor(diff / 60000);
-  if (minutes < 60) return `${minutes} min sedan`;
-  const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `${hours} tim sedan`;
-  const days = Math.floor(hours / 24);
-  return `${days} dag${days > 1 ? 'ar' : ''} sedan`;
-}
-
 export default function NyheterScreen() {
   const [selectedSource, setSelectedSource] = useState<string>('Alla');
 
-  const { data, isLoading, refetch, isRefetching } = useQuery({
+  const { data, isLoading, error, refetch, isRefetching } = useQuery({
     queryKey: ['news'],
     queryFn: async () => {
       const res = await axios.get(`${API_BASE}/news`);
@@ -53,7 +44,13 @@ export default function NyheterScreen() {
 
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
-      <ScrollView style={styles.scrollView} showsVerticalScrollIndicator={false}>
+      <ScrollView
+        style={styles.scrollView}
+        showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl refreshing={isRefetching} onRefresh={refetch} tintColor="#ffc107" colors={['#ffc107']} />
+        }
+      >
         {/* Header */}
         <View style={styles.header}>
           <View style={styles.headerIcon}>
@@ -75,7 +72,7 @@ export default function NyheterScreen() {
               key={source}
               style={[styles.filterChip, selectedSource === source && styles.filterChipActive]}
               onPress={() => setSelectedSource(source)}
-              data-testid={`news-filter-${source}`}
+              testID={`news-filter-${source}`}
             >
               {source !== 'Alla' && (
                 <View style={[styles.filterDot, { backgroundColor: SOURCE_COLORS[source] || '#6b7280' }]} />
@@ -89,7 +86,7 @@ export default function NyheterScreen() {
 
         {/* Stats bar */}
         <View style={styles.statsBar}>
-          <Text style={styles.statsText}>{filtered.length} nyheter</Text>
+          {data && <Text style={styles.statsText}>{filtered.length} nyheter</Text>}
           {data?.cached_at && (
             <Text style={styles.statsText}>Uppdaterad: {new Date(data.cached_at).toLocaleTimeString('sv-SE', { hour: '2-digit', minute: '2-digit' })}</Text>
           )}
@@ -103,7 +100,7 @@ export default function NyheterScreen() {
             key={item.id || index}
             style={styles.newsCard}
             onPress={() => Linking.openURL(item.link)}
-            data-testid={`news-item-${index}`}
+            testID={`news-item-${index}`}
           >
             <View style={styles.newsHeader}>
               <View style={[styles.sourceBadge, { backgroundColor: (SOURCE_COLORS[item.source] || '#6b7280') + '20' }]}>
@@ -125,7 +122,9 @@ export default function NyheterScreen() {
           </TouchableOpacity>
         ))}
 
-        {!isLoading && filtered.length === 0 && (
+        {error && !data && <ErrorState error={error} />}
+
+        {data && filtered.length === 0 && (
           <View style={styles.emptyState}>
             <Ionicons name="newspaper-outline" size={40} color="#1e3a5f" />
             <Text style={styles.emptyText}>Inga nyheter att visa</Text>

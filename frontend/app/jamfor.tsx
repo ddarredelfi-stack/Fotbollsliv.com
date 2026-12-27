@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useEffect, useState, useMemo } from 'react';
 import {
   View,
   Text,
@@ -13,14 +13,17 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useQuery } from '@tanstack/react-query';
-import { router } from 'expo-router';
+import { useLocalSearchParams } from 'expo-router';
 import axios from 'axios';
+import { ErrorState } from '../components/ErrorState';
 import { API_BASE } from '../lib/config';
+import { errorMessage } from '../lib/errors';
+import { matches, teamInitials } from '../lib/format';
+import { goBack } from '../lib/navigation';
 
 interface TeamData {
   rank: number;
   team_name: string;
-  team_short: string;
   division: string;
   county: string;
   matches_played: number;
@@ -49,8 +52,7 @@ function TeamPicker({
   const [search, setSearch] = useState('');
 
   const filtered = useMemo(() => {
-    if (!search) return teams;
-    return teams.filter(t => t.toLowerCase().includes(search.toLowerCase()));
+    return teams.filter(t => matches(t, search));
   }, [teams, search]);
 
   return (
@@ -58,7 +60,7 @@ function TeamPicker({
       <TouchableOpacity 
         style={styles.pickerButton} 
         onPress={() => setVisible(true)}
-        data-testid={`team-picker-${label}`}
+        testID={`team-picker-${label}`}
       >
         <Text style={styles.pickerLabel}>{label}</Text>
         <Text style={styles.pickerValue} numberOfLines={1}>
@@ -119,16 +121,24 @@ function StatRow({ label, val1, val2, higherBetter = true }: { label: string; va
   );
 }
 
+function winRate(team: TeamData): number {
+  return team.matches_played > 0 ? Math.round((team.wins / team.matches_played) * 100) : 0;
+}
+
 export default function JamforScreen() {
+  const { preselect, season } = useLocalSearchParams<{ preselect?: string; season?: string }>();
   const [team1Name, setTeam1Name] = useState('');
   const [team2Name, setTeam2Name] = useState('');
-  const [season] = useState(2025);
 
-  const { data: teamsList } = useQuery({
+  useEffect(() => {
+    if (preselect) setTeam1Name(preselect);
+  }, [preselect]);
+
+  const { data: teamsData, error: teamsError } = useQuery({
     queryKey: ['teams-list', season],
     queryFn: async () => {
-      const res = await axios.get(`${API_BASE}/teams-list?season=${season}`);
-      return res.data.teams as string[];
+      const res = await axios.get(`${API_BASE}/teams-list`, { params: { season } });
+      return res.data as { teams: string[]; season: number };
     },
   });
 
@@ -137,7 +147,7 @@ export default function JamforScreen() {
   const { data: comparison, isLoading, error } = useQuery({
     queryKey: ['compare', team1Name, team2Name, season],
     queryFn: async () => {
-      const res = await axios.get(`${API_BASE}/compare-teams?team1=${encodeURIComponent(team1Name)}&team2=${encodeURIComponent(team2Name)}&season=${season}`);
+      const res = await axios.get(`${API_BASE}/compare-teams`, { params: { team1: team1Name, team2: team2Name, season } });
       return res.data as { team1: TeamData; team2: TeamData };
     },
     enabled: canCompare,
@@ -151,12 +161,12 @@ export default function JamforScreen() {
       <ScrollView style={styles.scrollView} showsVerticalScrollIndicator={false}>
         {/* Header */}
         <View style={styles.header}>
-          <TouchableOpacity style={styles.backButton} onPress={() => router.back()} data-testid="compare-back-btn">
+          <TouchableOpacity style={styles.backButton} onPress={goBack} testID="compare-back-btn">
             <Ionicons name="arrow-back" size={22} color="#fff" />
           </TouchableOpacity>
           <View>
             <Text style={styles.headerTitle}>Jämför lag</Text>
-            <Text style={styles.headerSub}>Säsong {season}</Text>
+            <Text style={styles.headerSub}>Säsong {teamsData?.season}</Text>
           </View>
         </View>
 
@@ -164,7 +174,7 @@ export default function JamforScreen() {
         <View style={styles.selectorsRow}>
           <View style={styles.selectorCol}>
             <TeamPicker
-              teams={teamsList || []}
+              teams={teamsData?.teams || []}
               selected={team1Name}
               onSelect={setTeam1Name}
               label="Lag 1"
@@ -175,7 +185,7 @@ export default function JamforScreen() {
           </View>
           <View style={styles.selectorCol}>
             <TeamPicker
-              teams={teamsList || []}
+              teams={teamsData?.teams || []}
               selected={team2Name}
               onSelect={setTeam2Name}
               label="Lag 2"
@@ -183,7 +193,9 @@ export default function JamforScreen() {
           </View>
         </View>
 
-        {!canCompare && (
+        {teamsError && !teamsData && <ErrorState error={teamsError} />}
+
+        {!canCompare && teamsData && (
           <View style={styles.promptCard}>
             <Ionicons name="swap-horizontal" size={40} color="#1e3a5f" />
             <Text style={styles.promptText}>Välj två olika lag ovan för att jämföra deras statistik</Text>
@@ -197,24 +209,24 @@ export default function JamforScreen() {
         {error && canCompare && (
           <View style={styles.errorCard}>
             <Ionicons name="alert-circle" size={24} color="#ef4444" />
-            <Text style={styles.errorText}>Kunde inte jämföra lagen. Försök igen.</Text>
+            <Text style={styles.errorText}>{errorMessage(error)}</Text>
           </View>
         )}
 
         {t1 && t2 && (
-          <View style={styles.comparisonCard} data-testid="comparison-results">
+          <View style={styles.comparisonCard} testID="comparison-results">
             {/* Team Headers */}
             <View style={styles.teamHeaders}>
               <View style={styles.teamHeaderCol}>
                 <View style={styles.teamBadge}>
-                  <Text style={styles.badgeText}>{t1.team_short}</Text>
+                  <Text style={styles.badgeText}>{teamInitials(t1.team_name)}</Text>
                 </View>
                 <Text style={styles.teamNameSmall} numberOfLines={1}>{t1.team_name}</Text>
                 <Text style={styles.divisionSmall}>{t1.division}</Text>
               </View>
               <View style={styles.teamHeaderCol}>
                 <View style={styles.teamBadge}>
-                  <Text style={styles.badgeText}>{t2.team_short}</Text>
+                  <Text style={styles.badgeText}>{teamInitials(t2.team_name)}</Text>
                 </View>
                 <Text style={styles.teamNameSmall} numberOfLines={1}>{t2.team_name}</Text>
                 <Text style={styles.divisionSmall}>{t2.division}</Text>
@@ -248,16 +260,12 @@ export default function JamforScreen() {
             <View style={styles.winRateSection}>
               <Text style={styles.statsTitle}>Vinstprocent</Text>
               <View style={styles.barContainer}>
-                <View style={[styles.barLeft, { flex: t1.wins || 1 }]} />
-                <View style={[styles.barRight, { flex: t2.wins || 1 }]} />
+                <View style={[styles.barLeft, { flex: winRate(t1) || 1 }]} />
+                <View style={[styles.barRight, { flex: winRate(t2) || 1 }]} />
               </View>
               <View style={styles.barLabels}>
-                <Text style={styles.barLabel}>
-                  {t1.matches_played > 0 ? ((t1.wins / t1.matches_played) * 100).toFixed(0) : 0}%
-                </Text>
-                <Text style={styles.barLabel}>
-                  {t2.matches_played > 0 ? ((t2.wins / t2.matches_played) * 100).toFixed(0) : 0}%
-                </Text>
+                <Text style={styles.barLabel}>{winRate(t1)}%</Text>
+                <Text style={styles.barLabel}>{winRate(t2)}%</Text>
               </View>
             </View>
           </View>

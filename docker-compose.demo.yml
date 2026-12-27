@@ -1,0 +1,15 @@
+# Runs the app with made-up data, for example while the real data source is down:
+# docker compose -f docker-compose.yml -f docker-compose.demo.yml up --build
+services:
+  backend:
+    environment:
+      UPSTREAM_API_URL: http://demo-source:8002/api
+      DB_NAME: demo
+    depends_on:
+      - demo-source
+
+  demo-source:
+    build: ./backend
+    command: uvicorn --app-dir tests fake_source:app --host 0.0.0.0 --port 8002
+    volumes:
+      - ./backend/tests:/app/tests:ro

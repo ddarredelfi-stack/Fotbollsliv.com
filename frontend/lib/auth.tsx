@@ -2,6 +2,7 @@ import React, { createContext, useContext, useState, useEffect } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import axios from 'axios';
 import { API_BASE } from './config';
+import { errorStatus } from './errors';
 
 interface User {
   user_id: string;
@@ -44,12 +45,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       try {
         const savedToken = await AsyncStorage.getItem('session_token');
         if (savedToken) {
+          setToken(savedToken);
           const res = await axios.get(`${API_BASE}/auth/me`, { headers: authHeaders(savedToken) });
           setUser(res.data);
-          setToken(savedToken);
         }
-      } catch {
-        await AsyncStorage.removeItem('session_token');
+      } catch (error) {
+        // Only forget the session if the server says it is invalid. It may just be out of reach right now.
+        if ([401, 403].includes(errorStatus(error) ?? 0)) {
+          await AsyncStorage.removeItem('session_token');
+          setToken(null);
+        }
       } finally {
         setLoading(false);
       }

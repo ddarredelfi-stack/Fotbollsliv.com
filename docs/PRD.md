@@ -34,11 +34,6 @@ Build a mobile application for Swedish football statistics, mirroring fotbollsli
 - Custom app icon and splash screen (navy + gold branding)
 - Google Analytics 4 (G-YF6Y4F8S4R)
 
-## Testing
-- Backend: 26/26 tests passed (iteration 2)
-- Frontend: 100% - all pages verified
-- Reports: /app/test_reports/iteration_1.json, iteration_2.json
-
 ## Known API Limitation
 Website: 1044 scorers, API: 994. ~50 players in website DB not accessible via API.
 

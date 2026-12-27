@@ -16,9 +16,11 @@ import { Ionicons } from '@expo/vector-icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { router } from 'expo-router';
 import axios from 'axios';
+import { ErrorState } from '../../components/ErrorState';
+import { useAuth } from '../../lib/auth';
 import { API_BASE } from '../../lib/config';
-
-const AVAILABLE_SEASONS = [2026, 2025, 2024, 2023, 2022, 2021, 2020];
+import { signed, teamInitials, timeAgo } from '../../lib/format';
+import { useSeasons } from '../../lib/seasons';
 
 interface TeamEntry {
   rank: number;
@@ -37,31 +39,30 @@ interface TeamEntry {
 }
 
 export default function HomeScreen() {
-  const [selectedSeason, setSelectedSeason] = useState(2025);
+  const { season: shownSeason, seasons, selectedSeason, setSelectedSeason } = useSeasons();
+  const { user } = useAuth();
   const [showSeasonPicker, setShowSeasonPicker] = useState(false);
   const queryClient = useQueryClient();
   const [refreshing, setRefreshing] = useState(false);
 
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
-    await queryClient.invalidateQueries({ queryKey: ['marathon-table'] });
-    await queryClient.invalidateQueries({ queryKey: ['stats'] });
-    await queryClient.invalidateQueries({ queryKey: ['ads'] });
+    await queryClient.invalidateQueries();
     setRefreshing(false);
   }, [queryClient]);
 
-  const { data: teamsData, isLoading: teamsLoading } = useQuery({
+  const { data: teamsData, isLoading: teamsLoading, error: teamsError } = useQuery({
     queryKey: ['marathon-table', selectedSeason],
     queryFn: async () => {
-      const response = await axios.get(`${API_BASE}/marathon-table?per_page=50&season=${selectedSeason}`);
+      const response = await axios.get(`${API_BASE}/marathon-table`, { params: { per_page: 50, season: selectedSeason } });
       return response.data;
     },
   });
 
-  const { data: statsData } = useQuery({
+  const { data: statsData, error: statsError } = useQuery({
     queryKey: ['stats', selectedSeason],
     queryFn: async () => {
-      const response = await axios.get(`${API_BASE}/stats?season=${selectedSeason}`);
+      const response = await axios.get(`${API_BASE}/stats`, { params: { season: selectedSeason } });
       return response.data;
     },
   });
@@ -74,6 +75,22 @@ export default function HomeScreen() {
     },
   });
 
+  const { data: newsData } = useQuery({
+    queryKey: ['news'],
+    queryFn: async () => {
+      const response = await axios.get(`${API_BASE}/news`);
+      return response.data;
+    },
+  });
+
+  const { data: blogData } = useQuery({
+    queryKey: ['blog'],
+    queryFn: async () => {
+      const response = await axios.get(`${API_BASE}/blog`);
+      return response.data;
+    },
+  });
+
   // Use dynamic stats from ALL teams (via /api/stats)
   const totalTeams = statsData?.total_teams || teamsData?.total || 0;
   const topTeam = statsData?.top_team || teamsData?.entries?.[0];
@@ -81,11 +98,15 @@ export default function HomeScreen() {
   const bestDefense = statsData?.best_defense_team;
   const bestGoalDiffTeam = statsData?.best_goal_diff_team;
 
-  // Format large numbers
-  const formatNum = (n: number) => n?.toLocaleString('sv-SE') || '0';
+  const weeklyTeam = statsData?.weekly_team;
+  const latestNews = newsData?.items?.slice(0, 2) || [];
+  const latestPost = blogData?.posts?.[0];
+  const loadError = teamsData && statsData ? null : teamsError || statsError;
 
-  // Get a random team for "Veckans lag"
-  const weeklyTeam = teamsData?.entries?.[Math.floor(Math.random() * Math.min(teamsData?.entries?.length || 1, 50))];
+  // Format large numbers
+  const formatNum = (n?: number) => n?.toLocaleString('sv-SE') ?? '-';
+
+  const openTeam = (name: string) => router.push({ pathname: '/team', params: { name, season: shownSeason } });
 
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
@@ -108,13 +129,13 @@ export default function HomeScreen() {
             onPress={() => setShowSeasonPicker(true)}
           >
             <Text style={styles.seasonLabel}>Säsong</Text>
-            <Text style={styles.seasonYear}>{selectedSeason}</Text>
+            <Text style={styles.seasonYear}>{shownSeason}</Text>
             <Ionicons name="chevron-down" size={16} color="#ffc107" />
           </TouchableOpacity>
           <TouchableOpacity
             style={styles.refreshBtn}
             onPress={onRefresh}
-            data-testid="refresh-data-btn"
+            testID="refresh-data-btn"
           >
             <Ionicons name="refresh" size={18} color={refreshing ? '#10b981' : '#ffc107'} />
             <Text style={styles.refreshBtnText}>{refreshing ? 'Uppdaterar...' : 'Uppdatera'}</Text>
@@ -135,12 +156,12 @@ export default function HomeScreen() {
           >
             <View style={styles.seasonPickerModal}>
               <Text style={styles.seasonPickerTitle}>Välj säsong</Text>
-              {AVAILABLE_SEASONS.map((season) => (
+              {seasons.map((season) => (
                 <TouchableOpacity
                   key={season}
                   style={[
                     styles.seasonOption,
-                    selectedSeason === season && styles.seasonOptionActive
+                    shownSeason === season && styles.seasonOptionActive
                   ]}
                   onPress={() => {
                     setSelectedSeason(season);
@@ -149,11 +170,11 @@ export default function HomeScreen() {
                 >
                   <Text style={[
                     styles.seasonOptionText,
-                    selectedSeason === season && styles.seasonOptionTextActive
+                    shownSeason === season && styles.seasonOptionTextActive
                   ]}>
                     {season}
                   </Text>
-                  {selectedSeason === season && (
+                  {shownSeason === season && (
                     <Ionicons name="checkmark" size={20} color="#ffc107" />
                   )}
                 </TouchableOpacity>
@@ -166,21 +187,21 @@ export default function HomeScreen() {
         <View style={styles.heroSection}>
           <Text style={styles.heroTitle}>Hela Sveriges{"\n"}fotbollsranking</Text>
           <Text style={styles.heroSubtitle}>
-            Super-maratontabell för svensk herrfotboll. Hitta din klubb bland {totalTeams} lag — från Allsvenskan till Division 5.
+            Super-maratontabell för svensk herrfotboll. Hitta din klubb bland {totalTeams ? formatNum(totalTeams) : 'alla'} lag — från Allsvenskan till Division 5.
           </Text>
           
           <View style={styles.heroButtons}>
             <TouchableOpacity 
               style={styles.primaryButton}
               onPress={() => router.push('/(tabs)/tabell')}
-              data-testid="see-table-btn"
+              testID="see-table-btn"
             >
               <Text style={styles.primaryButtonText}>Se hela tabellen</Text>
             </TouchableOpacity>
             <TouchableOpacity 
               style={styles.secondaryButton}
               onPress={() => router.push('/jamfor')}
-              data-testid="compare-teams-btn"
+              testID="compare-teams-btn"
             >
               <Ionicons name="swap-horizontal" size={16} color="#ffc107" />
               <Text style={styles.secondaryButtonText}>Jämför lag</Text>
@@ -191,35 +212,37 @@ export default function HomeScreen() {
         {/* Quick Stats Cards */}
         {teamsLoading ? (
           <ActivityIndicator size="large" color="#ffc107" style={styles.loader} />
+        ) : loadError ? (
+          <ErrorState error={loadError} />
         ) : (
           <>
             <View style={styles.statsCards}>
               <View style={styles.statCard}>
                 <Text style={styles.statLabel}>Topplacerad</Text>
                 <Text style={styles.statTeam}>{topTeam?.team_name || '-'}</Text>
-                <Text style={styles.statValue}>{topTeam?.weighted_points?.toFixed(0) || '-'} VP</Text>
+                <Text style={styles.statValue}>{topTeam?.weighted_points?.toFixed(0) ?? '-'} VP</Text>
               </View>
               <View style={styles.statCard}>
                 <Text style={styles.statLabel}>Flest mål</Text>
                 <Text style={styles.statTeam}>{topGoalTeam?.team_name || '-'}</Text>
-                <Text style={styles.statValue}>{topGoalTeam?.goals_for || '-'} mål</Text>
+                <Text style={styles.statValue}>{topGoalTeam?.goals_for ?? '-'} mål</Text>
               </View>
               <View style={styles.statCard}>
                 <Text style={styles.statLabel}>Bäst försvar</Text>
                 <Text style={styles.statTeam}>{bestDefense?.team_name || '-'}</Text>
-                <Text style={styles.statValue}>{bestDefense?.goals_against || '-'} insläppta</Text>
+                <Text style={styles.statValue}>{bestDefense?.goals_against ?? '-'} insläppta</Text>
               </View>
             </View>
 
             {/* Veckans lag */}
             {weeklyTeam && (
               <View style={styles.weeklySection}>
-                <Text style={styles.sectionTitle}>Veckans lag (Vecka 9)</Text>
+                <Text style={styles.sectionTitle}>Veckans lag (Vecka {statsData.week})</Text>
                 <View style={styles.weeklyCard}>
                   <View style={styles.weeklyTeamInfo}>
                     <View style={styles.teamInitials}>
                       <Text style={styles.initialsText}>
-                        {weeklyTeam.team_name.substring(0, 3).toUpperCase()}
+                        {teamInitials(weeklyTeam.team_name)}
                       </Text>
                     </View>
                     <View>
@@ -227,7 +250,7 @@ export default function HomeScreen() {
                       <Text style={styles.weeklyDivision}>{weeklyTeam.division}</Text>
                     </View>
                   </View>
-                  <Text style={styles.weeklyNote}>Slumpmässigt utvalt bland {totalTeams} lag</Text>
+                  <Text style={styles.weeklyNote}>Slumpmässigt utvalt bland {formatNum(totalTeams)} lag</Text>
                   
                   <View style={styles.weeklyStats}>
                     <View style={styles.weeklyStatItem}>
@@ -239,9 +262,7 @@ export default function HomeScreen() {
                       <Text style={styles.weeklyStatLabel}>Vinster</Text>
                     </View>
                     <View style={styles.weeklyStatItem}>
-                      <Text style={styles.weeklyStatValue}>
-                        {weeklyTeam.goal_difference > 0 ? '+' : ''}{weeklyTeam.goal_difference}
-                      </Text>
+                      <Text style={styles.weeklyStatValue}>{signed(weeklyTeam.goal_difference)}</Text>
                       <Text style={styles.weeklyStatLabel}>Målskillnad</Text>
                     </View>
                   </View>
@@ -253,28 +274,34 @@ export default function HomeScreen() {
             <View style={styles.highlightsSection}>
               <Text style={styles.sectionTitle}>Veckans höjdpunkter</Text>
               <View style={styles.highlightsGrid}>
-                <TouchableOpacity style={styles.highlightCard}>
-                  <Text style={styles.highlightLabel}>Bäst målskillnad</Text>
-                  <Text style={styles.highlightTeam}>{bestGoalDiffTeam?.team_name || topTeam?.team_name}</Text>
-                  <Text style={styles.highlightValue}>+{bestGoalDiffTeam?.goal_difference || topTeam?.goal_difference}</Text>
-                  <Text style={styles.highlightDivision}>{bestGoalDiffTeam?.division || topTeam?.division}</Text>
-                </TouchableOpacity>
-                <TouchableOpacity style={styles.highlightCard}>
-                  <Text style={styles.highlightLabel}>Flest gjorda mål</Text>
-                  <Text style={styles.highlightTeam}>{topGoalTeam?.team_name}</Text>
-                  <Text style={styles.highlightValue}>{topGoalTeam?.goals_for}</Text>
-                  <Text style={styles.highlightDivision}>{topGoalTeam?.division}</Text>
-                </TouchableOpacity>
-                <TouchableOpacity style={styles.highlightCard}>
-                  <Text style={styles.highlightLabel}>Starkast försvar</Text>
-                  <Text style={styles.highlightTeam}>{bestDefense?.team_name}</Text>
-                  <Text style={styles.highlightValue}>{bestDefense?.goals_against} insläppta</Text>
-                  <Text style={styles.highlightDivision}>{bestDefense?.division}</Text>
-                </TouchableOpacity>
+                {bestGoalDiffTeam && (
+                  <TouchableOpacity style={styles.highlightCard} onPress={() => openTeam(bestGoalDiffTeam.team_name)}>
+                    <Text style={styles.highlightLabel}>Bäst målskillnad</Text>
+                    <Text style={styles.highlightTeam}>{bestGoalDiffTeam.team_name}</Text>
+                    <Text style={styles.highlightValue}>{signed(bestGoalDiffTeam.goal_difference)}</Text>
+                    <Text style={styles.highlightDivision}>{bestGoalDiffTeam.division}</Text>
+                  </TouchableOpacity>
+                )}
+                {topGoalTeam && (
+                  <TouchableOpacity style={styles.highlightCard} onPress={() => openTeam(topGoalTeam.team_name)}>
+                    <Text style={styles.highlightLabel}>Flest gjorda mål</Text>
+                    <Text style={styles.highlightTeam}>{topGoalTeam.team_name}</Text>
+                    <Text style={styles.highlightValue}>{topGoalTeam.goals_for}</Text>
+                    <Text style={styles.highlightDivision}>{topGoalTeam.division}</Text>
+                  </TouchableOpacity>
+                )}
+                {bestDefense && (
+                  <TouchableOpacity style={styles.highlightCard} onPress={() => openTeam(bestDefense.team_name)}>
+                    <Text style={styles.highlightLabel}>Starkast försvar</Text>
+                    <Text style={styles.highlightTeam}>{bestDefense.team_name}</Text>
+                    <Text style={styles.highlightValue}>{bestDefense.goals_against} insläppta</Text>
+                    <Text style={styles.highlightDivision}>{bestDefense.division}</Text>
+                  </TouchableOpacity>
+                )}
               </View>
             </View>
 
-            {/* News Preview */}
+            {/* Ads */}
             {adsData?.ads?.length > 0 && (
               <View style={styles.adSection}>
                 {adsData.ads.map((ad: any) => (
@@ -282,7 +309,7 @@ export default function HomeScreen() {
                     key={ad.id}
                     style={styles.adBanner}
                     onPress={() => Linking.openURL(ad.link_url)}
-                    data-testid="ad-banner"
+                    testID="ad-banner"
                   >
                     <Image
                       source={{ uri: ad.image_url }}
@@ -297,33 +324,31 @@ export default function HomeScreen() {
               </View>
             )}
 
-            <View style={styles.newsSection}>
-              <View style={styles.sectionHeader}>
-                <Text style={styles.sectionTitle}>Senaste nyheterna</Text>
-                <TouchableOpacity onPress={() => router.push('/(tabs)/nyheter')}>
-                  <Text style={styles.viewAllLink}>Alla nyheter</Text>
-                </TouchableOpacity>
+            {/* News Preview */}
+            {latestNews.length > 0 && (
+              <View style={styles.newsSection}>
+                <View style={styles.sectionHeader}>
+                  <Text style={styles.sectionTitle}>Senaste nyheterna</Text>
+                  <TouchableOpacity onPress={() => router.push('/(tabs)/nyheter')}>
+                    <Text style={styles.viewAllLink}>Alla nyheter</Text>
+                  </TouchableOpacity>
+                </View>
+                <Text style={styles.newsSubtitle}>Live från svenska sportmedier</Text>
+
+                {latestNews.map((item: any, index: number) => (
+                  <TouchableOpacity
+                    key={item.id || index}
+                    style={styles.newsCard}
+                    onPress={() => Linking.openURL(item.link)}
+                    testID={`home-news-${index}`}
+                  >
+                    <Text style={styles.newsSource}>{item.source}</Text>
+                    <Text style={styles.newsTitle}>{item.title}</Text>
+                    <Text style={styles.newsTime}>{timeAgo(item.published)}</Text>
+                  </TouchableOpacity>
+                ))}
               </View>
-              <Text style={styles.newsSubtitle}>Live från svenska sportmedier</Text>
-              
-              <TouchableOpacity 
-                style={styles.newsCard}
-                onPress={() => Linking.openURL('https://fotbolldirekt.se')}
-              >
-                <Text style={styles.newsSource}>Fotbolldirekt</Text>
-                <Text style={styles.newsTitle}>Landslagets bakslag: Stjärnan lämnar samlingen</Text>
-                <Text style={styles.newsTime}>Ny</Text>
-              </TouchableOpacity>
-              
-              <TouchableOpacity 
-                style={styles.newsCard}
-                onPress={() => Linking.openURL('https://www.svt.se/sport/fotboll')}
-              >
-                <Text style={styles.newsSource}>SVT Fotboll</Text>
-                <Text style={styles.newsTitle}>Lamine Yamals nya succé: Drömmål och karriärens första hattrick</Text>
-                <Text style={styles.newsTime}>13 tim sedan</Text>
-              </TouchableOpacity>
-            </View>
+            )}
 
             {/* Overall Stats */}
             <View style={styles.overallStats}>
@@ -332,7 +357,7 @@ export default function HomeScreen() {
                 <Text style={styles.overallStatLabel}>Lag totalt</Text>
               </View>
               <View style={styles.overallStatItem}>
-                <Text style={styles.overallStatNumber}>{statsData?.divisions || '-'}</Text>
+                <Text style={styles.overallStatNumber}>{statsData?.divisions ?? '-'}</Text>
                 <Text style={styles.overallStatLabel}>Divisioner</Text>
               </View>
               <View style={styles.overallStatItem}>
@@ -370,8 +395,8 @@ export default function HomeScreen() {
                 <TouchableOpacity 
                   key={`${team.team_name}-${index}`} 
                   style={styles.tableRow}
-                  onPress={() => router.push(`/team?name=${encodeURIComponent(team.team_name)}&season=${selectedSeason}`)}
-                  data-testid={`top10-team-${index}`}
+                  onPress={() => openTeam(team.team_name)}
+                  testID={`top10-team-${index}`}
                 >
                   <Text style={styles.rowRank}>{team.rank}</Text>
                   <View style={styles.rowTeamInfo}>
@@ -387,7 +412,7 @@ export default function HomeScreen() {
                     team.goal_difference > 0 ? styles.positive : 
                     team.goal_difference < 0 ? styles.negative : null
                   ]}>
-                    {team.goal_difference > 0 ? '+' : ''}{team.goal_difference}
+                    {signed(team.goal_difference)}
                   </Text>
                   <Text style={styles.rowVP}>{team.weighted_points.toFixed(0)}</Text>
                 </TouchableOpacity>
@@ -395,23 +420,27 @@ export default function HomeScreen() {
             </View>
 
             {/* Blog Preview */}
-            <View style={styles.blogSection}>
-              <View style={styles.sectionHeader}>
-                <Text style={styles.sectionTitle}>Senaste från bloggen</Text>
-                <TouchableOpacity>
-                  <Text style={styles.viewAllLink}>Alla inlägg</Text>
+            {latestPost && (
+              <View style={styles.blogSection}>
+                <View style={styles.sectionHeader}>
+                  <Text style={styles.sectionTitle}>Senaste från bloggen</Text>
+                  <TouchableOpacity onPress={() => router.push('/blogg')}>
+                    <Text style={styles.viewAllLink}>Alla inlägg</Text>
+                  </TouchableOpacity>
+                </View>
+                <Text style={styles.blogSubtitle}>Nyheter och analyser</Text>
+
+                <TouchableOpacity style={styles.blogCard} onPress={() => router.push('/blogg')} testID="home-blog">
+                  {latestPost.category && (
+                    <View style={styles.blogTag}>
+                      <Text style={styles.blogTagText}>{latestPost.category}</Text>
+                    </View>
+                  )}
+                  <Text style={styles.blogDate}>{(latestPost.published_at || latestPost.created_at)?.split('T')[0]}</Text>
+                  <Text style={styles.blogTitle}>{latestPost.title}</Text>
                 </TouchableOpacity>
               </View>
-              <Text style={styles.blogSubtitle}>Nyheter och analyser</Text>
-              
-              <TouchableOpacity style={styles.blogCard}>
-                <View style={styles.blogTag}>
-                  <Text style={styles.blogTagText}>Nyheter</Text>
-                </View>
-                <Text style={styles.blogDate}>2026-02-19</Text>
-                <Text style={styles.blogTitle}>Välkommen till Fotbollsliv.com!</Text>
-              </TouchableOpacity>
-            </View>
+            )}
 
             {/* Divisions Overview */}
             <View style={styles.divisionsSection}>
@@ -426,10 +455,10 @@ export default function HomeScreen() {
                       return order.indexOf(a) - order.indexOf(b);
                     })
                     .map(([div, count]) => (
-                      <TouchableOpacity key={div} style={styles.divisionCard}>
+                      <View key={div} style={styles.divisionCard}>
                         <Text style={styles.divisionCount}>{count}</Text>
                         <Text style={styles.divisionName}>{div}</Text>
-                      </TouchableOpacity>
+                      </View>
                     ))
                 ) : (
                   <ActivityIndicator size="small" color="#ffc107" />
@@ -454,15 +483,15 @@ export default function HomeScreen() {
             <TouchableOpacity onPress={() => router.push('/(tabs)/nyheter')}>
               <Text style={styles.footerLink}>Nyheter</Text>
             </TouchableOpacity>
-            <TouchableOpacity onPress={() => router.push('/(tabs)/om')}>
+            <TouchableOpacity onPress={() => router.push('/om')}>
               <Text style={styles.footerLink}>Om oss</Text>
             </TouchableOpacity>
-            <TouchableOpacity onPress={() => router.push('/(tabs)/profil')}>
-              <Text style={styles.footerLink}>Logga in</Text>
+            <TouchableOpacity onPress={() => router.push('/login')}>
+              <Text style={styles.footerLink}>{user ? 'Min profil' : 'Logga in'}</Text>
             </TouchableOpacity>
           </View>
           
-          <Text style={styles.footerCopyright}>© 2025 Fotbollsliv.com. Alla rättigheter förbehållna.</Text>
+          <Text style={styles.footerCopyright}>© Fotbollsliv.com. Alla rättigheter förbehållna.</Text>
         </View>
       </ScrollView>
     </SafeAreaView>

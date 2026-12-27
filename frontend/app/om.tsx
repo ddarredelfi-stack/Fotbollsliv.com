@@ -3,6 +3,7 @@ import { View, Text, StyleSheet, ScrollView, TouchableOpacity } from 'react-nati
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
+import { goBack } from '../lib/navigation';
 
 const MULTIPLIERS = [
   { level: 1, division: 'Allsvenskan', mult: '×3.0', win: '9.0', draw: '3.0', tag: 'Högst' },
@@ -46,7 +47,7 @@ export default function OmScreen() {
     <SafeAreaView style={styles.container} edges={['top']}>
       <ScrollView style={styles.scrollView} showsVerticalScrollIndicator={false}>
         <View style={styles.header}>
-          <TouchableOpacity style={styles.backButton} onPress={() => router.back()} data-testid="om-back-btn">
+          <TouchableOpacity style={styles.backButton} onPress={goBack} testID="om-back-btn">
             <Ionicons name="arrow-back" size={22} color="#fff" />
           </TouchableOpacity>
           <Text style={styles.headerTitle}>Om Fotbollsliv</Text>
@@ -150,9 +151,7 @@ export default function OmScreen() {
           {COMING_SOON.map((d) => (
             <View key={d.name} style={styles.divisionRow}>
               <Text style={styles.divisionName}>{d.name}</Text>
-              <Text style={[styles.divisionTeams, { color: d.status ? '#10b981' : '#6b7280' }]}>
-                {d.status || d.teams}
-              </Text>
+              <Text style={[styles.divisionTeams, { color: '#6b7280' }]}>{d.teams}</Text>
             </View>
           ))}
           <Text style={{ color: '#6b7280', fontSize: 12, marginTop: 10, lineHeight: 18 }}>
@@ -165,11 +164,11 @@ export default function OmScreen() {
           <Text style={styles.ctaTitle}>Har du frågor eller feedback?</Text>
           <Text style={styles.ctaText}>Saknas ditt lag? Hittat ett fel? Vi vill gärna höra från dig!</Text>
           <View style={styles.ctaButtons}>
-            <TouchableOpacity style={styles.ctaPrimary} onPress={() => router.push('/kontakt')} data-testid="om-contact-btn">
+            <TouchableOpacity style={styles.ctaPrimary} onPress={() => router.push('/kontakt')} testID="om-contact-btn">
               <Ionicons name="mail-outline" size={16} color="#0a1628" />
               <Text style={styles.ctaPrimaryText}>Kontakta oss</Text>
             </TouchableOpacity>
-            <TouchableOpacity style={styles.ctaSecondary} onPress={() => router.navigate('/(tabs)/tabell')} data-testid="om-table-btn">
+            <TouchableOpacity style={styles.ctaSecondary} onPress={() => router.navigate('/(tabs)/tabell')} testID="om-table-btn">
               <Text style={styles.ctaSecondaryText}>Utforska tabellen</Text>
             </TouchableOpacity>
           </View>

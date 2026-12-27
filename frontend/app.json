@@ -13,10 +13,7 @@
       "bundleIdentifier": "com.fotbollsliv.app",
       "buildNumber": "1",
       "infoPlist": {
-        "CFBundleDisplayName": "Fotbollsliv",
-        "NSAppTransportSecurity": {
-          "NSAllowsArbitraryLoads": true
-        }
+        "CFBundleDisplayName": "Fotbollsliv"
       }
     },
     "android": {

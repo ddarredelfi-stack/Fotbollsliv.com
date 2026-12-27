@@ -2,14 +2,14 @@ import React from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Linking } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-import { router } from 'expo-router';
+import { goBack } from '../lib/navigation';
 
 export default function KontaktScreen() {
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
       <ScrollView style={styles.scrollView} showsVerticalScrollIndicator={false}>
         <View style={styles.header}>
-          <TouchableOpacity style={styles.backButton} onPress={() => router.back()} data-testid="contact-back-btn">
+          <TouchableOpacity style={styles.backButton} onPress={goBack} testID="contact-back-btn">
             <Ionicons name="arrow-back" size={22} color="#fff" />
           </TouchableOpacity>
           <Text style={styles.headerTitle}>Kontakt</Text>
@@ -27,7 +27,7 @@ export default function KontaktScreen() {
           <TouchableOpacity
             style={styles.emailButton}
             onPress={() => Linking.openURL('mailto:kontakt@fotbollsliv.com')}
-            data-testid="contact-email-btn"
+            testID="contact-email-btn"
           >
             <Ionicons name="mail-outline" size={16} color="#0a1628" />
             <Text style={styles.emailButtonText}>kontakt@fotbollsliv.com</Text>
@@ -41,7 +41,7 @@ export default function KontaktScreen() {
           <TouchableOpacity
             style={styles.socialRow}
             onPress={() => Linking.openURL('https://www.instagram.com/fotbollsliv.com_/')}
-            data-testid="contact-instagram"
+            testID="contact-instagram"
           >
             <View style={[styles.socialIcon, { backgroundColor: '#e4405f20' }]}>
               <Ionicons name="logo-instagram" size={20} color="#e4405f" />
@@ -56,7 +56,7 @@ export default function KontaktScreen() {
           <TouchableOpacity
             style={styles.socialRow}
             onPress={() => Linking.openURL('https://www.facebook.com/profile.php?id=61588288235618')}
-            data-testid="contact-facebook"
+            testID="contact-facebook"
           >
             <View style={[styles.socialIcon, { backgroundColor: '#1877f220' }]}>
               <Ionicons name="logo-facebook" size={20} color="#1877f2" />
@@ -71,7 +71,7 @@ export default function KontaktScreen() {
           <TouchableOpacity
             style={styles.socialRow}
             onPress={() => Linking.openURL('https://twitter.com/Fotbollslivcom')}
-            data-testid="contact-twitter"
+            testID="contact-twitter"
           >
             <View style={[styles.socialIcon, { backgroundColor: '#1da1f220' }]}>
               <Ionicons name="logo-twitter" size={20} color="#1da1f2" />
@@ -88,7 +88,7 @@ export default function KontaktScreen() {
         <TouchableOpacity
           style={styles.websiteCard}
           onPress={() => Linking.openURL('https://www.fotbollsliv.com')}
-          data-testid="contact-website"
+          testID="contact-website"
         >
           <Ionicons name="globe-outline" size={20} color="#ffc107" />
           <Text style={styles.websiteText}>www.fotbollsliv.com</Text>

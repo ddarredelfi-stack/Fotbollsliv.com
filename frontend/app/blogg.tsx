@@ -1,16 +1,17 @@
 import React, { useState } from 'react';
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity, ActivityIndicator, Linking } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, TouchableOpacity, ActivityIndicator } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useQuery } from '@tanstack/react-query';
-import { router } from 'expo-router';
 import axios from 'axios';
+import { ErrorState } from '../components/ErrorState';
 import { API_BASE } from '../lib/config';
+import { goBack } from '../lib/navigation';
 
 export default function BloggScreen() {
   const [expandedId, setExpandedId] = useState<string | null>(null);
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, error } = useQuery({
     queryKey: ['blog'],
     queryFn: async () => {
       const res = await axios.get(`${API_BASE}/blog`);
@@ -24,7 +25,7 @@ export default function BloggScreen() {
     <SafeAreaView style={styles.container} edges={['top']}>
       <ScrollView style={styles.scrollView} showsVerticalScrollIndicator={false}>
         <View style={styles.header}>
-          <TouchableOpacity style={styles.backButton} onPress={() => router.back()} data-testid="blog-back-btn">
+          <TouchableOpacity style={styles.backButton} onPress={goBack} testID="blog-back-btn">
             <Ionicons name="arrow-back" size={22} color="#fff" />
           </TouchableOpacity>
           <View>
@@ -40,7 +41,7 @@ export default function BloggScreen() {
             key={post.id}
             style={styles.postCard}
             onPress={() => setExpandedId(expandedId === post.id ? null : post.id)}
-            data-testid={`blog-post-${post.id}`}
+            testID={`blog-post-${post.id}`}
           >
             <View style={styles.dateBadge}>
               <Ionicons name="calendar-outline" size={12} color="#9ca3af" />
@@ -70,7 +71,9 @@ export default function BloggScreen() {
           </TouchableOpacity>
         ))}
 
-        {!isLoading && posts.length === 0 && (
+        {error && !data && <ErrorState error={error} />}
+
+        {data && posts.length === 0 && (
           <View style={styles.emptyState}>
             <Ionicons name="document-text-outline" size={40} color="#1e3a5f" />
             <Text style={styles.emptyText}>Inga blogginlägg just nu</Text>

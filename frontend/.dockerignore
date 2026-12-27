@@ -1,0 +1,5 @@
+node_modules
+dist
+.expo
+# The web app and /api share the same address in Docker, so the settings for local development do not apply
+.env*
