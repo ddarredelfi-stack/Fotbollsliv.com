@@ -211,6 +211,12 @@ def call(api_client):
 
 
 @pytest.fixture
+def open_accounts(call, db):
+    """The owner has let visitors create accounts"""
+    call(db["settings"].update_one, {"_id": "site"}, {"$set": {"accounts_open": True}}, True)
+
+
+@pytest.fixture
 def run(call, db):
     """Run an automation now, whatever its schedule says"""
     return lambda key: call(automation.run_job, db, automation.JOBS[key])

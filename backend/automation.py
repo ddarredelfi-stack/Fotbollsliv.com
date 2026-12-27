@@ -412,6 +412,7 @@ async def run_job(db, job: Job, by: Optional[str] = None) -> Optional[dict]:
         logger.exception(f"{job.key} failed")
         result, status = Result(f"Oväntat fel: {e!r}"[:300]), "failed"
 
+    logger.info(f"{job.key}: {status}. {result.summary}")
     ended_at = now_utc()
     run = {
         "_id": secrets.token_hex(8), "job": job.key, "started_at": started_at, "ended_at": ended_at, "by": by,
@@ -452,5 +453,6 @@ async def tick(authorization: str = Header(""), db=Depends(find_db)):
     if not secrets.compare_digest(authorization.encode(), f"Bearer {CRON_SECRET}".encode()):
         raise HTTPException(401, "Fel eller saknad nyckel")
     if db is None:
+        logger.warning("The schedule works, but the automations need the database")
         return {"runs": [], "message": "Automationerna behöver databasen, och den är inte påslagen"}
     return {"runs": [{key: run[key] for key in ("job", "status", "summary")} for run in await run_due(db)]}

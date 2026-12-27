@@ -22,6 +22,7 @@ Build a mobile application for Swedish football statistics, mirroring fotbollsli
 
 ### Auth & User Features
 - Login/Register, Follow/Unfollow Team, Auth-aware UI
+- New accounts are closed until the owner opens for them in the admin panel
 
 ### Admin Panel and Automations (Dec 2026)
 - One list with everything that waits for a person, also shown as numbers in the menu

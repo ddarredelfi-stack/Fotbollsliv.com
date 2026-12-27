@@ -152,7 +152,8 @@ templates.globals.update(number=number, ROLES=ROLES, VERSION=version.hexdigest()
 
 
 def render(template: str, status_code: int = 200, **context) -> HTMLResponse:
-    return HTMLResponse(templates.get_template(template).render(**context), status_code, HEADERS)
+    html = templates.get_template(template).render(status_code=status_code, **context)
+    return HTMLResponse(html, status_code, HEADERS)
 
 
 # --- What somebody has to do ---
@@ -568,7 +569,16 @@ async def change_password(old: str = Form("", max_length=200), new: str = Form("
 @router.get("/installningar")
 async def settings_page(panel: Panel = Depends(get_owner)):
     return await panel.page("settings.html", "Inställningar", weights=content.current.multipliers,
-                            standard=content.MULTIPLIERS)
+                            standard=content.MULTIPLIERS,
+                            accounts_open=content.current.settings.get("accounts_open", False))
+
+
+@router.post("/installningar/konton")
+async def open_accounts(allow: bool = Form(), panel: Panel = Depends(get_owner)):
+    await panel.db["settings"].update_one({"_id": "site"}, {"$set": {"accounts_open": allow}}, upsert=True)
+    await panel.log("Besökare kan skapa konto" if allow else "Besökare kan inte längre skapa konto")
+    return panel.go("/admin/installningar", "Nu kan besökare skapa konto." if allow
+                    else "Nu kan ingen skapa konto. De som redan har ett kan logga in.")
 
 
 @router.post("/installningar/vikter")

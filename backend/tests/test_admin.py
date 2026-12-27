@@ -59,7 +59,7 @@ def owner(log_in):
 
 
 @pytest.fixture
-def visitor(api_client, db):
+def visitor(api_client, open_accounts):
     """Somebody with an ordinary account in the app"""
     account = {"email": VISITOR, "password": PASSWORD, "name": "Vera"}
     assert api_client.post("/api/auth/register", json=account).status_code == 200
@@ -125,7 +125,7 @@ class TestAccess:
         browser.cookies.set(admin.COOKIE, visitor, path="/admin")
         assert browser.get("/admin").url.path == "/admin/logga-in"
 
-    def test_nobody_can_give_themselves_a_role(self, api_client, call, db):
+    def test_nobody_can_give_themselves_a_role(self, api_client, open_accounts, call, db):
         account = {"email": VISITOR, "password": PASSWORD, "name": "Vera", "role": "owner"}
         api_client.post("/api/auth/register", json=account)
         assert "role" not in call(db["users"].find_one, {"_id": VISITOR})
@@ -221,7 +221,7 @@ class TestStart:
         monkeypatch.setattr(admin, "ADMIN_SETUP_CODE", code)
         assert browser.post("/admin/start", data=self.FORM | {"code": code or ""}).status_code == 403
 
-    def test_somebody_else_registered_the_address(self, browser, api_client, call, db):
+    def test_somebody_else_registered_the_address(self, browser, api_client, open_accounts):
         """Anyone can do that in the app. They must not get into the panel when the real owner comes."""
         thief = {"email": OWNER, "password": "tjuvens lösenord", "name": "Tjuven"}
         api_client.post("/api/auth/register", json=thief)
@@ -569,6 +569,18 @@ class TestSettings:
     def test_weights_that_make_no_sense(self, owner, wrong):
         assert "Inget är ändrat." in text(owner.post("/admin/installningar/vikter", data=self.WEIGHTS | wrong))
         assert content.current.multipliers == content.MULTIPLIERS
+
+    def test_accounts_for_visitors(self, owner, api_client):
+        """Nobody can create one until the owner opens for it"""
+        account = {"email": VISITOR, "password": PASSWORD, "name": "Vera"}
+        closed = api_client.post("/api/auth/register", json=account)
+        assert (closed.status_code, closed.json()["detail"]) == (403, "Det går inte att skapa konto än")
+        owner.post("/admin/installningar/konton", data={"allow": "true"})
+        assert api_client.post("/api/auth/register", json=account).status_code == 200
+
+        owner.post("/admin/installningar/konton", data={"allow": "false"})
+        assert api_client.post("/api/auth/register", json=account | {"email": "x@example.com"}).status_code == 403
+        assert api_client.post("/api/auth/login", json=account).status_code == 200  # The ones who have one keep it
 
     def test_the_backup(self, owner, visitor, call, db):
         """It has the content, and nothing about people"""

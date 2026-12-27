@@ -49,6 +49,8 @@ behöver ingen göra någonting.
 Har ägaren glömt sitt lösenord sätter du en ny `ADMIN_SETUP_CODE`, publicerar och gör om steg 3 med samma e-post. En
 redaktör får ett nytt lösenord av ägaren, under *Användare*.
 
+Besökare kan inte skapa konto förrän ägaren öppnar för det, under *Inställningar*.
+
 ### Automationerna
 
 | Automation | Förval | Vad den gör |

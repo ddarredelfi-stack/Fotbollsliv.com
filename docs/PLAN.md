@@ -44,11 +44,12 @@ Schemana är förval och ändras i panelen.
 ### 2. Live på fotbollsliv.com
 
 - [ ] Ägaren slår på databasen (gratis, några klick i Vercel) och skapar sitt konto i panelen
+- [ ] En text om personuppgifter, och samtycke för besöksstatistiken
 - [ ] Ägaren hämtar det som ska sparas från den gamla sajten
 - [ ] Grenen slås ihop med `main`, så att varje ändring publiceras av sig själv
 - [ ] Domänen pekas om. Bara webbadressen flyttas, mejlen ligger kvar där den är
 - [ ] Den gamla tjänsten sägs upp när allt har fungerat en vecka
-- [ ] Innan besökare kan skapa konton: integritetstext, samtycke för besöksstatistiken, glömt lösenord och ta bort konto
+- [ ] Glömt lösenord och ta bort konto. Sedan öppnar ägaren för besökarnas konton, under *Inställningar*
 - [ ] Tvåstegsinloggning i panelen
 
 ### 3. Claude som redaktör

@@ -395,6 +395,7 @@ class TestCompareTeams:
         assert response.json()["detail"] == "Lag 'InvalidTeam' hittades inte"
 
 
+@pytest.mark.usefixtures("open_accounts")
 class TestAuth:
     """Test auth endpoints"""
 
@@ -537,7 +538,7 @@ class TestUserEndpoints:
 class TestServer:
     """Test settings that matter in production"""
 
-    def test_what_a_cdn_may_keep(self, api_client):
+    def test_what_a_cdn_may_keep(self, api_client, open_accounts):
         """Public data makes the site fast from a CDN. Answers about a user must never end up there."""
         for path in (
             "marathon-table", "top-scorers", "seasons", "divisions", "stats", "news", "blog", "ads", "teams-list",

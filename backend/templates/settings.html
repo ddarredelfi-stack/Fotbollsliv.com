@@ -14,6 +14,15 @@
   </form>
 </section>
 <section class="card narrow">
+  <h2>Konton för besökare {{ status(("Öppet", "ok") if accounts_open else ("Stängt", "muted")) }}</h2>
+  {% if accounts_open %}
+  <p>Besökare kan skapa ett konto och följa sina lag.</p>
+  {% else %}
+  <p>Ingen kan skapa ett konto. Innan du öppnar behöver sajten en text om personuppgifter. Be Claude om den.</p>
+  {% endif %}
+  <form method="post" action="/admin/installningar/konton"><button name="allow" value="{{ 'false' if accounts_open else 'true' }}" class="quiet">{{ "Stäng" if accounts_open else "Öppna" }}</button></form>
+</section>
+<section class="card narrow">
   <h2>Säkerhetskopia</h2>
   <p>En fil med tabellerna, bloggen, annonserna och inställningarna. Konton, lösenord och annonsernas bilder är inte med.</p>
   <p><a class="button quiet" href="/admin/installningar/sakerhetskopia">Ladda ner</a></p>
