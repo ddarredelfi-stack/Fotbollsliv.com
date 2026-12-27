@@ -79,6 +79,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     await AsyncStorage.removeItem('session_token');
     setUser(null);
     setToken(null);
+    // The user is logged out here even if the server cannot be reached
+    axios.post(`${API_BASE}/auth/logout`, null, { headers: authHeaders(token) }).catch(() => {});
   };
 
   const refreshUser = async () => {

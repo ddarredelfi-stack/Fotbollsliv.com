@@ -1,30 +1,36 @@
 from contextlib import asynccontextmanager
-from fastapi import FastAPI, APIRouter, Depends, Header, Query, HTTPException, Request
+from fastapi import FastAPI, APIRouter, Depends, Header, Query, HTTPException, Request, Response
 from fastapi.responses import JSONResponse
 from dotenv import load_dotenv
 from starlette.middleware.cors import CORSMiddleware
+import asyncio
 import os
 import logging
 import httpx
 import time
 import hashlib
+import html
 import json
+import math
 import random
+import re
 import secrets
 import unicodedata
+from email.utils import parsedate_to_datetime
 from pathlib import Path
-from pydantic import BaseModel
+from xml.etree import ElementTree
+from pydantic import BaseModel, Field
 from typing import Optional, List
 from datetime import datetime, timezone
 from pymongo import AsyncMongoClient
-from pymongo.errors import PyMongoError
+from pymongo.errors import DuplicateKeyError, PyMongoError
 
 ROOT_DIR = Path(__file__).parent
+DATA_DIR = ROOT_DIR / "data"
 load_dotenv(ROOT_DIR / '.env')
 
 # All settings are documented in .env.example. "or" lets an empty variable mean "use the default".
-UPSTREAM_API = (os.environ.get("UPSTREAM_API_URL") or "https://www.fotbollsliv.com/api").rstrip("/")
-MONGO_URL = os.environ.get("MONGO_URL")
+MONGO_URL = os.environ.get("MONGO_URL") or os.environ.get("MONGODB_URI")
 DB_NAME = os.environ.get("DB_NAME") or "fotbollsliv"
 CRON_SECRET = os.environ.get("CRON_SECRET")
 CORS_ORIGINS = [origin.strip() for origin in (os.environ.get("CORS_ORIGINS") or "*").split(",")]
@@ -33,21 +39,21 @@ EXPO_PUSH_URL = "https://exp.host/--/api/v2/push/send"
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
-# --- MongoDB (only used for notifications, the rest of the API works without it) ---
+# --- MongoDB (only used for accounts and notifications, the rest of the API works without it) ---
 mongo_client = AsyncMongoClient(MONGO_URL, serverSelectionTimeoutMS=5000) if MONGO_URL else None
 
 
 def get_db():
     if mongo_client is None:
-        raise HTTPException(503, "Notiser är inte konfigurerade på servern")
+        raise HTTPException(503, "Konton och notiser är inte påslagna än")
     return mongo_client[DB_NAME]
 
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
-    logger.info(f"Data source: {UPSTREAM_API}")
+    logger.info(f"Seasons: {sorted(SEASONS)}")
     if mongo_client is None:
-        logger.warning("MONGO_URL is not set: notifications are disabled")
+        logger.warning("MONGO_URL is not set: accounts and notifications are disabled")
     if not CRON_SECRET:
         logger.warning("CRON_SECRET is not set: /api/notifications/send-push is disabled")
     yield
@@ -55,147 +61,172 @@ async def lifespan(_: FastAPI):
         await mongo_client.close()
 
 
-def refuse_proxy_loop(x_fotbollsliv_proxy: str = Header("", include_in_schema=False)):
-    """If UPSTREAM_API_URL points back at this server every request would call itself forever."""
-    if x_fotbollsliv_proxy:
-        raise HTTPException(508, "UPSTREAM_API_URL points to this server itself")
-
-
 app = FastAPI(title="Fotbollsliv API", lifespan=lifespan)
-api_router = APIRouter(prefix="/api", dependencies=[Depends(refuse_proxy_loop)])
+api_router = APIRouter(prefix="/api")
 
 
 @app.exception_handler(PyMongoError)
 async def database_error(_: Request, exc: PyMongoError):
     logger.error(f"MongoDB error: {exc}")
-    return JSONResponse({"detail": "Notiser är inte tillgängliga just nu"}, 503)
+    return JSONResponse({"detail": "Databasen svarar inte just nu. Försök igen om en stund."}, 503)
 
 
-# --- Cache ---
-CACHE_TTL = {
-    "marathon-table": 300,
-    "top-scorers": 300,
-    "ads": 3600,
-    "seasons": 3600,
-    "divisions": 3600,
-    "news": 120,
-    "blog": 600,
-    "stats": 300,
+# --- Season data (files in data/seasons, written by import_season.py) ---
+
+# From the top division down
+MULTIPLIERS = {
+    "Allsvenskan": 3.0,
+    "Superettan": 2.5,
+    "Division 1": 2.0,
+    "Division 2": 1.6,
+    "Division 3": 1.3,
+    "Division 4": 1.0,
+    "Division 5": 0.8,
+    "Division 6": 0.6,
+    "Division 7": 0.4,
 }
-CACHE_MAX_ENTRIES = 300
-STALE_RETRY = 30  # seconds between attempts while old data is served because the source is down
-_cache: dict[str, tuple[float, any]] = {}
-
-SOURCE_DOWN = "Datakällan svarar inte just nu. Försök igen om en stund."
 
 
-def _cache_key(path: str, params: dict = None) -> str:
-    raw = path + (json.dumps(params, sort_keys=True) if params else "")
-    return hashlib.md5(raw.encode()).hexdigest()
+def make_team_id(name: str) -> str:
+    """"Örgryte IS" becomes "orgryte-is", so that a team keeps its id from season to season."""
+    ascii_name = unicodedata.normalize("NFD", name).encode("ascii", "ignore").decode()
+    return re.sub(r"[^a-z0-9]+", "-", ascii_name.lower()).strip("-")
 
 
-def _get_ttl(path: str) -> int:
-    for key, ttl in CACHE_TTL.items():
-        if key in path:
-            return ttl
-    return 300
+def load_season(path: Path) -> dict:
+    """Read a season and work out everything that follows from the results: points, ranking and weighted goals."""
+    data = json.loads(path.read_text("utf-8"))
+
+    teams = []
+    for team in data["teams"]:
+        points = 3 * team["wins"] + team["draws"]
+        teams.append({
+            **team,
+            "team_id": make_team_id(team["team_name"]),
+            "matches_played": team["wins"] + team["draws"] + team["losses"],
+            "goal_difference": team["goals_for"] - team["goals_against"],
+            "points": points,
+            "weighted_points": round(points * MULTIPLIERS[team["division"]], 1),
+        })
+    teams.sort(key=lambda t: (-t["weighted_points"], -t["goal_difference"], -t["goals_for"], t["team_name"]))
+    for rank, team in enumerate(teams, 1):
+        team["rank"] = team["display_rank"] = rank
+
+    players = []
+    for player in data["scorers"]:
+        multiplier = MULTIPLIERS[player["division"]]
+        players.append({
+            "matches": None,  # Unknown, unless the file says otherwise
+            **player,
+            "season": data["season"],
+            "multiplier": multiplier,
+            "weighted_goals": round(player["goals"] * multiplier, 1),
+        })
+    players.sort(key=lambda p: (-p["weighted_goals"], p["player_name"]))
+    for i, player in enumerate(players):
+        same_as_above = i > 0 and player["weighted_goals"] == players[i - 1]["weighted_goals"]
+        player["rank"] = players[i - 1]["rank"] if same_as_above else i + 1
+
+    return {"teams": teams, "players": players, "sources": data["source"]}
 
 
-async def call_upstream(method: str, path: str, token: str = "", timeout: float = 10.0, **kwargs) -> httpx.Response:
-    """Call the data source. Raises a readable 503 if it cannot be reached or does not answer with JSON."""
-    try:
-        async with httpx.AsyncClient(
-            timeout=timeout,
-            headers={"X-Fotbollsliv-Proxy": "1"},
-            cookies={"session_token": token} if token else None,
-        ) as c:
-            resp = await c.request(method, f"{UPSTREAM_API}{path}", **kwargs)
-        if resp.status_code >= 500:
-            raise ValueError(f"HTTP {resp.status_code}: {resp.text[:200]}")
-        resp.json()  # A parked or sleeping site answers with an HTML page
-    except (httpx.HTTPError, ValueError) as e:
-        logger.warning(f"Data source failed on {method} {path}: {e!r}")
-        raise HTTPException(503, SOURCE_DOWN)
-    return resp
+SEASONS = {int(path.stem): load_season(path) for path in (DATA_DIR / "seasons").glob("*.json")}
 
 
-def error_detail(resp: httpx.Response, fallback: str) -> str:
-    """The data source's own error message. Validation errors are lists, which the app cannot show."""
-    detail = resp.json().get("detail")
-    return detail if isinstance(detail, str) else fallback
+def get_entries(kind: str, season: int, division: Optional[str] = None) -> List[dict]:
+    """The "teams" or "players" of a season, best first. Empty for a season without a file."""
+    entries = SEASONS[season][kind] if season in SEASONS else []
+    return [e for e in entries if not division or e["division"] == division]
 
 
-async def proxy_get(path: str, params: dict = None):
-    """Proxy GET with cache. Keeps serving the last known data while the source is down."""
-    key = _cache_key(path, params)
-    ttl = _get_ttl(path)
-    cached = _cache.get(key)
-    if cached and time.time() - cached[0] < ttl:
-        return cached[1]
-
-    try:
-        resp = await call_upstream("GET", path, timeout=15.0, params=params)
-        if resp.status_code != 200:
-            raise HTTPException(resp.status_code, error_detail(resp, SOURCE_DOWN))
-        cached_at, data = time.time(), resp.json()
-    except HTTPException:
-        if not cached:
-            raise
-        cached_at, data = time.time() - ttl + STALE_RETRY, cached[1]
-
-    if key not in _cache and len(_cache) >= CACHE_MAX_ENTRIES:
-        _cache.pop(min(_cache, key=lambda k: _cache[k][0]))
-    _cache[key] = (cached_at, data)
-    return data
+def divisions_of(entries: List[dict]) -> List[str]:
+    """From the top division down"""
+    return [division for division in MULTIPLIERS if any(e["division"] == division for e in entries)]
 
 
-async def fetch_all_teams(season: int):
-    """Fetch all teams with pagination"""
-    first = await proxy_get("/marathon-table", {"season": season, "per_page": 200, "page": 1})
-    entries = list(first.get("entries", []))  # Copy: the original list is the cached first page
-    total = first.get("total", 0)
-    page = 2
-    while len(entries) < total:
-        data = await proxy_get("/marathon-table", {"season": season, "per_page": 200, "page": page})
-        batch = data.get("entries", [])
-        if not batch:
-            break
-        entries.extend(batch)
-        page += 1
-    return entries, total
-
-
-async def has_played_matches(season: int) -> bool:
-    try:
-        first = await proxy_get("/marathon-table", {"season": season, "per_page": 200, "page": 1})
-    except HTTPException:
-        return False
-    return any(e.get("matches_played") for e in first.get("entries", []))
-
-
-async def load_seasons() -> dict:
-    """All seasons, and the latest one in which matches have been played."""
-    now = datetime.now(timezone.utc)
-    try:
-        data = await proxy_get("/seasons")
-    except HTTPException:
-        # The season starts around April
-        return {"seasons": [now.year, now.year - 1], "default_season": now.year if now.month >= 4 else now.year - 1}
-
-    seasons = sorted({*data.get("seasons", []), now.year}, reverse=True)
-    for season in seasons[:2]:
-        if await has_played_matches(season):
-            return {"seasons": seasons, "default_season": season}
-    return {"seasons": seasons, "default_season": seasons[0]}
+def default_season() -> int:
+    """The latest season in which matches have been played"""
+    played = [season for season in SEASONS if any(t["matches_played"] for t in get_entries("teams", season))]
+    return max(played or SEASONS)
 
 
 async def season_param(season: Optional[int] = Query(None)) -> int:
-    return season if season is not None else (await load_seasons())["default_season"]
+    return season if season is not None else default_season()
 
 
 def normalize_name(name: str) -> str:
     """"Malmö" can be written with one or two characters for the ö. Make them compare equal."""
     return unicodedata.normalize("NFC", name).lower()
+
+
+# --- Blog and ads (files in data/, edited by hand) ---
+
+BLOG = sorted(json.loads((DATA_DIR / "blog.json").read_text("utf-8")), key=lambda p: p["published_at"], reverse=True)
+ADS = json.loads((DATA_DIR / "ads.json").read_text("utf-8"))
+
+
+# --- News from other sites ---
+
+NEWS_FEEDS = {
+    "Fotbolldirekt": "https://fotbolldirekt.se/feed/",
+    "Bollsvenskan": "https://bollsvenskan.se/feed/",
+    "SVT Fotboll": "https://www.svt.se/sport/fotboll/rss.xml",
+}
+NEWS_TTL = 600
+_news: dict[str, List[dict]] = {}  # The latest from each source, which is kept while the source is down
+_news_cached_at = 0.0
+
+
+def plain_text(text: Optional[str]) -> str:
+    """The feeds contain HTML, and some end every summary with "The post ... appeared first on ..."."""
+    text = re.sub(r"<p>The post .* appeared first on .*", "", text or "", flags=re.DOTALL)
+    return " ".join(html.unescape(re.sub(r"<[^>]+>", " ", text)).split())
+
+
+def parse_feed(source: str, xml: bytes) -> List[dict]:
+    items = []
+    for item in ElementTree.fromstring(xml).iter("item"):
+        link = (item.findtext("link") or "").strip()
+        if not link.startswith(("https://", "http://")):  # The app opens the link, so it must not be a script
+            continue
+        items.append({
+            "id": item.findtext("guid") or link,
+            "title": plain_text(item.findtext("title")),
+            "link": link,
+            "source": source,
+            "summary": plain_text(item.findtext("description")) or None,
+            "published": parsedate_to_datetime(item.findtext("pubDate")).astimezone(timezone.utc).isoformat(),
+        })
+    return items
+
+
+async def refresh_news():
+    global _news_cached_at
+
+    async def fetch(client: httpx.AsyncClient, source: str, url: str) -> bool:
+        try:
+            resp = await client.get(url)
+            resp.raise_for_status()
+            _news[source] = parse_feed(source, resp.content)
+            return True
+        except (httpx.HTTPError, ElementTree.ParseError, ValueError) as e:
+            logger.warning(f"News from {source} failed: {e!r}")
+            return False
+
+    async with httpx.AsyncClient(timeout=8, follow_redirects=True) as client:
+        if any(await asyncio.gather(*(fetch(client, source, url) for source, url in NEWS_FEEDS.items()))):
+            _news_cached_at = time.time()
+
+
+def cache_in_cdn(response: Response):
+    """Lets a CDN in front of the server, such as Vercel's, give the same answer to everybody for ten minutes, and
+    after that while it asks for a new one. A new deploy empties Vercel's CDN, so new results are visible at once."""
+    response.headers["Cache-Control"] = "public, max-age=0, s-maxage=600, stale-while-revalidate=86400"
+
+
+def cache_news_in_cdn(response: Response):
+    """Without the last part above, which would show yesterday's news to the first visitor of the day"""
+    response.headers["Cache-Control"] = f"public, max-age=0, s-maxage={NEWS_TTL}"
 
 
 # --- Data endpoints ---
@@ -205,67 +236,80 @@ async def root():
     return {"message": "Fotbollsliv API", "version": "3.0.0"}
 
 
-@api_router.get("/marathon-table")
+@api_router.get("/marathon-table", dependencies=[Depends(cache_in_cdn)])
 async def get_marathon_table(
     page: int = Query(1, ge=1),
     per_page: int = Query(50, ge=1, le=200),
     division: Optional[str] = None,
     season: int = Depends(season_param)
 ):
-    params = {"page": page, "per_page": per_page, "season": season}
-    if division:
-        params["division"] = division
-    return await proxy_get("/marathon-table", params)
-
-
-@api_router.get("/top-scorers")
-async def get_top_scorers(division: Optional[str] = None, season: int = Depends(season_param)):
-    params: dict = {"season": season, "limit": 2000}
-    if division:
-        params["division"] = division
-    data = await proxy_get("/top-scorers", params)
-    # Compute accurate stats from ALL players
-    players = data.get("players", [])
-    unique_teams = set(p.get("team_name", "") for p in players)
-    unique_divs = set(p.get("division", "") for p in players)
-    total_goals = sum(p.get("goals", 0) for p in players)
-    data["computed_stats"] = {
-        "total_scorers": len(players),
-        "total_goals": total_goals,
-        "unique_teams": len(unique_teams),
-        "divisions": len(unique_divs),
+    teams = get_entries("teams", season, division)
+    return {
+        "entries": teams[(page - 1) * per_page:page * per_page],
+        "total": len(teams),
+        "page": page,
+        "per_page": per_page,
+        "total_pages": max(1, math.ceil(len(teams) / per_page)),
+        "season": season,
     }
-    return data
 
 
-@api_router.get("/ads")
+@api_router.get("/top-scorers", dependencies=[Depends(cache_in_cdn)])
+async def get_top_scorers(division: Optional[str] = None, season: int = Depends(season_param)):
+    players = get_entries("players", season, division)
+    return {
+        "players": players,
+        "total": len(players),
+        "computed_stats": {
+            "total_scorers": len(players),
+            "total_goals": sum(p["goals"] for p in players),
+            # A player who changed clubs has both: "Nordic United/Östers IF"
+            "unique_teams": len({team for p in players for team in p["team_name"].split("/")}),
+            "divisions": len(divisions_of(players)),
+        },
+    }
+
+
+@api_router.get("/ads", dependencies=[Depends(cache_in_cdn)])
 async def get_ads():
-    return await proxy_get("/ads")
+    return {"ads": ADS}
 
 
-@api_router.get("/seasons")
+@api_router.get("/seasons", dependencies=[Depends(cache_in_cdn)])
 async def get_seasons():
-    return await load_seasons()
+    return {"seasons": sorted(SEASONS, reverse=True), "default_season": default_season()}
 
 
-@api_router.get("/divisions")
+@api_router.get("/divisions", dependencies=[Depends(cache_in_cdn)])
 async def get_divisions(season: int = Depends(season_param)):
-    return await proxy_get("/divisions", {"season": season})
+    return {
+        "divisions": divisions_of(get_entries("teams", season)),
+        "scorer_divisions": divisions_of(get_entries("players", season)),
+    }
 
 
-@api_router.get("/news")
+@api_router.get("/news", dependencies=[Depends(cache_news_in_cdn)])
 async def get_news():
-    return await proxy_get("/news")
+    if time.time() - _news_cached_at > NEWS_TTL:
+        await refresh_news()
+    if not _news:
+        raise HTTPException(503, "Nyheterna går inte att hämta just nu. Försök igen om en stund.")
+    items = [item for source_items in _news.values() for item in source_items]
+    return {
+        "items": sorted(items, key=lambda item: item["published"], reverse=True),
+        "sources": [{"name": source} for source in NEWS_FEEDS if source in _news],
+        "cached_at": datetime.fromtimestamp(_news_cached_at, timezone.utc).isoformat(),
+    }
 
 
-@api_router.get("/blog")
+@api_router.get("/blog", dependencies=[Depends(cache_in_cdn)])
 async def get_blog():
-    return await proxy_get("/blog")
+    return {"posts": BLOG}
 
 
-@api_router.get("/stats")
+@api_router.get("/stats", dependencies=[Depends(cache_in_cdn)])
 async def get_stats(season: int = Depends(season_param)):
-    entries, total_teams = await fetch_all_teams(season)
+    entries = get_entries("teams", season)
     total_goals = sum(e.get("goals_for", 0) for e in entries)
     total_matches = sum(e.get("matches_played", 0) for e in entries) // 2
 
@@ -289,8 +333,7 @@ async def get_stats(season: int = Depends(season_param)):
     by_name = sorted(entries, key=lambda e: e.get("team_name", ""))
     weekly_team = random.Random(f"{year}-{week}").choice(by_name) if by_name else None
 
-    # Get unique divisions
-    divisions = list(set(e.get("division", "") for e in entries if e.get("division")))
+    divisions = divisions_of(entries)
 
     def safe_team(t):
         if not t:
@@ -313,11 +356,11 @@ async def get_stats(season: int = Depends(season_param)):
         division_counts[div] = division_counts.get(div, 0) + 1
 
     return {
-        "total_teams": total_teams,
+        "total_teams": len(entries),
         "total_goals": total_goals,
         "total_matches": total_matches,
         "divisions": len(divisions),
-        "division_names": sorted(divisions),
+        "division_names": divisions,
         "division_counts": division_counts,
         "season_started": total_matches > 0,
         "top_team": safe_team(top_team),
@@ -327,23 +370,24 @@ async def get_stats(season: int = Depends(season_param)):
         "best_win_pct_team": safe_team(best_win_pct_team),
         "week": week,
         "weekly_team": safe_team(weekly_team),
+        "sources": SEASONS[season]["sources"] if season in SEASONS else [],
     }
 
 
-@api_router.get("/teams-list")
+@api_router.get("/teams-list", dependencies=[Depends(cache_in_cdn)])
 async def get_teams_list(season: int = Depends(season_param)):
-    entries, _ = await fetch_all_teams(season)
+    entries = get_entries("teams", season)
     teams = sorted([e["team_name"] for e in entries])
     return {"teams": teams, "season": season}
 
 
-@api_router.get("/search-teams")
+@api_router.get("/search-teams", dependencies=[Depends(cache_in_cdn)])
 async def search_teams(
     q: str = Query(..., min_length=2),
     division: Optional[str] = None,
     season: int = Depends(season_param)
 ):
-    entries, _ = await fetch_all_teams(season)
+    entries = get_entries("teams", season)
     query = normalize_name(q)
     results = [
         e for e in entries
@@ -359,104 +403,149 @@ def find_team(entries: List[dict], name: str) -> dict:
     raise HTTPException(404, f"Lag '{name}' hittades inte")
 
 
-@api_router.get("/team")
+@api_router.get("/team", dependencies=[Depends(cache_in_cdn)])
 async def get_team(name: str = Query(...), season: int = Depends(season_param)):
-    entries, _ = await fetch_all_teams(season)
+    entries = get_entries("teams", season)
     return {"team": find_team(entries, name), "season": season}
 
 
-@api_router.get("/compare-teams")
+@api_router.get("/compare-teams", dependencies=[Depends(cache_in_cdn)])
 async def compare_teams(team1: str = Query(...), team2: str = Query(...), season: int = Depends(season_param)):
-    entries, _ = await fetch_all_teams(season)
+    entries = get_entries("teams", season)
     return {"team1": find_team(entries, team1), "team2": find_team(entries, team2), "season": season}
 
 
-# --- Auth (proxied to fotbollsliv.com) ---
+# --- Accounts ---
+
+SESSION_SECONDS = 90 * 24 * 3600
+PASSWORD_MIN_LENGTH = 8
+MAX_FAILED_LOGINS = 10  # For one account, within the time below
+FAILED_LOGIN_SECONDS = 15 * 60
+
 
 class LoginRequest(BaseModel):
-    email: str
-    password: str
+    email: str = Field(max_length=254)
+    password: str = Field(max_length=200)
 
-class RegisterRequest(BaseModel):
-    email: str
-    password: str
-    name: str
+class RegisterRequest(LoginRequest):
+    name: str = Field(max_length=100)
 
 
-@api_router.post("/auth/login")
-async def login(request: LoginRequest):
-    resp = await call_upstream("POST", "/auth/login", json={"email": request.email, "password": request.password})
-    if resp.status_code != 200:
-        raise HTTPException(resp.status_code, error_detail(resp, "Inloggning misslyckades"))
+def hash_password(password: str, salt: bytes) -> bytes:
+    return hashlib.scrypt(password.encode(), salt=salt, n=2**14, r=8, p=5)
 
-    data = resp.json()
-    # Extract session_token from upstream cookies
-    session_token = None
-    for cookie_name, cookie_value in resp.cookies.items():
-        if cookie_name == "session_token":
-            session_token = cookie_value
 
-    return {**data, "session_token": session_token}
+def public_user(user: dict) -> dict:
+    return {"email": user["_id"], **{key: user[key] for key in ("user_id", "name", "followed_teams")}}
 
 
 @api_router.post("/auth/register")
-async def register(request: RegisterRequest):
-    resp = await call_upstream(
-        "POST", "/auth/register", json={"email": request.email, "password": request.password, "name": request.name}
+async def register(request: RegisterRequest, db=Depends(get_db)):
+    email, name = normalize_name(request.email.strip()), request.name.strip()
+    if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email):
+        raise HTTPException(400, "E-postadressen ser inte rätt ut")
+    if not name:
+        raise HTTPException(400, "Fyll i namn")
+    if len(request.password) < PASSWORD_MIN_LENGTH:
+        raise HTTPException(400, f"Lösenordet måste ha minst {PASSWORD_MIN_LENGTH} tecken")
+
+    salt = secrets.token_bytes(16)
+    user = {
+        "_id": email,  # So that an address can never be registered twice
+        "user_id": secrets.token_hex(12),
+        "name": name,
+        "salt": salt,
+        "password_hash": await asyncio.to_thread(hash_password, request.password, salt),
+        "followed_teams": [],
+        "failed_logins": [],
+        "created_at": datetime.now(timezone.utc).isoformat(),
+    }
+    try:
+        await db["users"].insert_one(user)
+    except DuplicateKeyError:
+        raise HTTPException(400, "E-postadressen är redan registrerad")
+    return {"user": public_user(user)}
+
+
+@api_router.post("/auth/login")
+async def login(request: LoginRequest, db=Depends(get_db)):
+    now = time.time()
+    user = await db["users"].find_one({"_id": normalize_name(request.email.strip())})
+    if not user:
+        raise HTTPException(401, "Fel e-post eller lösenord")
+
+    failed = user["failed_logins"]  # Times, at most MAX_FAILED_LOGINS
+    if len(failed) == MAX_FAILED_LOGINS and failed[0] > now - FAILED_LOGIN_SECONDS:
+        raise HTTPException(429, "För många misslyckade försök. Vänta en kvart och försök igen.")
+    password_hash = await asyncio.to_thread(hash_password, request.password, user["salt"])
+    if not secrets.compare_digest(password_hash, user["password_hash"]):
+        await db["users"].update_one(
+            {"_id": user["_id"]}, {"$push": {"failed_logins": {"$each": [now], "$slice": -MAX_FAILED_LOGINS}}}
+        )
+        raise HTTPException(401, "Fel e-post eller lösenord")
+
+    session_token = secrets.token_urlsafe(32)
+    await db["users"].update_one({"_id": user["_id"]}, {"$set": {"failed_logins": []}})
+    await db["sessions"].delete_many({"email": user["_id"], "expires_at": {"$lt": now}})
+    await db["sessions"].insert_one(
+        {"_id": make_session_id(session_token), "email": user["_id"], "expires_at": now + SESSION_SECONDS}
     )
-    if resp.status_code != 200:
-        raise HTTPException(resp.status_code, error_detail(resp, "Registrering misslyckades"))
-    return resp.json()
+    return {"user": public_user(user), "session_token": session_token}
+
+
+def make_session_id(session_token: str) -> str:
+    """Only this is stored, so that nobody can log in with what is in the database"""
+    return hashlib.sha256(session_token.encode()).hexdigest()
+
+
+def get_session_id(x_session_token: str = Header("")) -> str:
+    if not x_session_token:
+        raise HTTPException(401, "Ej inloggad")
+    return make_session_id(x_session_token)
+
+
+async def get_user(session_id: str = Depends(get_session_id), db=Depends(get_db)) -> dict:
+    session = await db["sessions"].find_one({"_id": session_id})
+    user = session and session["expires_at"] > time.time() and await db["users"].find_one({"_id": session["email"]})
+    if not user:
+        raise HTTPException(401, "Ej inloggad")
+    return user
+
+
+@api_router.post("/auth/logout")
+async def logout(session_id: str = Depends(get_session_id), db=Depends(get_db)):
+    await db["sessions"].delete_one({"_id": session_id})
+    return {"status": "ok"}
 
 
 @api_router.get("/auth/me")
-async def get_me(request: Request):
-    token = request.headers.get("X-Session-Token", "")
-    if not token:
-        raise HTTPException(401, "Ej inloggad")
-    resp = await call_upstream("GET", "/auth/me", token)
-    if resp.status_code != 200:
-        raise HTTPException(resp.status_code, "Ej inloggad")
-    return resp.json()
+async def get_me(user: dict = Depends(get_user)):
+    return public_user(user)
 
 
-# --- Follow teams (proxied to fotbollsliv.com) ---
-
-@api_router.get("/user/followed-teams")
-async def get_followed_teams(request: Request):
-    token = request.headers.get("X-Session-Token", "")
-    if not token:
-        raise HTTPException(401, "Ej inloggad")
-    resp = await call_upstream("GET", "/user/followed-teams", token)
-    if resp.status_code != 200:
-        raise HTTPException(resp.status_code, "Kunde inte hämta följda lag")
-    return resp.json()
-
+# --- Follow teams ---
 
 class FollowTeamRequest(BaseModel):
     team_id: str
 
 
+@api_router.get("/user/followed-teams")
+async def get_followed_teams(user: dict = Depends(get_user)):
+    return {"followed_teams": user["followed_teams"]}
+
+
 @api_router.post("/user/follow-team")
-async def follow_team(request: Request, body: FollowTeamRequest):
-    token = request.headers.get("X-Session-Token", "")
-    if not token:
-        raise HTTPException(401, "Ej inloggad")
-    resp = await call_upstream("POST", "/user/follow-team", token, json={"team_id": body.team_id})
-    if resp.status_code != 200:
-        raise HTTPException(resp.status_code, error_detail(resp, "Kunde inte följa laget"))
-    return resp.json()
+async def follow_team(body: FollowTeamRequest, user: dict = Depends(get_user), db=Depends(get_db)):
+    if not any(team["team_id"] == body.team_id for season in SEASONS for team in get_entries("teams", season)):
+        raise HTTPException(404, "Laget hittades inte")
+    await db["users"].update_one({"_id": user["_id"]}, {"$addToSet": {"followed_teams": body.team_id}})
+    return {"status": "ok"}
 
 
 @api_router.post("/user/unfollow-team")
-async def unfollow_team(request: Request, body: FollowTeamRequest):
-    token = request.headers.get("X-Session-Token", "")
-    if not token:
-        raise HTTPException(401, "Ej inloggad")
-    resp = await call_upstream("POST", "/user/unfollow-team", token, json={"team_id": body.team_id})
-    if resp.status_code != 200:
-        raise HTTPException(resp.status_code, error_detail(resp, "Kunde inte sluta följa laget"))
-    return resp.json()
+async def unfollow_team(body: FollowTeamRequest, user: dict = Depends(get_user), db=Depends(get_db)):
+    await db["users"].update_one({"_id": user["_id"]}, {"$pull": {"followed_teams": body.team_id}})
+    return {"status": "ok"}
 
 
 # --- Push Notification Models ---
@@ -538,8 +627,8 @@ async def check_team_updates(body: PushTokenRequest, db=Depends(get_db)):
     if not body.team_ids:
         return {"updates": [], "message": "Inga lag att bevaka"}
 
-    season = datetime.now(timezone.utc).year
-    entries, _ = await fetch_all_teams(season)
+    season = max(SEASONS)
+    entries = get_entries("teams", season)
     followed = [e for e in entries if is_followed(e, body.team_ids)]
     device = f"device:{body.push_token}"
     updates = []
@@ -580,8 +669,8 @@ def require_cron_secret(x_cron_secret: str = Header("")):
 @api_router.post("/notifications/send-push", dependencies=[Depends(require_cron_secret)])
 async def send_push_notifications(db=Depends(get_db)):
     """Notify all registered devices whose teams have played since the last run. Meant for a scheduled job."""
-    season = datetime.now(timezone.utc).year
-    entries, _ = await fetch_all_teams(season)
+    season = max(SEASONS)
+    entries = get_entries("teams", season)
     played = [team for team, _ in teams_that_played(entries, await load_snapshot(db, "push", season))]
     registrations = await db["push_tokens"].find({"enabled": True, "team_ids": {"$ne": []}}).to_list(None)
     messages = [

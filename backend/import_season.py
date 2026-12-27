@@ -1,0 +1,245 @@
+#!/usr/bin/env python3
+"""
+Fetches the tables and top scorers of a season from Swedish Wikipedia and writes data/seasons/<year>.json.
+
+    python import_season.py 2026
+
+Nothing is written unless the numbers add up. Wikipedia does not say which county a Division 2 team is from. It is
+taken from the season files that already exist, and the script lists the teams for which you have to fill it in.
+"""
+import json
+import re
+import sys
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from html.parser import HTMLParser
+from pathlib import Path
+
+SEASONS_DIR = Path(__file__).parent / "data" / "seasons"
+
+PAGES = {
+    "Allsvenskan": "Fotbollsallsvenskan_{year}",
+    "Superettan": "Superettan_{year}",
+    "Division 1": "Ettan_i_fotboll_för_herrar_{year}",
+    "Division 2": "Division_2_i_fotboll_för_herrar_{year}",
+}
+TABLE_COLUMNS = ["Nr", "Lag", "S", "V", "O", "F", "GM", "IM", "MS", "P"]
+
+
+def page_url(division: str, year: int) -> str:
+    return "https://sv.wikipedia.org/wiki/" + urllib.parse.quote(PAGES[division].format(year=year))
+
+
+def fetch(url: str) -> str:
+    request = urllib.request.Request(url, headers={"User-Agent": "football-table-import/1.0"})
+    for _ in range(10):
+        try:
+            with urllib.request.urlopen(request, timeout=30) as response:
+                return response.read().decode()
+        except urllib.error.HTTPError as error:
+            if error.code != 429:  # Too many requests: wait and try again
+                raise
+            time.sleep(max(5, int(error.headers.get("Retry-After") or 0)))
+    raise SystemExit(f"Wikipedia is too busy at the moment. Try again later: {url}")
+
+
+class PageParser(HTMLParser):
+    """Collects all tables on a page, as (headings above the table, rows of cells)."""
+
+    def __init__(self, page: str):
+        super().__init__()
+        self.tables = []
+        self.headings = {}  # Level -> text
+        self.open_tables = []  # Tables can be inside each other
+        self.heading = None  # Level of the heading that is being read
+        self.hidden = 0  # Inside a style sheet or a footnote mark
+        self.feed(page)
+
+    @property
+    def cell(self):
+        rows = self.open_tables[-1][1] if self.open_tables else None
+        return rows[-1][-1] if rows and rows[-1] else None
+
+    def handle_starttag(self, tag, attributes):
+        attributes = dict(attributes)
+        if tag in ("style", "sup"):
+            self.hidden += 1
+        elif re.fullmatch("h[1-6]", tag):
+            self.heading = int(tag[1])
+            self.headings = {level: text for level, text in self.headings.items() if level < self.heading}
+            self.headings[self.heading] = ""
+        elif tag == "table":
+            self.open_tables.append((list(self.headings.values()), []))
+        elif tag == "tr" and self.open_tables:
+            self.open_tables[-1][1].append([])
+        elif tag in ("td", "th") and self.open_tables and self.open_tables[-1][1]:
+            rowspan = int(attributes.get("rowspan") or 1)
+            self.open_tables[-1][1][-1].append({"text": "", "links": [], "rowspan": rowspan})
+        elif tag == "a" and self.cell and attributes.get("title"):
+            self.cell["links"].append(attributes["title"])
+
+    def handle_endtag(self, tag):
+        if tag in ("style", "sup"):
+            self.hidden -= 1
+        elif re.fullmatch("h[1-6]", tag):
+            self.heading = None
+        elif tag == "table" and self.open_tables:
+            self.tables.append(self.open_tables.pop())
+
+    def handle_data(self, text):
+        if self.hidden:
+            return
+        if self.heading:
+            self.headings[self.heading] += text
+        elif self.cell:
+            self.cell["text"] += text
+
+
+def repeat_spanning_cells(rows: list) -> list:
+    """Players with the same number of goals share one cell for it"""
+    open_spans, result = {}, []
+    for row in rows:
+        cells, full_row = iter(row), []
+        while True:
+            cell, rows_left = open_spans.get(len(full_row), (None, 0))
+            if not rows_left:
+                cell = next(cells, None)
+                if cell is None:
+                    break
+                rows_left = cell["rowspan"]
+            open_spans[len(full_row)] = (cell, rows_left - 1)
+            full_row.append(cell)
+        result.append(full_row)
+    return result
+
+
+def tables_with(parser: PageParser, columns: list):
+    """The tables that start with these columns. The qualifiers after the season do not count."""
+    for headings, rows in parser.tables:
+        names = [cell["text"].strip() for cell in rows[0]] if rows else []
+        if names[:len(columns)] == columns and not any(heading.startswith("Kval") for heading in headings):
+            yield headings, [row for row in repeat_spanning_cells(rows[1:]) if row]
+
+
+def team_name(cell: dict) -> str:
+    """Without the marks for promoted (U), relegated (N) and reigning champions (RM)"""
+    return re.sub(r"(\s*\([A-ZÅÄÖ]{1,3}\))+$", "", cell["text"].strip())
+
+
+def article(cell: dict) -> str:
+    """The Wikipedia article that a team links to. The team can be written in several ways, the article cannot."""
+    return cell["links"][0] if cell["links"] else team_name(cell)
+
+
+def group_name(division: str, headings: list) -> str:
+    if division == "Division 1":
+        return "Ettan Norra" if "Norra" in headings else "Ettan Södra"
+    if division == "Division 2":
+        return headings[headings.index("Serier") + 1]
+    return division
+
+
+def read_division(division: str, page: str) -> tuple[list, list]:
+    parser = PageParser(page)
+    counties = {
+        article(row[0]): row[1]["text"].strip() for _, rows in tables_with(parser, ["Lag", "Län"]) for row in rows
+    }
+
+    teams, names = {}, {}
+    for headings, rows in tables_with(parser, TABLE_COLUMNS):
+        group = group_name(division, headings)
+        for row in rows:
+            name = team_name(row[1])
+            played, wins, draws, losses, scored, conceded, difference, total = (
+                int(cell["text"].strip().replace("−", "-")) for cell in row[2:10]
+            )
+            if wins + draws + losses != played or scored - conceded != difference:
+                raise SystemExit(f"{division}: the row for {name} does not add up")
+            # Norrland has one table for the spring and one for the autumn, to which the teams bring points
+            if total != 3 * wins + draws and "Höst" not in headings:
+                raise SystemExit(f"{division}: the wins and draws of {name} do not give {total} points. A penalty?")
+            names[article(row[1])] = name
+            team = teams.setdefault(name, {
+                "team_name": name, "division": division, "league_group": group,
+                "county": counties.get(article(row[1]), ""),
+                "wins": 0, "draws": 0, "losses": 0, "goals_for": 0, "goals_against": 0,
+            })
+            for key, value in zip(["wins", "draws", "losses", "goals_for", "goals_against"],
+                                  [wins, draws, losses, scored, conceded]):
+                team[key] += value
+    check_division(division, list(teams.values()))
+
+    scorers = []
+    for headings, rows in tables_with(parser, ["Rank", "Spelare", "Lag", "Mål"]):
+        for _, player, clubs, goals in rows:
+            scorers.append({
+                "player_name": player["text"].strip(),
+                "team_name": "/".join(names.get(title, title) for title in clubs["links"]),
+                "division": division, "league_group": group_name(division, headings),
+                "goals": int(goals["text"]),
+            })
+    return list(teams.values()), scorers
+
+
+def check_division(division: str, teams: list):
+    if not teams:
+        raise SystemExit(f"{division}: found no tables on the page")
+    for group in {team["league_group"] for team in teams}:
+        def total(key):
+            return sum(team[key] for team in teams if team["league_group"] == group)
+
+        if total("goals_for") != total("goals_against") or total("wins") != total("losses") or total("draws") % 2:
+            raise SystemExit(f"{group}: goals, wins or draws differ between the teams and their opponents")
+
+
+def build_season(year: int, pages: dict[str, str]) -> dict:
+    """pages has the HTML of the page for each division."""
+    teams, scorers = [], []
+    for division, page in pages.items():
+        division_teams, division_scorers = read_division(division, page)
+        teams += division_teams
+        scorers += division_scorers
+
+    known = {}
+    for path in sorted(SEASONS_DIR.glob("*.json")):
+        known |= {team["team_name"]: team["county"] for team in json.loads(path.read_text("utf-8"))["teams"]}
+    for team in teams:
+        team["county"] = team["county"] or known.get(team["team_name"], "")
+    return {"season": year, "source": [page_url(division, year) for division in pages],
+            "teams": teams, "scorers": scorers}
+
+
+def to_json(season: dict) -> str:
+    """One line per team and player, so that it is easy to see what an update changed"""
+    fields = []
+    for key, value in season.items():
+        text = json.dumps(value, ensure_ascii=False)
+        if isinstance(value, list):
+            text = "[\n" + ",\n".join("  " + json.dumps(item, ensure_ascii=False) for item in value) + "\n]"
+        fields.append(f'"{key}": {text}')
+    return "{\n" + ",\n".join(fields) + "\n}\n"
+
+
+def main():
+    year = int(sys.argv[1])
+    pages = {}
+    for division in PAGES:
+        print(f"Fetching {division}...")
+        pages[division] = fetch(page_url(division, year))
+        time.sleep(3)  # Wikipedia asks scripts to be slow
+
+    season = build_season(year, pages)
+    path = SEASONS_DIR / f"{year}.json"
+    path.write_text(to_json(season), "utf-8")
+    print(f"Wrote {path}: {len(season['teams'])} teams, {len(season['scorers'])} top scorers")
+
+    missing = [team["team_name"] for team in season["teams"] if not team["county"]]
+    if missing:
+        print(f"No county for: {', '.join(missing)}")
+        print("Fill it in, or change the name of the team if an older season spells it in another way.")
+
+
+if __name__ == "__main__":
+    main()

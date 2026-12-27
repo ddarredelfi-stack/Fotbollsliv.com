@@ -5,21 +5,21 @@ Build a mobile application for Swedish football statistics, mirroring fotbollsli
 
 ## Architecture
 - **Frontend**: React Native (Expo) with expo-router, TypeScript, React Context API
-- **Backend**: FastAPI (Python) caching proxy for fotbollsliv.com API
-- **Database**: MongoDB (push tokens, team snapshots)
-- **Auth**: Proxied to fotbollsliv.com
+- **Backend**: FastAPI (Python) with its own data in `backend/data/`: seasons from Swedish Wikipedia, blog and ads
+- **News**: RSS from Fotbolldirekt, Bollsvenskan and SVT
+- **Database**: MongoDB (accounts, sessions, push tokens, team snapshots)
 - **Notifications**: Expo Push Notifications + local notifications
 
 ## Implemented Features
 
 ### Core
 - Home, Marathon Table, Top Scorers, News, Team Details, Compare Teams
-- Blog, About Us, Contact, Search, Real ads from API
-- Dynamic stats from ALL 690 teams (no hardcoded values)
-- Division 4 support across all features
+- Blog, About Us, Contact, Search, Ads
+- Dynamic stats from all teams (no hardcoded values)
+- Allsvenskan, Superettan, Division 1 and Division 2 for the seasons 2025 and 2026
 
 ### Auth & User Features
-- Login/Register (proxied), Follow/Unfollow Team, Auth-aware UI
+- Login/Register, Follow/Unfollow Team, Auth-aware UI
 
 ### Push Notifications (Mar 2026)
 - Backend: /api/notifications/register, update-teams, check-updates, send-push
@@ -34,9 +34,12 @@ Build a mobile application for Swedish football statistics, mirroring fotbollsli
 - Custom app icon and splash screen (navy + gold branding)
 - Google Analytics 4 (G-YF6Y4F8S4R)
 
-## Known API Limitation
-Website: 1044 scorers, API: 994. ~50 players in website DB not accessible via API.
+## Known Data Limitations
+- Division 3 and below are missing. Svenska Fotbollförbundet requires an agreement for its data.
+- Only the leading scorers of each league, without their number of matches. None for Division 2.
 
 ## Backlog
+- P1: Division 3 and below, when there is a source that we may use
+- P1: Reset a forgotten password
+- P2: Import results and send push notifications every night during the season
 - P2: Notification settings granularity
-- P3: Backend caching review

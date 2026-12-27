@@ -17,7 +17,7 @@ import axios from 'axios';
 import { ErrorState } from '../../components/ErrorState';
 import { API_BASE } from '../../lib/config';
 import { matches } from '../../lib/format';
-import { useSeasons } from '../../lib/seasons';
+import { useDivisions, useSeasons } from '../../lib/seasons';
 
 interface PlayerEntry {
   rank: number;
@@ -27,24 +27,14 @@ interface PlayerEntry {
   league_group: string;
   season: number;
   goals: number;
-  matches: number;
+  matches: number | null; // null when the data source does not say
   weighted_goals: number;
 }
-
-const DIVISIONS = [
-  { value: '', label: 'Alla divisioner' },
-  { value: 'Allsvenskan', label: 'Allsvenskan' },
-  { value: 'Superettan', label: 'Superettan' },
-  { value: 'Division 1', label: 'Division 1' },
-  { value: 'Division 2', label: 'Division 2' },
-  { value: 'Division 3', label: 'Division 3' },
-  { value: 'Division 4', label: 'Division 4' },
-  { value: 'Division 5', label: 'Division 5' },
-];
 
 export default function SkytteligaScreen() {
   const [selectedDivision, setSelectedDivision] = useState('');
   const { season: shownSeason, seasons, selectedSeason, setSelectedSeason } = useSeasons();
+  const { scorerDivisions } = useDivisions(selectedSeason);
   const [showDivisionPicker, setShowDivisionPicker] = useState(false);
   const [showSeasonPicker, setShowSeasonPicker] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
@@ -70,7 +60,7 @@ export default function SkytteligaScreen() {
 
   const renderPlayerItem = ({ item, index }: { item: PlayerEntry; index: number }) => {
     const isTopThree = item.rank <= 3;
-    const goalsPerMatch = item.matches > 0 ? (item.goals / item.matches).toFixed(2) : '0.00';
+    const goalsPerMatch = item.matches ? (item.goals / item.matches).toFixed(2) : '0.00';
     
     return (
       <View style={[styles.playerCard, isTopThree && styles.topThreeCard]}>
@@ -96,14 +86,18 @@ export default function SkytteligaScreen() {
         </View>
         
         <View style={styles.statsRow}>
-          <View style={styles.statItem}>
-            <Text style={styles.statValue}>{item.matches}</Text>
-            <Text style={styles.statLabel}>Matcher</Text>
-          </View>
-          <View style={styles.statItem}>
-            <Text style={styles.statValue}>{goalsPerMatch}</Text>
-            <Text style={styles.statLabel}>Mål/match</Text>
-          </View>
+          {item.matches !== null && (
+            <>
+              <View style={styles.statItem}>
+                <Text style={styles.statValue}>{item.matches}</Text>
+                <Text style={styles.statLabel}>Matcher</Text>
+              </View>
+              <View style={styles.statItem}>
+                <Text style={styles.statValue}>{goalsPerMatch}</Text>
+                <Text style={styles.statLabel}>Mål/match</Text>
+              </View>
+            </>
+          )}
           <View style={styles.statItem}>
             <Text style={[styles.statValue, styles.weightedValue]}>{item.weighted_goals.toFixed(1)}</Text>
             <Text style={styles.statLabel}>Viktade mål</Text>
@@ -128,7 +122,7 @@ export default function SkytteligaScreen() {
       </TouchableOpacity>
       
       <Text style={styles.screenSubtitle}>
-        {data ? `${data.computed_stats.total_scorers.toLocaleString('sv-SE')} målskyttar` : ' '}
+        {data ? `De främsta i varje serie: ${data.computed_stats.total_scorers.toLocaleString('sv-SE')} målskyttar` : ' '}
       </Text>
       
       {/* Search Bar */}
@@ -200,7 +194,7 @@ export default function SkytteligaScreen() {
       >
         <Ionicons name="filter" size={18} color="#10b981" />
         <Text style={styles.filterText}>
-          {DIVISIONS.find(d => d.value === selectedDivision)?.label || 'Alla divisioner'}
+          {selectedDivision || 'Alla divisioner'}
         </Text>
         <Ionicons 
           name={showDivisionPicker ? "chevron-up" : "chevron-down"} 
@@ -211,23 +205,23 @@ export default function SkytteligaScreen() {
       
       {showDivisionPicker && (
         <View style={styles.divisionPicker}>
-          {DIVISIONS.map((div) => (
+          {['', ...scorerDivisions].map((division) => (
             <TouchableOpacity
-              key={div.value}
+              key={division}
               style={[
                 styles.divisionOption,
-                selectedDivision === div.value && styles.selectedDivision
+                selectedDivision === division && styles.selectedDivision
               ]}
               onPress={() => {
-                setSelectedDivision(div.value);
+                setSelectedDivision(division);
                 setShowDivisionPicker(false);
               }}
             >
               <Text style={[
                 styles.divisionOptionText,
-                selectedDivision === div.value && styles.selectedDivisionText
+                selectedDivision === division && styles.selectedDivisionText
               ]}>
-                {div.label}
+                {division || 'Alla divisioner'}
               </Text>
             </TouchableOpacity>
           ))}
@@ -243,7 +237,7 @@ export default function SkytteligaScreen() {
         <View style={styles.summaryDivider} />
         <View style={styles.summaryItem}>
           <Text style={styles.summaryValue}>{data?.computed_stats?.total_goals?.toLocaleString('sv-SE') || '-'}</Text>
-          <Text style={styles.summaryLabel}>Totala mål</Text>
+          <Text style={styles.summaryLabel}>Deras mål</Text>
         </View>
         <View style={styles.summaryDivider} />
         <View style={styles.summaryItem}>

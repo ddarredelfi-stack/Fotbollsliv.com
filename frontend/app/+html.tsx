@@ -22,6 +22,8 @@ export default function Root({ children }: PropsWithChildren) {
             __html: `
               window.dataLayer = window.dataLayer || [];
               function gtag(){dataLayer.push(arguments);}
+              // Visits to test addresses must not end up in the statistics
+              window['ga-disable-G-YF6Y4F8S4R'] = !location.hostname.endsWith('fotbollsliv.com');
               gtag('js', new Date());
               gtag('config', 'G-YF6Y4F8S4R');
             `,

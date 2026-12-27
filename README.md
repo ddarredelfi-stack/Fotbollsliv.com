@@ -1,25 +1,76 @@
 # Fotbollsliv
 
-App för svensk herrfotboll: en gemensam super-maratontabell för alla divisioner, skytteliga, nyheter, lagsidor och
-lagjämförelse. Samma kod blir webbplats, iPhone-app och Android-app.
+Sajt och app för svensk herrfotboll: en gemensam super-maratontabell för alla divisioner, skytteliga, nyheter, lagsidor
+och lagjämförelse. Samma kod blir webbplats, iPhone-app och Android-app.
 
 ## Arkitektur
 
 ```
-Webb / iPhone / Android  ──>  Backend (FastAPI)  ──>  Datakällan (www.fotbollsliv.com/api)
-      frontend/                   backend/       ──>  MongoDB (bara notiser)
+Webb / iPhone / Android  ──>  Backend (FastAPI)  ──>  backend/data/ (tabeller, skytteliga, blogg och annonser)
+      frontend/                   backend/       ──>  Fotbolldirekt, Bollsvenskan och SVT (nyheter via RSS)
+                                                 ──>  MongoDB (konton och notiser)
                                                  ──>  Expo Push (notiser till telefoner)
 ```
 
 - **`frontend/`** – Expo (React Native) med TypeScript. Skärmarna ligger i `app/`, där filnamnet är adressen:
   `app/(tabs)/tabell.tsx` är `/tabell`. Gemensam kod ligger i `lib/` och `components/`.
-- **`backend/`** – hela API:et ligger i `server.py`. Det hämtar data från datakällan, mellanlagrar den i minnet, räknar
-  fram statistik och sköter notiser. När datakällan är nere visas det senast hämtade.
-- **Datakällan** – ett separat projekt hos Emergent med egen kod och egen databas, som **inte finns i det här repot**.
-  Därifrån kommer lag, resultat, skyttar, nyheter, blogg, annonser och användarkonton. Utan den startar appen, men
-  visar "Datakällan svarar inte just nu".
+- **`backend/`** – hela API:et ligger i `server.py`. När servern startar läser den filerna i `data/` och räknar fram
+  poäng, placeringar och statistik. Utan databas fungerar allt utom konton och notiser.
+- **Tabellerna** kommer från svenska Wikipedia och täcker Allsvenskan, Superettan, Ettan (Division 1) och Division 2.
+  Skytteligan har de främsta i varje serie. Division 3 och nedåt saknas, eftersom Svenska Fotbollförbundets data
+  kräver ett avtal med dem.
 
 Vad appen ska kunna beskrivs i [docs/PRD.md](docs/PRD.md).
+
+## Sköta innehållet
+
+Allt innehåll är filer i `backend/data/`. Kör [testerna](#tester) efter varje ändring, de kontrollerar filerna också. En
+ändring syns när den är [publicerad](#driftsättning).
+
+### Resultat och nya säsonger
+
+```bash
+cd backend
+python import_season.py 2027
+```
+
+Skriptet hämtar säsongens tabeller och skytteligor och skriver `data/seasons/2027.json`. Det skriver ingenting om
+siffrorna inte går ihop. Titta igenom ändringen i git efteråt.
+
+- Listar skriptet lag utan län (`county`) fyller du i dem i filen. Wikipedia har inte länen för Division 2.
+- Är ett gammalt lag stavat på ett nytt sätt, ändra till namnet i den tidigare säsongen. Annars räknas det som ett nytt
+  lag. För 2025 är det redan gjort, så hämta inte den säsongen igen.
+
+### Bloggen
+
+Lägg inlägget i `data/blog.json`. Texten är ren text och `\n\n` ger ett nytt stycke. `category` kan utelämnas.
+
+```json
+[
+  {
+    "id": "infor-2027",
+    "title": "Inför säsongen 2027",
+    "excerpt": "En mening som syns i listan.",
+    "content": "Första stycket.\n\nAndra stycket.",
+    "category": "Analys",
+    "published_at": "2027-03-28"
+  }
+]
+```
+
+### Annonser
+
+Lägg bilden i `frontend/public/annonser/` och annonsen i `data/ads.json`. Båda adresserna ska vara fullständiga.
+
+```json
+[
+  {
+    "id": "annonsor-var-2027",
+    "image_url": "https://www.fotbollsliv.com/annonser/annonsor.png",
+    "link_url": "https://annonsor.se"
+  }
+]
+```
 
 ## Kom igång med Docker
 
@@ -29,15 +80,11 @@ Du behöver Docker med Compose 2.24 eller senare.
 docker compose up --build
 ```
 
-Öppna http://localhost:8080. Vill du köra med påhittad data, till exempel när datakällan är nere:
-
-```bash
-docker compose -f docker-compose.yml -f docker-compose.demo.yml up --build
-```
+Öppna http://localhost:8080.
 
 ## Kom igång utan Docker
 
-Du behöver Python 3.13, Node 22 och Yarn 1. MongoDB behövs bara om du ska arbeta med notiser.
+Du behöver Python 3.13, Node 22 och Yarn 1. MongoDB behövs bara om du ska arbeta med konton eller notiser.
 
 Backend, på http://localhost:8001:
 
@@ -61,15 +108,6 @@ yarn web
 
 Öppna http://localhost:8081.
 
-Påhittad data utan Docker: sätt `UPSTREAM_API_URL=http://localhost:8002/api` i `backend/.env` och starta testkällan i
-ett eget terminalfönster:
-
-```bash
-cd backend
-source .venv/bin/activate
-uvicorn --app-dir tests fake_source:app --port 8002
-```
-
 ### På en telefon
 
 Skriv datorns IP-adress i `frontend/.env`, starta backend med `--host 0.0.0.0` och kör `yarn start`, som visar en
@@ -84,8 +122,7 @@ Mallar finns i `backend/.env.example` och `frontend/.env.example`. Själva `.env
 
 | Variabel | Var | Beskrivning |
 | --- | --- | --- |
-| `UPSTREAM_API_URL` | backend | Datakällans adress. Förval: `https://www.fotbollsliv.com/api` |
-| `MONGO_URL` | backend | MongoDB. Utan den är notiser avstängda, allt annat fungerar |
+| `MONGO_URL` | backend | MongoDB. Utan den är konton och notiser avstängda, allt annat fungerar. `MONGODB_URI`, som MongoDB Atlas lägger in på Vercel, går lika bra |
 | `DB_NAME` | backend | Databasens namn. Förval: `fotbollsliv` |
 | `CRON_SECRET` | backend | Hemlig nyckel för jobbet som skickar push-notiser. Utan den är jobbet avstängt |
 | `CORS_ORIGINS` | backend | Webbadresser som får anropa API:et från en annan domän. Förval: alla |
@@ -106,8 +143,8 @@ yarn typecheck
 yarn lint
 ```
 
-Backendtesterna använder den påhittade datakällan och behöver varken internet eller databas. Sätt
-`TEST_MONGO_URL=mongodb://localhost:27017` för att köra dem mot en riktig MongoDB.
+Backendtesterna behöver varken internet eller databas. Sätt `TEST_MONGO_URL=mongodb://localhost:27017` för att köra dem
+mot en riktig MongoDB.
 
 Kontrollera en installation som är i drift. Testet läser bara, det ändrar ingenting:
 
@@ -117,9 +154,32 @@ python backend/smoke_test.py https://din-adress.se
 
 ## Driftsättning
 
-### Webb och backend
+### Vercel
 
-På en server med Docker: klona repot, skapa `backend/.env` från mallen, fyll i `CRON_SECRET` och kör
+Sajten är ett projekt på Vercel, kopplat till det här repot. `vercel.json` beskriver båda delarna: webben blir statiska
+filer och backend blir en funktion i Stockholm.
+
+- **Publicera:** en push till `main` publicerar sajten.
+- **Förhandsvisa:** en push till en annan gren ger en egen adress, som bara medlemmar i Vercel-teamet kan öppna.
+
+`main` har fortfarande den gamla koden. Den hoppar Vercel över, eftersom `vercel.json` saknas där. Tills grenarna är
+sammanslagna publiceras testsajten från `claude/overtagande-fran-emergent`, som en driftsättning med målet `production`.
+Adresser som slutar på `.vercel.app` ber sökmotorerna att hålla sig borta och räknas inte i Google Analytics.
+
+### Databasen
+
+Konton och notiser behöver MongoDB. På Vercel installerar du [MongoDB Atlas](https://vercel.com/marketplace/mongodbatlas),
+väljer gratisnivån och kopplar databasen till projektet. Då läggs `MONGODB_URI` in av sig själv. Publicera sedan en gång
+till, så börjar den gälla.
+
+### Domänen
+
+`www.fotbollsliv.com` pekar fortfarande på den gamla sajten. När domänen ska flyttas lägger du till den i Vercel-projektet
+och ändrar A- och CNAME-posterna till värdena som Vercel visar. Rör inte MX- och TXT-posterna, de sköter e-posten.
+
+### Egen server
+
+Sajten går också att köra på en server med Docker. Klona repot, skapa `backend/.env` från mallen och kör
 
 ```bash
 docker compose up --build -d
@@ -127,25 +187,13 @@ docker compose up --build -d
 
 Lägg en omvänd proxy med HTTPS (till exempel Caddy) framför port 8080.
 
-Delarna går också att lägga hos olika leverantörer:
-
-- **Backend:** bygg `backend/Dockerfile` hos valfri containervärd. MongoDB kan vara en hanterad tjänst som Atlas.
-- **Webb:** bygg `frontend/Dockerfile` och sätt `BACKEND_URL`. Eller kör `npx expo export --platform web` med
-  `EXPO_PUBLIC_BACKEND_URL` satt och lägg `frontend/dist` hos en värd för statiska filer som öppnar `tabell.html` på
-  adressen `/tabell`.
-
-### Domänen
-
-`www.fotbollsliv.com` är i dag datakällans adress. Peka inte om domänen hit förrän datakällan har fått en annan adress
-och `UPSTREAM_API_URL` är ändrad, annars anropar appen sig själv. Använd till exempel `app.fotbollsliv.com` så länge.
-
 ### Push-notiser
 
-Inget skickas av sig självt. Schemalägg ett anrop om dagen, här med cron klockan 08:00. Datakällan uppdateras på kvällen,
-så då är gårdagens matcher med. Den första körningen sparar bara utgångsläget och skickar inget.
+Inget skickas av sig självt. Gör det här anropet när nya resultat är publicerade. Det första anropet sparar bara
+utgångsläget och skickar inget.
 
 ```bash
-0 8 * * * curl -fsS -X POST -H "X-Cron-Secret: DIN_NYCKEL" https://din-adress.se/api/notifications/send-push
+curl -fsS -X POST -H "X-Cron-Secret: DIN_NYCKEL" https://din-adress.se/api/notifications/send-push
 ```
 
 ### Mobilapparna
@@ -173,7 +221,7 @@ som du lägger in med `npx eas-cli credentials`.
 
 ## Kvar hos Emergent
 
-Koden i det här repot är fri från Emergent. Två saker utanför repot är det inte:
+Koden, tabellerna och driften är fria från Emergent. Två saker finns kvar där:
 
-1. **Datakällan**, alltså koden och databasen bakom `www.fotbollsliv.com/api`.
-2. **Domänens DNS**, som pekar på Emergents servrar.
+1. **Domänens DNS**, som pekar på Emergents servrar tills domänen flyttas.
+2. **Gamla konton, blogginlägg och annonser.** Exportera det du vill behålla innan du stänger kontot där.

@@ -296,7 +296,8 @@ export default function MerScreen() {
           
           <TouchableOpacity 
             style={[styles.menuItem, styles.advertiseItem]}
-            onPress={() => openLink('https://www.fotbollsliv.com/annonsera')}
+            onPress={() => router.push('/kontakt')}
+            testID="advertise-menu-btn"
           >
             <View style={[styles.menuIcon, styles.advertiseIcon]}>
               <Ionicons name="megaphone" size={20} color="#0a1628" />

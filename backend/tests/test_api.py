@@ -1,15 +1,16 @@
 """
-Backend API Tests for Fotbollsliv Proxy API
-Tests all API endpoints that proxy data from fotbollsliv.com
+Backend API Tests for Fotbollsliv API
+Tests all API endpoints for tables, top scorers, news and accounts
 """
 
+import time
 import unicodedata
 
 import httpx
 import pytest
 
-import fake_source
 import server
+from conftest import NEW_SEASON, PLAYED_SEASON
 
 
 class TestRootEndpoint:
@@ -67,6 +68,32 @@ class TestMarathonTable:
         assert data["page"] == 1
         print(f"Pagination OK: page {data['page']} of {data['total_pages']}")
 
+    def test_the_pages_together_are_the_whole_table(self, api_client):
+        """Every team is on exactly one page"""
+        pages = [api_client.get(f"/api/marathon-table?page={page}&per_page=25").json() for page in range(1, 8)]
+        ranks = [team["rank"] for page in pages for team in page["entries"]]
+        assert ranks == list(range(1, pages[0]["total"] + 1))
+        assert [page["total_pages"] for page in pages] == [6] * 7  # Page 7 does not exist and is empty
+
+    def test_ranking(self, api_client):
+        """(Wins x 3 + draws) x the multiplier of the division. Goal difference decides between equal teams."""
+        teams = api_client.get("/api/marathon-table?season=2025&per_page=200").json()["entries"]
+        assert (teams[0]["team_name"], teams[0]["points"], teams[0]["weighted_points"]) == ("Mjällby AIF", 75, 225.0)
+        superettan = next(team for team in teams if team["division"] == "Superettan")
+        assert (superettan["team_name"], superettan["points"]) == ("Västerås SK", 65)
+        assert superettan["weighted_points"] == 162.5
+        multipliers = {"Allsvenskan": 3.0, "Superettan": 2.5, "Division 1": 2.0, "Division 2": 1.6}
+        assert all(team["weighted_points"] == round(team["points"] * multipliers[team["division"]], 1) for team in teams)
+        order = [(-team["weighted_points"], -team["goal_difference"]) for team in teams]
+        assert order == sorted(order)
+
+    def test_division_filter(self, api_client):
+        """A team keeps its place in the whole country"""
+        data = api_client.get("/api/marathon-table?division=Superettan&per_page=200").json()
+        assert data["total"] == len(data["entries"]) == 16
+        assert {team["division"] for team in data["entries"]} == {"Superettan"}
+        assert data["entries"][-1]["rank"] > 16
+
 
 class TestTopScorers:
     """Test top-scorers endpoint"""
@@ -87,6 +114,24 @@ class TestTopScorers:
         
         data = response.json()
         print(f"Top scorers 2025 OK")
+
+    def test_ranking(self, api_client):
+        """Weighted goals decide, and players with the same number share the place"""
+        players = api_client.get("/api/top-scorers?season=2025").json()["players"]
+        assert [(p["rank"], p["player_name"], p["weighted_goals"]) for p in players[:3]] == [
+            (1, "August Priske", 54.0), (1, "Ibrahim Diabate", 54.0), (3, "Amar Muhsin", 52.5)
+        ]
+        assert players[0]["matches"] is None  # Wikipedia does not know, and 0 would be wrong
+
+    def test_summary(self, api_client):
+        """A player who has changed clubs during the season counts for both"""
+        everybody = api_client.get("/api/top-scorers?season=2026").json()
+        assert len({player["team_name"] for player in everybody["players"]}) == 37  # "Nordic United/Östers IF" is one
+        assert everybody["computed_stats"]["unique_teams"] == 36
+        data = api_client.get("/api/top-scorers?season=2025&division=Superettan").json()
+        assert data["computed_stats"] == {
+            "total_scorers": 11, "total_goals": 144, "unique_teams": 9, "divisions": 1
+        }
 
 
 class TestAds:
@@ -116,22 +161,24 @@ class TestSeasons:
 
     def test_default_season_is_the_latest_one_with_played_matches(self, api_client, play):
         """The app opens on last season until the new one has started"""
-        assert api_client.get("/api/seasons").json()["default_season"] == fake_source.PLAYED_SEASON
+        data = api_client.get("/api/seasons").json()
+        assert data == {"seasons": [NEW_SEASON, PLAYED_SEASON, 2025], "default_season": PLAYED_SEASON}
 
-        play("team_0001")
-        assert api_client.get("/api/seasons").json()["default_season"] == fake_source.THIS_YEAR
+        play("aik")
+        assert api_client.get("/api/seasons").json()["default_season"] == NEW_SEASON
 
     def test_season_can_be_left_out(self, api_client):
         """Without a season the API uses the default season"""
-        assert api_client.get("/api/marathon-table").json()["season"] == fake_source.PLAYED_SEASON
-        assert api_client.get("/api/teams-list").json()["season"] == fake_source.PLAYED_SEASON
+        assert api_client.get("/api/marathon-table").json()["season"] == PLAYED_SEASON
+        assert api_client.get("/api/teams-list").json()["season"] == PLAYED_SEASON
 
-    def test_seasons_when_the_source_is_down(self, api_client, network):
-        """The season picker still works when the source is down"""
-        network.source_error = httpx.ConnectError("down")
-        response = api_client.get("/api/seasons")
-        assert response.status_code == 200
-        assert response.json()["seasons"] == [fake_source.THIS_YEAR, fake_source.THIS_YEAR - 1]
+    def test_season_without_data(self, api_client):
+        """Gives empty answers, not an error"""
+        assert api_client.get("/api/marathon-table?season=1999").json()["entries"] == []
+        assert api_client.get("/api/top-scorers?season=1999").json()["players"] == []
+        assert api_client.get("/api/divisions?season=1999").json() == {"divisions": [], "scorer_divisions": []}
+        stats = api_client.get("/api/stats?season=1999").json()
+        assert (stats["total_teams"], stats["top_team"], stats["weekly_team"]) == (0, None, None)
 
 
 class TestSearchTeams:
@@ -185,6 +232,62 @@ class TestNews:
         assert "items" in data or "news" in data
         print(f"News OK")
 
+    def test_all_sources_newest_first(self, api_client):
+        """The three sites write their feeds in different ways"""
+        data = api_client.get("/api/news").json()
+        assert data["sources"] == [{"name": "Fotbolldirekt"}, {"name": "Bollsvenskan"}, {"name": "SVT Fotboll"}]
+        assert [(item["source"], item["summary"]) for item in data["items"]] == [
+            ("Bollsvenskan", None), ("SVT Fotboll", "Ren text"), ("Fotbolldirekt", "Mål & assist […]")
+        ]
+        assert data["items"][0] == {
+            "id": "https://example.com/?p=12", "title": "BS: “Vi är bäst”", "link": "https://example.com/BS",
+            "source": "Bollsvenskan", "summary": None, "published": "2026-12-27T11:00:00+00:00",
+        }
+
+    @pytest.mark.parametrize("problem", [
+        httpx.ConnectError("No connection"),
+        httpx.ReadTimeout("Too slow"),
+        httpx.Response(503, html="<h1>Service unavailable</h1>"),
+        httpx.Response(200, html="<h1>This domain is parked<br></h1>"),
+        "<rss><channel><item><title>No date</title><link>https://example.com</link></item></channel></rss>",
+    ], ids=["no connection", "timeout", "503", "not a feed", "broken feed"])
+    def test_a_source_with_problems(self, api_client, network, problem, monkeypatch):
+        """The others are shown, together with the last known news from the one that is down"""
+        working, network.feeds["www.svt.se"] = network.feeds["www.svt.se"], problem
+        assert [s["name"] for s in api_client.get("/api/news").json()["sources"]] == ["Fotbolldirekt", "Bollsvenskan"]
+
+        network.feeds["www.svt.se"] = working
+        monkeypatch.setattr(server, "_news_cached_at", 0.0)
+        assert len(api_client.get("/api/news").json()["items"]) == 3
+
+        network.feeds["www.svt.se"] = problem
+        monkeypatch.setattr(server, "_news_cached_at", 0.0)
+        assert len(api_client.get("/api/news").json()["items"]) == 3
+
+    def test_everything_is_down(self, api_client, network):
+        """Gives a text that can be shown to the user, and a new attempt next time"""
+        working, network.feeds = network.feeds, dict.fromkeys(network.feeds, httpx.ConnectError("down"))
+        response = api_client.get("/api/news")
+        assert response.status_code == 503
+        assert response.json()["detail"] == "Nyheterna går inte att hämta just nu. Försök igen om en stund."
+        assert "cache-control" not in response.headers
+
+        network.feeds = working
+        assert api_client.get("/api/news").status_code == 200
+
+    def test_the_sites_are_not_asked_every_time(self, api_client, network):
+        """One request per site every ten minutes is enough"""
+        for _ in range(3):
+            api_client.get("/api/news")
+        assert network.feed_calls == 3
+
+    def test_links_can_only_go_to_web_pages(self, api_client, network):
+        """The app opens the link, so a hacked feed must not be able to run a script there"""
+        feed = network.feeds["www.svt.se"]
+        network.feeds["www.svt.se"] = feed.replace("https://example.com/SVT", "javascript:alert(1)")
+        items = api_client.get("/api/news").json()["items"]
+        assert [item["source"] for item in items] == ["Bollsvenskan", "Fotbolldirekt"]
+
 
 class TestDivisions:
     """Test divisions endpoint"""
@@ -196,6 +299,10 @@ class TestDivisions:
         
         data = response.json()
         print(f"Divisions OK: {data}")
+        assert data == {  # From the top down
+            "divisions": ["Allsvenskan", "Superettan", "Division 1", "Division 2"],
+            "scorer_divisions": ["Allsvenskan", "Superettan", "Division 1"],
+        }
 
 
 class TestStats:
@@ -211,18 +318,25 @@ class TestStats:
         assert "total_goals" in data
         print(f"Stats OK: {data['total_teams']} teams, {data['total_goals']} goals")
 
-    def test_stats_does_not_change_the_cached_table(self, api_client):
-        """Collecting all teams used to add them to the cached first page"""
-        first_page = "/api/marathon-table?season=2025&per_page=200"
-        total = api_client.get("/api/stats?season=2025").json()["total_teams"]
-        assert total > 1000
-        assert len(api_client.get(first_page).json()["entries"]) == 200
-        assert api_client.get("/api/stats?season=2025").json()["total_teams"] == total
+    def test_stats_are_correct(self, api_client):
+        """Compare with the tables on the pages that the season file comes from"""
+        data = api_client.get("/api/stats?season=2025").json()
+        assert data["division_counts"] == {"Allsvenskan": 16, "Superettan": 16, "Division 1": 32, "Division 2": 84}
+        assert data["division_names"] == ["Allsvenskan", "Superettan", "Division 1", "Division 2"]
+        # Rounds x matches per round. Division 2 Norrland has two groups of 7 in the spring and two in the autumn.
+        assert data["total_matches"] == 30 * 8 * 4 + 26 * 7 * 5 + 4 * 6 * 7
+        assert (data["top_team"]["team_name"], data["best_defense_team"]["goals_against"]) == ("Mjällby AIF", 18)
+        assert data["sources"][1] == "https://sv.wikipedia.org/wiki/Superettan_2025"
+
+    def test_new_season(self, api_client):
+        """No team can have the best defence before the first match"""
+        data = api_client.get(f"/api/stats?season={NEW_SEASON}").json()
+        assert (data["season_started"], data["best_defense_team"], data["best_win_pct_team"]) == (False, None, None)
 
     def test_weekly_team_is_the_same_all_week(self, api_client, play):
         """Everybody sees the same team, even after new results"""
         before = api_client.get("/api/stats?season=2025").json()
-        play("team_0001", season=2025)
+        play("aik", season=2025)
         after = api_client.get("/api/stats?season=2025").json()
         assert before["weekly_team"]["team_name"] == after["weekly_team"]["team_name"]
         assert 1 <= before["week"] <= 53
@@ -246,14 +360,15 @@ class TestTeam:
     """Test team endpoint"""
 
     def test_team_at_the_bottom_of_the_table(self, api_client):
-        """The team page used to look among the first 800 teams only"""
-        data = api_client.get("/api/team?name=Testlag 690&season=2025").json()
-        assert data["team"]["rank"] > 1000
+        """Test /api/team with the last team"""
+        data = api_client.get("/api/team?name=Bergdalens IK&season=2025").json()
+        assert data["team"]["rank"] == 148
         assert data["season"] == 2025
 
     def test_unknown_team(self, api_client):
         """Test /api/team with a team that does not exist"""
         assert api_client.get("/api/team?name=InvalidTeam").status_code == 404
+        assert api_client.get("/api/team?name=Bergdalens IK").status_code == 404  # Only there in 2025
 
 
 class TestCompareTeams:
@@ -277,7 +392,16 @@ class TestCompareTeams:
 
 
 class TestAuth:
-    """Test auth endpoints - these proxy to fotbollsliv.com"""
+    """Test auth endpoints"""
+
+    ACCOUNT = {"email": "test@example.com", "password": "hemligt123", "name": "Test"}
+
+    @pytest.fixture
+    def session(self, api_client):
+        """The headers of a user who is logged in"""
+        api_client.post("/api/auth/register", json=self.ACCOUNT)
+        login = api_client.post("/api/auth/login", json=self.ACCOUNT).json()
+        return {"X-Session-Token": login["session_token"]}
     
     def test_auth_me_requires_token(self, api_client):
         """Test /api/auth/me requires authentication"""
@@ -299,27 +423,97 @@ class TestAuth:
 
     def test_register_login_and_follow(self, api_client):
         """The whole way from a new account to following a team"""
-        account = {"email": "test@example.com", "password": "hemligt", "name": "Test"}
-        assert api_client.post("/api/auth/register", json=account).status_code == 200
+        registered = api_client.post("/api/auth/register", json=self.ACCOUNT)
+        assert registered.status_code == 200
 
-        login = api_client.post("/api/auth/login", json=account).json()
-        assert login["user"]["name"] == "Test"
+        login = api_client.post("/api/auth/login", json=self.ACCOUNT).json()
+        assert login["user"] == registered.json()["user"]
+        assert {**login["user"], "user_id": "..."} == {
+            "user_id": "...", "email": "test@example.com", "name": "Test", "followed_teams": []
+        }
         headers = {"X-Session-Token": login["session_token"]}
 
-        assert api_client.post("/api/user/follow-team", json={"team_id": "team_0005"}, headers=headers).status_code == 200
-        assert api_client.get("/api/auth/me", headers=headers).json()["followed_teams"] == ["team_0005"]
-        assert api_client.post("/api/user/unfollow-team", json={"team_id": "team_0005"}, headers=headers).status_code == 200
+        for _ in range(2):  # Following twice makes no difference
+            assert api_client.post("/api/user/follow-team", json={"team_id": "aik"}, headers=headers).status_code == 200
+        assert api_client.get("/api/auth/me", headers=headers).json()["followed_teams"] == ["aik"]
+        assert api_client.post("/api/user/unfollow-team", json={"team_id": "aik"}, headers=headers).status_code == 200
         assert api_client.get("/api/user/followed-teams", headers=headers).json()["followed_teams"] == []
 
-    def test_register_errors_are_readable(self, api_client):
-        """The app shows "detail" as it is, so it must always be a text"""
-        account = {"email": "test@example.com", "password": "hemligt", "name": "Test"}
-        api_client.post("/api/auth/register", json=account)
-        taken = api_client.post("/api/auth/register", json=account)
-        assert (taken.status_code, taken.json()["detail"]) == (400, "E-postadressen är redan registrerad")
+    def test_follow_unknown_team(self, api_client, session):
+        """Only real teams can be followed, also those that have left the table since"""
+        def follow(team_id):
+            return api_client.post("/api/user/follow-team", json={"team_id": team_id}, headers=session).status_code
 
-        short = api_client.post("/api/auth/register", json={**account, "email": "ny@example.com", "password": "123"})
-        assert (short.status_code, short.json()["detail"]) == (422, "Registrering misslyckades")
+        assert follow("no-such-team") == 404
+        assert follow("bergdalens-ik") == 200
+        assert api_client.get("/api/auth/me", headers=session).json()["followed_teams"] == ["bergdalens-ik"]
+
+    def test_email_is_not_case_sensitive(self, api_client, session):
+        """Phones like to begin with a capital letter, and to add a space"""
+        login = {"email": " Test@Example.com ", "password": self.ACCOUNT["password"]}
+        assert api_client.post("/api/auth/login", json=login).status_code == 200
+        same = self.ACCOUNT | {"email": "TEST@example.com"}
+        assert api_client.post("/api/auth/register", json=same).status_code == 400
+
+    @pytest.mark.parametrize("change, problem", [
+        ({"email": "test@example.com"}, "E-postadressen är redan registrerad"),
+        ({"email": "test@example"}, "E-postadressen ser inte rätt ut"),
+        ({"email": "två ord@example.com"}, "E-postadressen ser inte rätt ut"),
+        ({"password": "1234567"}, "Lösenordet måste ha minst 8 tecken"),
+        ({"name": "  "}, "Fyll i namn"),
+    ])
+    def test_register_errors_are_readable(self, api_client, session, change, problem):
+        """The app shows "detail" as it is, so it must always be a text"""
+        account = {"email": "ny@example.com", "password": "hemligt123", "name": "Ny"} | change
+        response = api_client.post("/api/auth/register", json=account)
+        assert (response.status_code, response.json()["detail"]) == (400, problem)
+
+    def test_nothing_in_the_database_can_be_used_to_log_in(self, api_client, session, db, mongo):
+        """Neither the password nor the session token is stored"""
+        if mongo is not None:
+            pytest.skip("Looks inside the in-memory database")
+        stored = repr([collection.docs for collection in db.values()])
+        assert "test@example.com" in stored
+        assert self.ACCOUNT["password"] not in stored
+        assert session["X-Session-Token"] not in stored
+
+    def test_wrong_session(self, api_client, session):
+        """A token that does not exist"""
+        for path in ("auth/me", "user/followed-teams"):
+            response = api_client.get(f"/api/{path}", headers={"X-Session-Token": "wrong"})
+            assert (response.status_code, response.json()["detail"]) == (401, "Ej inloggad")
+
+    def test_logout(self, api_client, session):
+        """Ends this session, but not the one on the user's phone"""
+        phone = {"X-Session-Token": api_client.post("/api/auth/login", json=self.ACCOUNT).json()["session_token"]}
+        assert api_client.post("/api/auth/logout", headers=session).status_code == 200
+        assert api_client.get("/api/auth/me", headers=session).status_code == 401
+        assert api_client.get("/api/auth/me", headers=phone).status_code == 200
+
+    def test_session_expires(self, api_client, session, monkeypatch):
+        """And the next login works as usual"""
+        now = time.time()
+        monkeypatch.setattr(server.time, "time", lambda: now + server.SESSION_SECONDS + 60)
+        assert api_client.get("/api/auth/me", headers=session).status_code == 401
+        new = {"X-Session-Token": api_client.post("/api/auth/login", json=self.ACCOUNT).json()["session_token"]}
+        assert api_client.get("/api/auth/me", headers=new).status_code == 200
+
+    def test_guessing_passwords(self, api_client, session, monkeypatch):
+        """After ten wrong passwords not even the right one works for a while"""
+        def login(password):
+            return api_client.post("/api/auth/login", json=self.ACCOUNT | {"password": password})
+
+        assert [login("fel lösenord").status_code for _ in range(9)] == [401] * 9
+        assert login(self.ACCOUNT["password"]).status_code == 200  # Starts over
+        assert [login("fel lösenord").status_code for _ in range(11)] == [401] * 10 + [429]
+        blocked = login(self.ACCOUNT["password"])
+        assert (blocked.status_code, blocked.json()["detail"]) == (
+            429, "För många misslyckade försök. Vänta en kvart och försök igen.")
+        assert api_client.get("/api/auth/me", headers=session).status_code == 200  # Does not log anybody out
+
+        now = time.time()
+        monkeypatch.setattr(server.time, "time", lambda: now + server.FAILED_LOGIN_SECONDS)
+        assert login(self.ACCOUNT["password"]).status_code == 200
 
     def test_login_without_password(self, api_client):
         """Test /api/auth/login with a missing field"""
@@ -333,82 +527,35 @@ class TestUserEndpoints:
         """Test /api/user/followed-teams requires authentication"""
         response = api_client.get("/api/user/followed-teams")
         assert response.status_code == 401
+        assert api_client.post("/api/user/follow-team", json={"team_id": "aik"}).status_code == 401
+        assert api_client.post("/api/user/unfollow-team", json={"team_id": "aik"}).status_code == 401
         print("Followed teams correctly requires authentication")
-
-
-class TestSourceDown:
-    """The data source can be down for a long time. That must never look like a crash or like a logout."""
-
-    @pytest.mark.parametrize("error", [
-        httpx.ConnectError("No connection"),
-        httpx.ReadTimeout("Too slow"),
-        httpx.Response(503, html="<h1>Service unavailable</h1>"),
-        httpx.Response(404, html="<h1>Deployment not found</h1>"),
-        httpx.Response(200, html="<h1>This domain is parked</h1>"),
-        httpx.Response(500, json={"detail": "Internal error"}),
-    ], ids=["no connection", "timeout", "503", "404 page", "parked page", "500"])
-    def test_every_endpoint_explains_the_problem(self, api_client, network, error):
-        """All endpoints give 503 and a text that can be shown to the user"""
-        network.source_error = error
-        headers = {"X-Session-Token": "a-valid-token"}
-        responses = [api_client.get(f"/api/{path}", headers=headers) for path in (
-            "marathon-table", "top-scorers", "ads", "divisions", "news", "blog", "stats", "teams-list",
-            "search-teams?q=AIK", "team?name=AIK", "compare-teams?team1=AIK&team2=IFK", "auth/me", "user/followed-teams",
-        )]
-        responses.append(api_client.post("/api/auth/login", json={"email": "a@example.com", "password": "x"}))
-        responses.append(api_client.post("/api/user/follow-team", json={"team_id": "team_0001"}, headers=headers))
-        for response in responses:
-            assert response.status_code == 503, response.url
-            assert response.json()["detail"] == server.SOURCE_DOWN
-
-    def test_last_known_data_is_served(self, api_client, network, expire_cache):
-        """What has been fetched once stays available"""
-        table = api_client.get("/api/marathon-table?season=2025").json()
-        expire_cache()
-        network.source_error = httpx.ConnectError("down")
-        network.source_calls = 0
-        for _ in range(3):
-            response = api_client.get("/api/marathon-table?season=2025")
-            assert (response.status_code, response.json()) == (200, table)
-        assert network.source_calls == 1  # Does not wait for a dead source on every request
-
-    def test_fresh_data_when_the_source_is_back(self, api_client, network, expire_cache, play):
-        """Old data is replaced as soon as the source answers again"""
-        api_client.get("/api/marathon-table?season=2025")
-        expire_cache()
-        network.source_error = httpx.ConnectError("down")
-        api_client.get("/api/marathon-table?season=2025")
-        network.source_error = None
-        matches = play("team_0001", season=2025)["matches_played"]
-        assert api_client.get("/api/marathon-table?season=2025").json()["entries"][0]["matches_played"] == matches
 
 
 class TestServer:
     """Test settings that matter in production"""
 
-    def test_cache_has_a_limit(self, api_client, monkeypatch):
-        """Anybody can invent new parameters, so the cache must not grow forever"""
-        monkeypatch.setattr(server, "CACHE_MAX_ENTRIES", 5)
-        for page in range(1, 12):
-            assert api_client.get(f"/api/marathon-table?season=2025&page={page}").status_code == 200
-        assert len(server._cache) == 5
+    def test_what_a_cdn_may_keep(self, api_client):
+        """Public data makes the site fast from a CDN. Answers about a user must never end up there."""
+        for path in (
+            "marathon-table", "top-scorers", "seasons", "divisions", "stats", "news", "blog", "ads", "teams-list",
+            "search-teams?q=AIK", "team?name=AIK", "compare-teams?team1=AIK&team2=Gais",
+        ):
+            header = api_client.get(f"/api/{path}").headers["cache-control"]
+            assert header.startswith("public, max-age=0, s-maxage=600"), path
+            assert ("stale-while-revalidate" in header) == (path != "news"), path  # Old news is no news
 
-    def test_calling_itself_is_refused(self, api_client):
-        """Happens if UPSTREAM_API_URL points to the address where this API is published"""
-        assert api_client.get("/api/news", headers={"X-Fotbollsliv-Proxy": "1"}).status_code == 508
-
-    def test_requests_to_the_source_are_marked(self, api_client, network, monkeypatch):
-        """The mark is what makes it possible to recognise a loop"""
-        seen = []
-        real = network.handle_async_request
-
-        async def spy(request):
-            seen.append(request.headers.get("X-Fotbollsliv-Proxy"))
-            return await real(request)
-
-        monkeypatch.setattr(network, "handle_async_request", spy)
-        api_client.get("/api/news")
-        assert seen == ["1"]
+        account = {"email": "test@example.com", "password": "hemligt123", "name": "Test"}
+        api_client.post("/api/auth/register", json=account)
+        login = api_client.post("/api/auth/login", json=account)
+        headers = {"X-Session-Token": login.json()["session_token"]}
+        me = api_client.get("/api/auth/me", headers=headers)
+        followed = api_client.get("/api/user/followed-teams", headers=headers)
+        nobody = api_client.get("/api/auth/me")
+        unknown_team = api_client.get("/api/team?name=InvalidTeam")
+        assert [r.status_code for r in (login, me, followed, nobody, unknown_team)] == [200, 200, 200, 401, 404]
+        for response in (login, me, followed, nobody, unknown_team):
+            assert "cache-control" not in response.headers, response.url
 
     def test_other_sites_cannot_use_cookies(self, api_client):
         """Test the CORS headers"""

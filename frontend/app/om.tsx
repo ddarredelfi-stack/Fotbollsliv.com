@@ -1,9 +1,13 @@
 import React from 'react';
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Linking } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
+import { useQuery } from '@tanstack/react-query';
 import { router } from 'expo-router';
+import axios from 'axios';
+import { API_BASE } from '../lib/config';
 import { goBack } from '../lib/navigation';
+import { useSeasons } from '../lib/seasons';
 
 const MULTIPLIERS = [
   { level: 1, division: 'Allsvenskan', mult: '×3.0', win: '9.0', draw: '3.0', tag: 'Högst' },
@@ -17,21 +21,6 @@ const MULTIPLIERS = [
   { level: 9, division: 'Division 7', mult: '×0.4', win: '1.2', draw: '0.4' },
 ];
 
-const DIVISIONS_2026 = [
-  { name: 'Allsvenskan', teams: 16 },
-  { name: 'Superettan', teams: 16 },
-  { name: 'Division 1 (Ettan)', teams: 32 },
-  { name: 'Division 2', teams: 84 },
-  { name: 'Division 3', teams: 144 },
-  { name: 'Division 4', teams: 398 },
-  { name: 'Division 5', teams: 409 },
-];
-
-const COMING_SOON = [
-  { name: 'Division 6', teams: '~400 lag' },
-  { name: 'Division 7', teams: '~500 lag' },
-];
-
 function FeatureCard({ icon, title, desc }: { icon: string; title: string; desc: string }) {
   return (
     <View style={styles.featureCard}>
@@ -43,6 +32,17 @@ function FeatureCard({ icon, title, desc }: { icon: string; title: string; desc:
 }
 
 export default function OmScreen() {
+  const { season } = useSeasons();
+  const { data: statsData } = useQuery({
+    queryKey: ['stats', undefined],
+    queryFn: async () => {
+      const response = await axios.get(`${API_BASE}/stats`);
+      return response.data;
+    },
+  });
+  const divisions: string[] = statsData?.division_names ?? [];
+  const sources: string[] = statsData?.sources ?? [];
+
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
       <ScrollView style={styles.scrollView} showsVerticalScrollIndicator={false}>
@@ -56,16 +56,16 @@ export default function OmScreen() {
         {/* Intro */}
         <View style={styles.introCard}>
           <Text style={styles.introText}>
-            En unik super-maratontabell som rankar alla svenska herrfotbollsklubbar i en gemensam tabell — oavsett division.
+            En unik super-maratontabell som rankar svenska herrfotbollsklubbar i en gemensam tabell — oavsett division.
           </Text>
         </View>
 
         {/* Features Grid */}
         <View style={styles.featuresGrid}>
-          <FeatureCard icon="checkmark-shield-outline" title="Riktig data" desc="Verifierad statistik från officiella källor" />
+          <FeatureCard icon="shield-checkmark-outline" title="Riktig data" desc="Tabeller och skytteliga från svenska Wikipedia" />
           <FeatureCard icon="scale-outline" title="Viktade poäng" desc="Rättvist system som belönar alla nivåer" />
-          <FeatureCard icon="refresh-outline" title="Dagliga uppdateringar" desc="Automatisk uppdatering varje kväll" />
-          <FeatureCard icon="layers-outline" title="Alla divisioner" desc="Från Allsvenskan till Division 5 — och fler kommer" />
+          <FeatureCard icon="calendar-outline" title="Flera säsonger" desc="Se tabellen och skytteligan för tidigare år" />
+          <FeatureCard icon="layers-outline" title="Flera divisioner" desc="Från Allsvenskan och nedåt — målet är hela seriesystemet" />
         </View>
 
         {/* Vision */}
@@ -86,7 +86,7 @@ export default function OmScreen() {
             Till skillnad från en vanlig serietabell tar vår maratontabell hänsyn till vilken division laget spelar i genom ett <Text style={styles.bold}>viktningssystem</Text>.
           </Text>
           <Text style={[styles.bodyText, { marginTop: 10 }]}>
-            Ett lag i Allsvenskan får lite mer poäng per vinst än ett lag i lägre divisioner — men skillnaden är måttlig. Det innebär att ett framgångsrikt Division 3-lag kan klättra högre än ett medelmåttigt Allsvenskt lag!
+            Ett lag i Allsvenskan får lite mer poäng per vinst än ett lag i lägre divisioner — men skillnaden är måttlig. Det innebär att ett framgångsrikt Division 1-lag kan klättra högre än ett medelmåttigt Allsvenskt lag!
           </Text>
         </View>
 
@@ -131,31 +131,31 @@ export default function OmScreen() {
 
         {/* Data Coverage */}
         <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Datatäckning 2026</Text>
+          <Text style={styles.sectionTitle}>Datatäckning {season}</Text>
           <Text style={styles.bodyText}>
-            Vi samlar <Text style={styles.bold}>verifierad data</Text> från officiella källor. Databasen uppdateras automatiskt varje kväll kl 23:00.
+            Divisioner längre ner i seriesystemet saknas än så länge. Vi lägger till dem när vi har en källa som vi får använda.
           </Text>
           <Text style={[styles.subsectionTitle, { marginTop: 16 }]}>Aktiva divisioner</Text>
-          {DIVISIONS_2026.map((d) => (
-            <View key={d.name} style={styles.divisionRow}>
-              <Text style={styles.divisionName}>{d.name}</Text>
-              <Text style={styles.divisionTeams}>{d.teams} lag</Text>
+          {divisions.map((division) => (
+            <View key={division} style={styles.divisionRow}>
+              <Text style={styles.divisionName}>{division}</Text>
+              <Text style={styles.divisionTeams}>{statsData.division_counts[division]} lag</Text>
             </View>
           ))}
           <View style={styles.totalRow}>
             <Text style={styles.totalLabel}>Totalt</Text>
-            <Text style={styles.totalValue}>1 099+ lag</Text>
+            <Text style={styles.totalValue}>{statsData?.total_teams.toLocaleString('sv-SE') ?? '-'} lag</Text>
           </View>
 
-          <Text style={[styles.subsectionTitle, { marginTop: 20 }]}>Kommer snart</Text>
-          {COMING_SOON.map((d) => (
-            <View key={d.name} style={styles.divisionRow}>
-              <Text style={styles.divisionName}>{d.name}</Text>
-              <Text style={[styles.divisionTeams, { color: '#6b7280' }]}>{d.teams}</Text>
-            </View>
+          <Text style={[styles.subsectionTitle, { marginTop: 20 }]}>Källor</Text>
+          {sources.map((url) => (
+            <TouchableOpacity key={url} style={styles.divisionRow} onPress={() => Linking.openURL(url)} testID="om-source">
+              <Text style={[styles.divisionName, { flex: 1 }]}>{decodeURIComponent(url.split('/').pop()!).replace(/_/g, ' ')}</Text>
+              <Ionicons name="open-outline" size={16} color="#6b7280" />
+            </TouchableOpacity>
           ))}
           <Text style={{ color: '#6b7280', fontSize: 12, marginTop: 10, lineHeight: 18 }}>
-            Data läggs till löpande när officiella källor blir tillgängliga
+            Artiklarna finns på svenska Wikipedia och har licensen CC BY-SA 4.0
           </Text>
         </View>
 

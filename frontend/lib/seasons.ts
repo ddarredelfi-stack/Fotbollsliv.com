@@ -24,3 +24,16 @@ export function useSeasons() {
     setSelectedSeason,
   };
 }
+
+/** The divisions that the user can choose between, from the top down. Not all of them have top scorers. */
+export function useDivisions(season?: number) {
+  const { data } = useQuery({
+    queryKey: ['divisions', season],
+    queryFn: async () => {
+      const res = await axios.get(`${API_BASE}/divisions`, { params: { season } });
+      return res.data as { divisions: string[]; scorer_divisions: string[] };
+    },
+  });
+
+  return { divisions: data?.divisions ?? [], scorerDivisions: data?.scorer_divisions ?? [] };
+}

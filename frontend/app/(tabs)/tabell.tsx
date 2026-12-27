@@ -18,7 +18,7 @@ import axios from 'axios';
 import { ErrorState } from '../../components/ErrorState';
 import { API_BASE } from '../../lib/config';
 import { signed, teamInitials } from '../../lib/format';
-import { useSeasons } from '../../lib/seasons';
+import { useDivisions, useSeasons } from '../../lib/seasons';
 
 interface TeamEntry {
   rank: number;
@@ -39,21 +39,11 @@ interface TeamEntry {
   weighted_points: number;
 }
 
-const DIVISIONS = [
-  { value: '', label: 'Alla divisioner' },
-  { value: 'Allsvenskan', label: 'Allsvenskan' },
-  { value: 'Superettan', label: 'Superettan' },
-  { value: 'Division 1', label: 'Division 1' },
-  { value: 'Division 2', label: 'Division 2' },
-  { value: 'Division 3', label: 'Division 3' },
-  { value: 'Division 4', label: 'Division 4' },
-  { value: 'Division 5', label: 'Division 5' },
-];
-
 export default function TabellScreen() {
   const [page, setPage] = useState(1);
   const [selectedDivision, setSelectedDivision] = useState('');
   const { season: shownSeason, seasons, selectedSeason, setSelectedSeason } = useSeasons();
+  const { divisions } = useDivisions(selectedSeason);
   const [showDivisionPicker, setShowDivisionPicker] = useState(false);
   const [showSeasonPicker, setShowSeasonPicker] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
@@ -251,7 +241,7 @@ export default function TabellScreen() {
       >
         <Ionicons name="filter" size={18} color="#ffc107" />
         <Text style={styles.filterText}>
-          {DIVISIONS.find(d => d.value === selectedDivision)?.label || 'Alla divisioner'}
+          {selectedDivision || 'Alla divisioner'}
         </Text>
         <Ionicons 
           name={showDivisionPicker ? "chevron-up" : "chevron-down"} 
@@ -262,24 +252,24 @@ export default function TabellScreen() {
       
       {showDivisionPicker && (
         <View style={styles.divisionPicker}>
-          {DIVISIONS.map((div) => (
+          {['', ...divisions].map((division) => (
             <TouchableOpacity
-              key={div.value}
+              key={division}
               style={[
                 styles.divisionOption,
-                selectedDivision === div.value && styles.selectedDivision
+                selectedDivision === division && styles.selectedDivision
               ]}
               onPress={() => {
-                setSelectedDivision(div.value);
+                setSelectedDivision(division);
                 setPage(1);
                 setShowDivisionPicker(false);
               }}
             >
               <Text style={[
                 styles.divisionOptionText,
-                selectedDivision === div.value && styles.selectedDivisionText
+                selectedDivision === division && styles.selectedDivisionText
               ]}>
-                {div.label}
+                {division || 'Alla divisioner'}
               </Text>
             </TouchableOpacity>
           ))}

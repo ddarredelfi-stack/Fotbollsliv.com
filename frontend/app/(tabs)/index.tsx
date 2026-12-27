@@ -93,6 +93,7 @@ export default function HomeScreen() {
 
   // Use dynamic stats from ALL teams (via /api/stats)
   const totalTeams = statsData?.total_teams || teamsData?.total || 0;
+  const lowestDivision = statsData?.division_names?.slice(-1)[0];
   const topTeam = statsData?.top_team || teamsData?.entries?.[0];
   const topGoalTeam = statsData?.most_goals_team;
   const bestDefense = statsData?.best_defense_team;
@@ -187,7 +188,7 @@ export default function HomeScreen() {
         <View style={styles.heroSection}>
           <Text style={styles.heroTitle}>Hela Sveriges{"\n"}fotbollsranking</Text>
           <Text style={styles.heroSubtitle}>
-            Super-maratontabell för svensk herrfotboll. Hitta din klubb bland {totalTeams ? formatNum(totalTeams) : 'alla'} lag — från Allsvenskan till Division 5.
+            Super-maratontabell för svensk herrfotboll. Hitta din klubb bland {totalTeams ? formatNum(totalTeams) : 'alla'} lag{lowestDivision && ` — från Allsvenskan till ${lowestDivision}`}.
           </Text>
           
           <View style={styles.heroButtons}>
@@ -445,7 +446,7 @@ export default function HomeScreen() {
             {/* Divisions Overview */}
             <View style={styles.divisionsSection}>
               <Text style={styles.sectionTitle}>Lag per division</Text>
-              <Text style={styles.divisionsSubtitle}>Alla divisioner i svensk herrfotboll</Text>
+              <Text style={styles.divisionsSubtitle}>Svensk herrfotboll säsongen {shownSeason}</Text>
               
               <View style={styles.divisionsGrid}>
                 {statsData?.division_counts ? (

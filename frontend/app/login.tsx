@@ -131,7 +131,7 @@ export default function LoginScreen() {
           </TouchableOpacity>
         </View>
 
-        <Text style={styles.infoText}>Ditt konto synkas med fotbollsliv.com</Text>
+        <Text style={styles.infoText}>Ditt konto fungerar både på webben och i appen</Text>
         <View style={{ height: 40 }} />
       </ScrollView>
     </SafeAreaView>
