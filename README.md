@@ -60,7 +60,8 @@ Lägg inlägget i `data/blog.json`. Texten är ren text och `\n\n` ger ett nytt 
 
 ### Annonser
 
-Lägg bilden i `frontend/public/annonser/` och annonsen i `data/ads.json`. Båda adresserna ska vara fullständiga.
+Lägg bilden i `frontend/public/annonser/` och annonsen i `data/ads.json`. Båda adresserna ska vara fullständiga. Bildens
+adress börjar med `https://fotbollsliv.vercel.app` tills domänen är flyttad.
 
 ```json
 [
@@ -163,8 +164,8 @@ filer och backend blir en funktion i Stockholm.
 - **Förhandsvisa:** en push till en annan gren ger en egen adress, som bara medlemmar i Vercel-teamet kan öppna.
 
 `main` har fortfarande den gamla koden. Den hoppar Vercel över, eftersom `vercel.json` saknas där. Tills grenarna är
-sammanslagna publiceras testsajten från `claude/overtagande-fran-emergent`, som en driftsättning med målet `production`.
-Adresser som slutar på `.vercel.app` ber sökmotorerna att hålla sig borta och räknas inte i Google Analytics.
+sammanslagna publiceras testsajten, https://fotbollsliv.vercel.app, från `claude/overtagande-fran-emergent` som en
+driftsättning med målet `production`. Adresser som slutar på `.vercel.app` ber sökmotorerna att hålla sig borta och räknas inte i Google Analytics.
 
 ### Databasen
 
