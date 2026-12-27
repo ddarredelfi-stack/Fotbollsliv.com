@@ -1,0 +1,2 @@
+# With a Dockerfile in its folder, Vercel would run the web app as a container
+Dockerfile
