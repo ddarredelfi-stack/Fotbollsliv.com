@@ -3,9 +3,13 @@
   "services": {
     "frontend": {
       "root": "frontend/",
-      "buildCommand": "npx expo export --platform web && cp dist/+not-found.html dist/404.html",
+      "buildCommand": "npx expo export --platform web",
       "outputDirectory": "dist",
-      "cleanUrls": true
+      "routes": [
+        { "handle": "filesystem" },
+        { "src": "/(.+?)/?", "dest": "/$1.html", "check": true },
+        { "src": "/.*", "dest": "/+not-found.html", "status": 404 }
+      ]
     },
     "backend": {
       "root": "backend/",
