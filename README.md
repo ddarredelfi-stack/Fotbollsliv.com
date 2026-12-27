@@ -165,7 +165,13 @@ filer och backend blir en funktion i Stockholm.
 
 `main` har fortfarande den gamla koden. Den hoppar Vercel över, eftersom `vercel.json` saknas där. Tills grenarna är
 sammanslagna publiceras testsajten, https://fotbollsliv.vercel.app, från `claude/overtagande-fran-emergent` som en
-driftsättning med målet `production`. Adresser som slutar på `.vercel.app` ber sökmotorerna att hålla sig borta och räknas inte i Google Analytics.
+driftsättning med målet `production`.
+
+Adresser som slutar på `.vercel.app` ber sökmotorerna att hålla sig borta och räknas inte i Google Analytics.
+
+Kör webbläsartester mot en lokal server. I Claudes molnmiljö går webbläsarens trafik genom en mellanserver, och då tar
+Vercels skydd den ibland för en robot och svarar 403 med `x-vercel-mitigated: challenge`. Det beror på testmiljön, inte
+på sajten.
 
 ### Databasen
 
