@@ -13,7 +13,8 @@ Vercels schema, var 10:e minut          ──┘                              �
 ```
 
 - **`frontend/`** – Expo (React Native) med TypeScript. Skärmarna ligger i `app/`, där filnamnet är adressen:
-  `app/(tabs)/tabell.tsx` är `/tabell`. Gemensam kod ligger i `lib/` och `components/`.
+  `app/(tabs)/tabell.tsx` är `/tabell`. Gemensam kod ligger i `lib/` och `components/`. En fil som slutar på `.web.tsx`
+  gäller bara sajten, och då har apparna filen utan `.web`.
 - **`backend/`** – servern, i Python. Den räknar fram poäng, placeringar och statistik ur resultaten.
 
 | Fil i `backend/` | Vad den gör |
@@ -22,6 +23,8 @@ Vercels schema, var 10:e minut          ──┘                              �
 | `content.py` | Innehållet: läser `data/` och databasen och räknar fram rankingen |
 | `automation.py` | Automationerna, deras schema, frågor till ägaren och ångra |
 | `import_season.py`, `news.py` | Hämtar en säsong från Wikipedia och nyheter från sportmedierna |
+| `colors.py`, `sharing.py` | Lagens färger, bilden som visas när någon delar en länk och det som sökmotorerna läser |
+| `page_data.py` | Sparar siffrorna som ligger färdiga i sajtens sidor, se [Resultaten](#resultaten-i-backenddata) |
 | `accounts.py`, `notifications.py` | Besökarnas konton och notiserna till telefoner |
 | `admin.py`, `admin_content.py` | Adminpanelens sidor. Utseendet ligger i `templates/` och `static/` |
 | `config.py`, `database.py` | Miljövariablerna och databasen |
@@ -34,6 +37,18 @@ avtal med dem.
 konton och notiser är då avstängda.
 
 Vad appen ska kunna beskrivs i [docs/PRD.md](docs/PRD.md) och vägen framåt i [docs/PLAN.md](docs/PLAN.md).
+
+### Utseendet
+
+Varje lag är en stickad halsduk i sina egna färger. Ändra så här:
+
+| Det här | Ändras här |
+| --- | --- |
+| Färger och typsnitt på alla sidor | `frontend/lib/theme.ts` |
+| Det som beror på hur bred skärmen är | `STYLE` i `frontend/app/+html.tsx` |
+| Halsdukarna | `frontend/components/Scarf.tsx`, och `backend/sharing.py` för bilderna när någon delar en länk |
+| Ett lags färger | Panelen, på lagets sida under *Tabeller*. Färgerna från början, med källor, ligger i `backend/data/colors.json` |
+| Hur tung sajten är att ladda | `frontend/metro.config.js` |
 
 ## Sköta sajten
 
@@ -75,6 +90,15 @@ python import_season.py 2027
 ```
 
 Skriptet skriver ingenting om siffrorna inte går ihop. Hämta inte 2025 igen, där är några lagnamn rättade för hand.
+
+Sajtens sidor är färdiga redan när de skickas, så att Google kan läsa dem och besökaren slipper vänta. Siffrorna i dem
+kommer från `frontend/data/pages.json`, och när sidan har öppnats hämtar den nyare från servern. Skapa om filen när något
+i `backend/data/` har ändrats. Ett test säger till om du glömmer det:
+
+```bash
+cd backend
+python page_data.py
+```
 
 ## Kom igång med Docker
 
@@ -132,9 +156,11 @@ Mallar finns i `backend/.env.example` och `frontend/.env.example`. Själva `.env
 | `CRON_SECRET` | backend | Hemlig nyckel för schemat som väcker automationerna. Vercel skickar med den av sig själv. Utan den körs inget |
 | `ADMIN_SETUP_CODE` | backend | Engångskod för att skapa ägarens konto. Minst 16 tecken. Kan tas bort när kontot finns |
 | `CORS_ORIGINS` | backend | Webbadresser som får anropa API:et från en annan domän. Förval: alla |
+| `SITE_URL` | backend | Sajtens adress, till `sitemap.xml` och `robots.txt`. Behövs inte på Vercel. I `docker-compose.yml` gäller den båda delarna |
 | `PORT` | båda Docker-bilderna | Porten. Förval: 8001 för backend, 80 för webben |
 | `BACKEND_URL` | webbens Docker-bild | Dit `/api` och `/admin` skickas vidare, utan snedstreck på slutet. Förval: `http://backend:8001` |
 | `EXPO_PUBLIC_BACKEND_URL` | frontend | Backendens adress, utan `/api`. Krävs för mobilapparna. Tom på webben när sidan och `/api` delar adress. Byggs in i appen, så den är aldrig hemlig |
+| `EXPO_PUBLIC_SITE_URL` | frontend | Sajtens adress, till sökmotorerna och delade länkar. Tom: samma som `EXPO_PUBLIC_BACKEND_URL`. Vercel fyller i den av sig själv |
 
 ## Tester
 
@@ -174,6 +200,9 @@ driftsättning med målet `production`.
 
 Adresser som slutar på `.vercel.app` ber sökmotorerna att hålla sig borta och räknas inte i Google Analytics.
 
+Den gamla sajtens adresser, som `/maratontabell` och `/lag/helsingborgs-if-superettan`, skickas vidare till de nya. Reglerna
+står i `vercel.json`, och för en egen server i `frontend/nginx.conf.template`.
+
 Kör webbläsartester mot en lokal server. I Claudes molnmiljö går webbläsarens trafik genom en mellanserver, och då tar
 Vercels skydd den ibland för en robot och svarar 403 med `x-vercel-mitigated: challenge`. Det beror på testmiljön, inte
 på sajten.
@@ -192,10 +221,11 @@ och ändrar A- och CNAME-posterna till värdena som Vercel visar. Rör inte MX- 
 
 ### Egen server
 
-Sajten går också att köra på en server med Docker. Klona repot, skapa `backend/.env` från mallen och kör
+Sajten går också att köra på en server med Docker. Klona repot, skapa `backend/.env` från mallen och kör med din egen
+adress:
 
 ```bash
-docker compose up --build -d
+SITE_URL=https://din-adress.se docker compose up --build -d
 ```
 
 Lägg en omvänd proxy med HTTPS (till exempel Caddy) framför port 8080. Schemat i `vercel.json` gäller bara på Vercel, så

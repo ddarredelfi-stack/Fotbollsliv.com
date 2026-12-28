@@ -15,28 +15,39 @@ Build a mobile application for Swedish football statistics, mirroring fotbollsli
 ## Implemented Features
 
 ### Core
-- Home, Marathon Table, Top Scorers, News, Team Details, Compare Teams
+- Home, Marathon Table, Top Scorers, News, Team Details, Compare Teams, My Teams
 - Blog, About Us, Contact, Search, Ads
 - Dynamic stats from all teams (no hardcoded values)
+- A season to choose, and how many places a team has climbed or dropped in a year
 - Allsvenskan, Superettan, Division 1 and Division 2 for the seasons 2025 and 2026
+
+### Look (Dec 2026)
+- Every team is a knitted scarf in its own colours, on a white page. The colours can be changed in the admin panel
+- One look for the site and the apps, from a small phone to a large computer
+- Accessible: real links, buttons, headings and tables, contrast, and targets that are large enough for a finger
+
+### Search Engines and Sharing (Dec 2026)
+- Finished HTML for every page and team, with a title, a description and a picture of its own
+- /lag/<team>, sitemap.xml, robots.txt, schema.org, and redirects from the addresses of the old site
 
 ### Auth & User Features
 - Login/Register, Follow/Unfollow Team, Auth-aware UI
+- Teams can be followed without an account. They are saved on the device and follow along to the account at login
 - New accounts are closed until the owner opens for them in the admin panel
 
 ### Admin Panel and Automations (Dec 2026)
 - One list with everything that waits for a person, also shown as numbers in the menu
 - Approvals: results that look wrong wait for a yes, and the old ones stay on the site
 - Every automation has a switch, a schedule, a history and a button to run it now. An emergency stop for all of them
-- Results with the ten latest versions, team names and counties, news sources, blog, ads, division weights
+- Results with the ten latest versions, team names, counties and colours, news sources, blog, ads, division weights
 - Two roles, a log of all changes, and a backup to download
 
 ### Push Notifications (Mar 2026)
 - Backend: /api/notifications/register, update-teams, check-updates. An automation sends them every day
-- Frontend: NotificationProvider context, toggle in Mer tab
+- Frontend: NotificationProvider context, toggle in the tab Mitt lag
 - Detects stat changes (= matches played) via MongoDB snapshots
 - Expo Push API for native iOS/Android delivery
-- Web: UI renders but push not supported (Expo limitation)
+- Web: push is not supported (Expo limitation), so the site has a button to see what is new instead
 
 ### App Store Ready (Mar 2026)
 - app.json: "Fotbollsliv", bundle ID com.fotbollsliv.app

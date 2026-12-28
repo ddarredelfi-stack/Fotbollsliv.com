@@ -21,53 +21,80 @@ styra allt utan att röra koden.
 
 ## Automationerna
 
-| Automation | Hur ofta | Vad den gör | Etapp |
+| Automation | Hur ofta | Vad den gör | Läge |
 | --- | --- | --- | --- |
-| Tabeller och skytteliga | Varje morgon | Hämtar resultaten, räknar om rankingen, lägger upp en ny säsong när den börjar | 1 |
-| Nyheter | Varje halvtimme | Samlar artiklar från sportmedierna och säger till om en källa tystnat | 1 |
-| Notiser | Varje förmiddag | Berättar för följare att deras lag har spelat | 1 |
-| Städning | Varje natt | Tar bort gammalt, så att gratisdatabasen räcker | 1 |
-| Veckans krönika | Måndagar | Claude skriver ett utkast om veckans klättrare och tapp, som väntar på godkännande | 3 |
-| Morgonmejl | Varje morgon | Mejlar ägaren när något väntar | 3 |
+| Tabeller och skytteliga | Varje morgon | Hämtar resultaten, räknar om rankingen, lägger upp en ny säsong när den börjar | Klar |
+| Nyheter | Varje halvtimme | Samlar artiklar från sportmedierna och säger till om en källa tystnat | Klar |
+| Notiser | Varje förmiddag | Berättar för följare att deras lag har spelat | Klar |
+| Städning | Varje natt | Tar bort gammalt, så att gratisdatabasen räcker | Klar |
+| Inlägg | När något har hänt i tabellen | Ritar en bild med lagets halsduk till Instagram, X och Facebook | Steg 5 |
+| Veckans krönika | Måndagar | Claude skriver ett utkast om veckans klättrare och tapp, som väntar på godkännande | Senare |
+| Morgonmejl | Varje morgon | Mejlar ägaren när något väntar | Senare |
 
 Schemana är förval och ändras i panelen.
 
-## Etapper
+## Steg för steg
 
-### 1. Motorn och panelen
+Varje steg börjar med ett förslag som ägaren säger ja till. Resultatet syns på testsajten innan det går ut.
 
-- [x] Automationerna för etapp 1 i tabellen ovan
+### 1. Motorn, panelen och databasen
+
+- [x] De fyra första automationerna i tabellen ovan
 - [x] Panelen på `/admin`, för dator och mobil: Översikt, Att göra, Godkännanden, Automationer, Tabeller, Nyheter, Blogg,
       Annonser, Användare, Inställningar och Ändringslogg
 - [x] Inloggning med roller: ägare och redaktör
-
-### 2. Live på fotbollsliv.com
-
 - [ ] Ägaren slår på databasen (gratis, några klick i Vercel) och skapar sitt konto i panelen
-- [ ] En text om personuppgifter, och samtycke för besöksstatistiken
+- [ ] En källa för resultaten 2027 som vi har lov att använda, i stället för Wikipedia
+
+### 2. Det nya utseendet
+
+- [x] Tre skisser. Claude rekommenderade Halsduken, och den är byggd på testsajten
+- [x] Färger och typsnitt på ett ställe, och alla sidor ombyggda för mobil och dator
+- [x] Lagens färger, med källa. Fem lag saknar färger och har en grå halsduk tills någon väljer dem i panelen
+- [ ] Ägaren går igenom testsajten och säger vad som ska ändras
+
+### 3. Google, delning och samtycke
+
+- [x] Egen adress, titel och delningsbild för varje lag
+- [x] `sitemap.xml`, `robots.txt` och vidareskickning från den gamla sajtens adresser
+- [x] Färdiga sidor med mindre än hälften så mycket kod att ladda
+- [ ] Minst 90 av 100 i Googles test för mobil, mätt på den publicerade sajten
+- [ ] En ruta för samtycke, en text om personuppgifter och sedan mätningen i Google Analytics
+
+### 4. Öppna på fotbollsliv.com
+
 - [ ] Ägaren hämtar det som ska sparas från den gamla sajten
 - [ ] Grenen slås ihop med `main`, så att varje ändring publiceras av sig själv
 - [ ] Domänen pekas om. Bara webbadressen flyttas, mejlen ligger kvar där den är
+- [ ] Domänen läggs in i Google Search Console
 - [ ] Den gamla tjänsten sägs upp när allt har fungerat en vecka
-- [ ] Glömt lösenord och ta bort konto. Sedan öppnar ägaren för besökarnas konton, under *Inställningar*
-- [ ] Tvåstegsinloggning i panelen
 
-### 3. Claude som redaktör
+### 5. Inläggen
 
-- [ ] Claude skriver veckans krönika som utkast i panelen. Inget publiceras utan ett ja
-- [ ] Morgonmejlet
-- [ ] Nyheter om laget på varje lagsida
+- [ ] Mallar med lagens halsdukar, och konton för Instagram, X och Facebook
+- [ ] Ägaren godkänner varje inlägg de första veckorna. Sedan går de ut av sig själva, en sort i taget
 
-### 4. Säsongen 2027, klart i mars
+### 6. Säsongen 2027
 
-- [ ] Säsongen läggs upp av sig själv, och de nya lagen får län
+- [ ] Säsongen läggs upp före premiären i april, och de nya lagen får län och färger
+- [ ] Sajten byggs om varje natt, så att siffrorna i de färdiga sidorna följer med
 - [ ] De första omgångarna följs varje dag
-- [ ] Texten om sajten beskriver hur ofta den uppdateras
 
-### 5. Fler divisioner och apparna
+### 7. Alla tider och division 3–5
 
-- [ ] Division 3 och nedåt. Resultaten ägs av Svenska Fotbollförbundet, så det krävs ett avtal med dem
-- [ ] Apparna för iPhone och Android
+- [ ] Division 3 och nedåt. Resultaten ägs av Svenska Fotbollförbundet, så det krävs ett avtal
+- [ ] En flik där alla säsonger räknas ihop
+
+### 8. Apparna
+
+- [ ] Samma kod blir appar för iPhone och Android
+
+### Senare
+
+- Glömt lösenord och ta bort konto. Sedan öppnar ägaren för besökarnas konton, under *Inställningar*
+- Tvåstegsinloggning i panelen
+- Veckans krönika och morgonmejlet
+- Nyheter om laget på varje lagsida
 
 ## Val som är gjorda
 
@@ -75,4 +102,6 @@ Schemana är förval och ändras i panelen.
   tjänst att sköta.
 - **MongoDB är databasen.** Koden använder den redan, och gratisnivån räcker långt.
 - **Resultaten i `backend/data/` är grunden.** Databasen har det som ändrats sedan dess. Utan databas visas filerna.
+- **Wikipedia är ingen källa för resultat framöver.** Där hämtas bara det som hör till lagsidorna, till exempel färger.
+- **Inga klubbmärken.** De är skyddade. Halsduken i lagets färger gör att laget känns igen ändå.
 - **Vercels schema väcker automationerna.** Det finns ingen server att hålla igång.
