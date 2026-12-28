@@ -218,6 +218,7 @@ Gratisnivån har inga säkerhetskopior. Ladda ner en ibland, under *Inställning
 
 `www.fotbollsliv.com` pekar fortfarande på den gamla sajten. När domänen ska flyttas lägger du till den i Vercel-projektet
 och ändrar A- och CNAME-posterna till värdena som Vercel visar. Rör inte MX- och TXT-posterna, de sköter e-posten.
+Publicera sedan en gång till, så att sidorna och delade länkar anger den nya adressen.
 
 ### Egen server
 
