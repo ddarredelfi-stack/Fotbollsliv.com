@@ -1,173 +1,119 @@
 import React, { useState } from 'react';
-import {
-  View, Text, StyleSheet, ScrollView, TouchableOpacity,
-  TextInput, ActivityIndicator, Platform,
-} from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
-import { Ionicons } from '@expo/vector-icons';
+import { StyleSheet, Text, TextInput, View, type TextInputProps } from 'react-native';
+import { Page } from '../components/Page';
+import { Button, Press, TextLink } from '../components/Press';
+import { Intro, Title } from '../components/Texts';
 import { useAuth } from '../lib/auth';
 import { errorMessage } from '../lib/errors';
 import { goBack } from '../lib/navigation';
+import { colors, css, text } from '../lib/theme';
 
 export default function LoginScreen() {
-  const { user, login, register, logout } = useAuth();
-  const [isLogin, setIsLogin] = useState(true);
+  const { user, followed, login, register, logout } = useAuth();
+  const [isNew, setIsNew] = useState(false);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [name, setName] = useState('');
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState('');
-  const [success, setSuccess] = useState('');
+  const [isWaiting, setIsWaiting] = useState(false);
+  const [message, setMessage] = useState<{ text: string; isError?: boolean }>();
 
-  // If already logged in, show profile
   if (user) {
     return (
-      <SafeAreaView style={styles.container} edges={['top']}>
-        <ScrollView style={styles.scrollView}>
-          <View style={styles.header}>
-            <TouchableOpacity style={styles.backButton} onPress={goBack} testID="login-back-btn">
-              <Ionicons name="arrow-back" size={22} color="#fff" />
-            </TouchableOpacity>
-            <Text style={styles.headerTitle}>Min profil</Text>
-          </View>
-
-          <View style={styles.profileCard}>
-            <View style={styles.avatar}>
-              <Text style={styles.avatarText}>{user.name?.[0]?.toUpperCase() || '?'}</Text>
-            </View>
-            <Text style={styles.profileName}>{user.name}</Text>
-            <Text style={styles.profileEmail}>{user.email}</Text>
-
-            {user.followed_teams?.length > 0 && (
-              <View style={styles.followedBadge}>
-                <Ionicons name="heart" size={14} color="#ffc107" />
-                <Text style={styles.followedCount}>Följer {user.followed_teams.length} lag</Text>
-              </View>
-            )}
-          </View>
-
-          <TouchableOpacity
-            style={styles.logoutBtn}
-            onPress={async () => { await logout(); goBack(); }}
-            testID="logout-btn"
-          >
-            <Ionicons name="log-out-outline" size={18} color="#ef4444" />
-            <Text style={styles.logoutText}>Logga ut</Text>
-          </TouchableOpacity>
-        </ScrollView>
-      </SafeAreaView>
+      <Page title="Min profil" description="Ditt konto på Fotbollsliv." isHidden>
+        <View style={[styles.top, css('text')]}>
+          <Title>{user.name}</Title>
+          <Intro>{user.email}</Intro>
+          <TextLink title={`Du följer ${followed.length} lag`} href="/mitt-lag" />
+          <Button title="Logga ut" onPress={logout} style={styles.button} testID="logout-btn" />
+        </View>
+      </Page>
     );
   }
 
-  const handleSubmit = async () => {
-    setError(''); setSuccess('');
-    if (!email || !password) { setError('Fyll i alla fält'); return; }
-    setLoading(true);
+  const submit = async () => {
+    if (!email || !password || (isNew && !name)) return setMessage({ text: 'Fyll i alla fält.', isError: true });
+    setIsWaiting(true);
+    setMessage(undefined);
     try {
-      if (isLogin) {
-        await login(email, password);
-        if (Platform.OS === 'web') window.alert('Du är nu inloggad!');
-        goBack();
-      } else {
-        if (!name) { setError('Fyll i namn'); setLoading(false); return; }
+      if (isNew) {
         await register(email, password, name);
-        setSuccess('Konto skapat! Du kan nu logga in.');
-        setIsLogin(true); setPassword('');
+        setMessage({ text: 'Kontot är skapat. Nu kan du logga in.' });
+        setIsNew(false);
+        setPassword('');
+      } else {
+        await login(email, password);
+        goBack();
       }
-    } catch (err) {
-      setError(errorMessage(err));
-    } finally { setLoading(false); }
+    } catch (error) {
+      setMessage({ text: errorMessage(error), isError: true });
+    }
+    setIsWaiting(false);
   };
 
   return (
-    <SafeAreaView style={styles.container} edges={['top']}>
-      <ScrollView style={styles.scrollView} showsVerticalScrollIndicator={false}>
-        <View style={styles.header}>
-          <TouchableOpacity style={styles.backButton} onPress={goBack} testID="login-back-btn">
-            <Ionicons name="arrow-back" size={22} color="#fff" />
-          </TouchableOpacity>
-          <Text style={styles.headerTitle}>{isLogin ? 'Logga in' : 'Skapa konto'}</Text>
+    <Page title={isNew ? 'Skapa konto' : 'Logga in'} description="Logga in på Fotbollsliv, så kommer dina lag med dig." isHidden>
+      <View style={[styles.top, css('text form')]}>
+        <Title>{isNew ? 'Skapa konto' : 'Logga in'}</Title>
+        <Intro>Med ett konto kommer dina lag med när du byter telefon eller dator.</Intro>
+        <View style={styles.switch}>
+          {[false, true].map((option) => (
+            <Press
+              key={`${option}`}
+              style={[styles.half, option === isNew && styles.chosen]}
+              onPress={() => {
+                setIsNew(option);
+                setMessage(undefined);
+              }}
+              isOn={option === isNew}
+              testID={option ? 'register-tab' : 'login-tab'}
+            >
+              <Text style={text(15, option === isNew ? 600 : 400)}>{option ? 'Nytt konto' : 'Logga in'}</Text>
+            </Press>
+          ))}
         </View>
+        {isNew && <Field label="Namn" value={name} onChangeText={setName} autoComplete="name" testID="name-input" />}
+        <Field
+          label="E-post"
+          value={email}
+          onChangeText={setEmail}
+          autoComplete="email"
+          inputMode="email"
+          autoCapitalize="none"
+          testID="email-input"
+        />
+        <Field
+          label="Lösenord"
+          value={password}
+          onChangeText={setPassword}
+          autoComplete={isNew ? 'new-password' : 'current-password'}
+          secureTextEntry
+          onSubmitEditing={submit}
+          testID="password-input"
+        />
+        <Text style={text(16, 500, message?.isError ? colors.down : colors.up)} aria-live="polite" testID="login-message">
+          {message?.text}
+        </Text>
+        <Button title={isNew ? 'Skapa konto' : 'Logga in'} filled onPress={submit} disabled={isWaiting} testID="submit-btn" />
+      </View>
+    </Page>
+  );
+}
 
-        <View style={styles.toggleRow}>
-          <TouchableOpacity style={[styles.toggleBtn, isLogin && styles.toggleBtnActive]} onPress={() => { setIsLogin(true); setError(''); setSuccess(''); }} testID="login-tab">
-            <Text style={[styles.toggleText, isLogin && styles.toggleTextActive]}>Logga in</Text>
-          </TouchableOpacity>
-          <TouchableOpacity style={[styles.toggleBtn, !isLogin && styles.toggleBtnActive]} onPress={() => { setIsLogin(false); setError(''); setSuccess(''); }} testID="register-tab">
-            <Text style={[styles.toggleText, !isLogin && styles.toggleTextActive]}>Registrera</Text>
-          </TouchableOpacity>
-        </View>
-
-        <View style={styles.formCard}>
-          {!isLogin && (
-            <View style={styles.inputGroup}>
-              <Text style={styles.inputLabel}>Namn</Text>
-              <View style={styles.inputRow}>
-                <Ionicons name="person-outline" size={18} color="#6b7280" />
-                <TextInput style={styles.input} placeholder="Ditt namn" placeholderTextColor="#6b7280" value={name} onChangeText={setName} testID="name-input" />
-              </View>
-            </View>
-          )}
-          <View style={styles.inputGroup}>
-            <Text style={styles.inputLabel}>E-post</Text>
-            <View style={styles.inputRow}>
-              <Ionicons name="mail-outline" size={18} color="#6b7280" />
-              <TextInput style={styles.input} placeholder="din@email.com" placeholderTextColor="#6b7280" value={email} onChangeText={setEmail} keyboardType="email-address" autoCapitalize="none" testID="email-input" />
-            </View>
-          </View>
-          <View style={styles.inputGroup}>
-            <Text style={styles.inputLabel}>Lösenord</Text>
-            <View style={styles.inputRow}>
-              <Ionicons name="lock-closed-outline" size={18} color="#6b7280" />
-              <TextInput style={styles.input} placeholder="Ditt lösenord" placeholderTextColor="#6b7280" value={password} onChangeText={setPassword} secureTextEntry testID="password-input" />
-            </View>
-          </View>
-
-          {error ? <View style={styles.errorBox}><Ionicons name="alert-circle" size={16} color="#ef4444" /><Text style={styles.errorText}>{error}</Text></View> : null}
-          {success ? <View style={styles.successBox}><Ionicons name="checkmark-circle" size={16} color="#10b981" /><Text style={styles.successText}>{success}</Text></View> : null}
-
-          <TouchableOpacity style={[styles.submitBtn, loading && { opacity: 0.6 }]} onPress={handleSubmit} disabled={loading} testID="submit-btn">
-            {loading ? <ActivityIndicator size="small" color="#0a1628" /> : <Text style={styles.submitText}>{isLogin ? 'Logga in' : 'Skapa konto'}</Text>}
-          </TouchableOpacity>
-        </View>
-
-        <Text style={styles.infoText}>Ditt konto fungerar både på webben och i appen</Text>
-        <View style={{ height: 40 }} />
-      </ScrollView>
-    </SafeAreaView>
+function Field({ label, ...props }: TextInputProps & { label: string }) {
+  return (
+    <View style={styles.field}>
+      <Text style={text(15, 600)}>{label}</Text>
+      <TextInput style={[text(17), styles.input, css('field')]} aria-label={label} {...props} />
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#0a1628' },
-  scrollView: { flex: 1 },
-  header: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingHorizontal: 16, paddingTop: 16, paddingBottom: 12 },
-  backButton: { width: 40, height: 40, borderRadius: 10, backgroundColor: '#1e3a5f', alignItems: 'center', justifyContent: 'center' },
-  headerTitle: { color: '#fff', fontSize: 22, fontWeight: 'bold' },
-  toggleRow: { flexDirection: 'row', marginHorizontal: 16, marginBottom: 20, backgroundColor: '#0f172a', borderRadius: 10, padding: 4 },
-  toggleBtn: { flex: 1, paddingVertical: 10, borderRadius: 8, alignItems: 'center' },
-  toggleBtnActive: { backgroundColor: '#1e3a5f' },
-  toggleText: { color: '#6b7280', fontSize: 14, fontWeight: '600' },
-  toggleTextActive: { color: '#ffc107' },
-  formCard: { marginHorizontal: 16, backgroundColor: '#0f172a', borderRadius: 14, padding: 20, borderWidth: 1, borderColor: '#1e3a5f' },
-  inputGroup: { marginBottom: 18 },
-  inputLabel: { color: '#9ca3af', fontSize: 12, marginBottom: 8 },
-  inputRow: { flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: '#1e293b', borderRadius: 10, paddingHorizontal: 14 },
-  input: { flex: 1, color: '#fff', fontSize: 14, paddingVertical: 12 },
-  errorBox: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: '#1f1215', borderRadius: 8, padding: 12, marginBottom: 16, borderWidth: 1, borderColor: '#7f1d1d' },
-  errorText: { color: '#ef4444', fontSize: 13, flex: 1 },
-  successBox: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: '#0a2217', borderRadius: 8, padding: 12, marginBottom: 16, borderWidth: 1, borderColor: '#065f46' },
-  successText: { color: '#10b981', fontSize: 13, flex: 1 },
-  submitBtn: { backgroundColor: '#ffc107', borderRadius: 10, paddingVertical: 14, alignItems: 'center' },
-  submitText: { color: '#0a1628', fontSize: 15, fontWeight: 'bold' },
-  infoText: { color: '#6b7280', fontSize: 12, textAlign: 'center', marginTop: 16 },
-  profileCard: { marginHorizontal: 16, marginBottom: 20, backgroundColor: '#0f172a', borderRadius: 14, padding: 24, borderWidth: 1, borderColor: '#1e3a5f', alignItems: 'center' },
-  avatar: { width: 64, height: 64, borderRadius: 32, backgroundColor: '#1e3a5f', alignItems: 'center', justifyContent: 'center', marginBottom: 14 },
-  avatarText: { color: '#ffc107', fontSize: 26, fontWeight: 'bold' },
-  profileName: { color: '#fff', fontSize: 20, fontWeight: 'bold' },
-  profileEmail: { color: '#9ca3af', fontSize: 13, marginTop: 4 },
-  followedBadge: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 14, backgroundColor: '#1e293b', paddingHorizontal: 14, paddingVertical: 6, borderRadius: 20 },
-  followedCount: { color: '#ffc107', fontSize: 13, fontWeight: '600' },
-  logoutBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, marginHorizontal: 16, padding: 14, borderRadius: 12, borderWidth: 1, borderColor: '#7f1d1d' },
-  logoutText: { color: '#ef4444', fontSize: 14, fontWeight: '600' },
+  top: { gap: 12 },
+  button: { alignSelf: 'flex-start' },
+  switch: { flexDirection: 'row', borderRadius: 12, padding: 3, backgroundColor: colors.surface },
+  half: { flex: 1, minHeight: 44, alignItems: 'center', justifyContent: 'center', borderRadius: 10 },
+  chosen: { backgroundColor: colors.white },
+  field: { gap: 6 },
+  input: { height: 52, paddingHorizontal: 16, borderWidth: 2, borderColor: colors.ink, borderRadius: 14 },
 });

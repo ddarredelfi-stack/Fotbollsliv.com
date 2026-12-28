@@ -1,46 +1,32 @@
-import React from 'react';
-import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
 import { useQueryClient } from '@tanstack/react-query';
+import React from 'react';
+import { ActivityIndicator, StyleSheet, View } from 'react-native';
 import { errorMessage } from '../lib/errors';
+import { colors } from '../lib/theme';
+import { Button } from './Press';
+import { Paragraph } from './Texts';
 
 /** Shown instead of the data when it could not be loaded */
 export function ErrorState({ error }: { error: unknown }) {
   const queryClient = useQueryClient();
 
   return (
-    <View style={styles.container} testID="error-state">
-      <Ionicons name="cloud-offline-outline" size={40} color="#6b7280" />
-      <Text style={styles.text}>{errorMessage(error)}</Text>
-      <TouchableOpacity style={styles.button} onPress={() => queryClient.invalidateQueries()} testID="retry-btn">
-        <Text style={styles.buttonText}>Försök igen</Text>
-      </TouchableOpacity>
+    <View style={styles.box} role="alert" testID="error-state">
+      <Paragraph style={styles.text}>{errorMessage(error)}</Paragraph>
+      <Button title="Försök igen" filled onPress={() => queryClient.invalidateQueries()} testID="retry-btn" />
+    </View>
+  );
+}
+
+export function Loading() {
+  return (
+    <View style={styles.box}>
+      <ActivityIndicator color={colors.ink} aria-label="Laddar" />
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    alignItems: 'center',
-    paddingHorizontal: 32,
-    paddingVertical: 48,
-    gap: 16,
-  },
-  text: {
-    color: '#9ca3af',
-    fontSize: 15,
-    lineHeight: 22,
-    textAlign: 'center',
-  },
-  button: {
-    backgroundColor: '#ffc107',
-    paddingHorizontal: 20,
-    paddingVertical: 12,
-    borderRadius: 8,
-  },
-  buttonText: {
-    color: '#0a1628',
-    fontSize: 14,
-    fontWeight: 'bold',
-  },
+  box: { alignItems: 'center', paddingVertical: 48, paddingHorizontal: 20, gap: 16 },
+  text: { textAlign: 'center' },
 });

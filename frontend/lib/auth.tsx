@@ -1,7 +1,6 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { createContext, useContext, useEffect, useState } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import axios from 'axios';
-import { API_BASE } from './config';
+import { api } from './api';
 import { errorStatus } from './errors';
 
 interface User {
@@ -13,15 +12,14 @@ interface User {
 
 interface AuthContextType {
   user: User | null;
-  token: string | null;
-  loading: boolean;
+  /** Do we know which teams the user follows? Not before we have asked, or when the server does not answer. */
+  isKnown: boolean;
+  /** Somebody without an account can also follow teams. They are then only saved on this phone or computer. */
+  followed: string[];
+  follow: (teamId: string, on: boolean) => Promise<void>;
   login: (email: string, password: string) => Promise<void>;
   register: (email: string, password: string, name: string) => Promise<void>;
   logout: () => Promise<void>;
-  followTeam: (teamId: string) => Promise<void>;
-  unfollowTeam: (teamId: string) => Promise<void>;
-  isFollowing: (teamId: string) => boolean;
-  refreshUser: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextType>({} as AuthContextType);
@@ -30,85 +28,91 @@ export function useAuth() {
   return useContext(AuthContext);
 }
 
-function authHeaders(token: string | null) {
-  return token ? { 'X-Session-Token': token } : {};
-}
+const TOKEN_KEY = 'session_token';
+const FOLLOWED_KEY = 'followed_teams';
+
+const withTeam = (teams: string[], teamId: string, on: boolean) => [
+  ...teams.filter((id) => id !== teamId),
+  ...(on ? [teamId] : []),
+];
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [token, setToken] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [savedTeams, setSavedTeams] = useState<string[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
 
-  // Restore session on mount
+  const saveTeams = async (teams: string[]) => {
+    setSavedTeams(teams);
+    await AsyncStorage.setItem(FOLLOWED_KEY, JSON.stringify(teams));
+  };
+
+  // Restore what is saved when the app or the page opens
   useEffect(() => {
     (async () => {
       try {
-        const savedToken = await AsyncStorage.getItem('session_token');
+        setSavedTeams(JSON.parse((await AsyncStorage.getItem(FOLLOWED_KEY)) ?? '[]'));
+        const savedToken = await AsyncStorage.getItem(TOKEN_KEY);
         if (savedToken) {
           setToken(savedToken);
-          const res = await axios.get(`${API_BASE}/auth/me`, { headers: authHeaders(savedToken) });
-          setUser(res.data);
+          setUser(await api<User>('/auth/me', { token: savedToken }));
         }
       } catch (error) {
         // Only forget the session if the server says it is invalid. It may just be out of reach right now.
         if ([401, 403].includes(errorStatus(error) ?? 0)) {
-          await AsyncStorage.removeItem('session_token');
+          await AsyncStorage.removeItem(TOKEN_KEY);
           setToken(null);
         }
       } finally {
-        setLoading(false);
+        setIsLoading(false);
       }
     })();
   }, []);
 
   const login = async (email: string, password: string) => {
-    const res = await axios.post(`${API_BASE}/auth/login`, { email, password });
-    const sessionToken = res.data.session_token;
-    const userData = res.data.user;
-    if (!sessionToken) throw new Error('Ingen session mottagen');
-    await AsyncStorage.setItem('session_token', sessionToken);
-    setToken(sessionToken);
-    setUser(userData);
+    const session = await api<{ session_token: string; user: User }>('/auth/login', { body: { email, password } });
+    await AsyncStorage.setItem(TOKEN_KEY, session.session_token);
+    // Teams that were followed without an account come along to the account
+    const teams = [...session.user.followed_teams];
+    for (const teamId of savedTeams.filter((id) => !teams.includes(id))) {
+      await api('/user/follow-team', { body: { team_id: teamId }, token: session.session_token });
+      teams.push(teamId);
+    }
+    await saveTeams([]);
+    setToken(session.session_token);
+    setUser({ ...session.user, followed_teams: teams });
   };
 
   const register = async (email: string, password: string, name: string) => {
-    await axios.post(`${API_BASE}/auth/register`, { email, password, name });
+    await api('/auth/register', { body: { email, password, name } });
   };
 
   const logout = async () => {
-    await AsyncStorage.removeItem('session_token');
+    await AsyncStorage.removeItem(TOKEN_KEY);
     setUser(null);
     setToken(null);
     // The user is logged out here even if the server cannot be reached
-    axios.post(`${API_BASE}/auth/logout`, null, { headers: authHeaders(token) }).catch(() => {});
+    api('/auth/logout', { body: {}, token }).catch(() => {});
   };
 
-  const refreshUser = async () => {
-    if (!token) return;
-    try {
-      const res = await axios.get(`${API_BASE}/auth/me`, { headers: authHeaders(token) });
-      setUser(res.data);
-    } catch {}
-  };
-
-  const followTeam = async (teamId: string) => {
-    if (!token) throw new Error('Ej inloggad');
-    await axios.post(`${API_BASE}/user/follow-team`, { team_id: teamId }, { headers: authHeaders(token) });
-    await refreshUser();
-  };
-
-  const unfollowTeam = async (teamId: string) => {
-    if (!token) throw new Error('Ej inloggad');
-    await axios.post(`${API_BASE}/user/unfollow-team`, { team_id: teamId }, { headers: authHeaders(token) });
-    await refreshUser();
-  };
-
-  const isFollowing = (teamId: string) => {
-    return user?.followed_teams?.includes(teamId) || false;
+  const follow = async (teamId: string, on: boolean) => {
+    if (!user) return saveTeams(withTeam(savedTeams, teamId, on));
+    await api(`/user/${on ? 'follow' : 'unfollow'}-team`, { body: { team_id: teamId }, token });
+    setUser({ ...user, followed_teams: withTeam(user.followed_teams, teamId, on) });
   };
 
   return (
-    <AuthContext.Provider value={{ user, token, loading, login, register, logout, followTeam, unfollowTeam, isFollowing, refreshUser }}>
+    <AuthContext.Provider
+      value={{
+        user,
+        isKnown: !isLoading && (!!user || !token),
+        followed: user?.followed_teams ?? savedTeams,
+        follow,
+        login,
+        register,
+        logout,
+      }}
+    >
       {children}
     </AuthContext.Provider>
   );

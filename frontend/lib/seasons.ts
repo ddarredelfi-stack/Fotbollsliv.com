@@ -1,27 +1,31 @@
-import { useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
-import axios from 'axios';
-import { API_BASE } from './config';
+import { router, useGlobalSearchParams, useLocalSearchParams } from 'expo-router';
+import { Platform } from 'react-native';
+import { address, useApi } from './api';
+import { useWhenReady } from './navigation';
 
 /**
- * Which season to show. Until the user picks one, `selectedSeason` is undefined and the backend uses the latest
- * season with played matches. `season` is the year to show on screen (undefined until the backend has answered).
+ * Which season to show. It is in the address of the page (?season=2025), so that a link shows the same thing to everybody.
+ * `chosen` is what to ask the server for: undefined means the latest season with played matches. `season` is the year to
+ * show on the screen, and `latest` is the year that is shown when nobody has chosen.
  */
-export function useSeasons() {
-  const [selectedSeason, setSelectedSeason] = useState<number>();
-  const { data } = useQuery({
-    queryKey: ['seasons'],
-    queryFn: async () => {
-      const res = await axios.get(`${API_BASE}/seasons`);
-      return res.data as { seasons: number[]; default_season: number };
-    },
-  });
+export function useSeason() {
+  // On the web the header needs it too, and it is outside of the page
+  const inPage = useLocalSearchParams<{ season?: string }>();
+  const anywhere = useGlobalSearchParams<{ season?: string }>();
+  const { season } = Platform.OS === 'web' ? anywhere : inPage;
+  const inAddress = useWhenReady(Number(season) || undefined);
+  const { data } = useApi<{ seasons: number[]; default_season: number }>('/seasons');
+  const chosen = inAddress === data?.default_season ? undefined : inAddress;
 
   return {
-    season: selectedSeason ?? data?.default_season,
+    chosen,
+    season: chosen ?? data?.default_season,
+    latest: data?.default_season,
     seasons: data?.seasons ?? [],
-    selectedSeason,
-    setSelectedSeason,
+    choose: (year: number) =>
+      router.setParams({ season: year === data?.default_season ? undefined : String(year) }),
+    /** A link to a page that shows the same season */
+    linkTo: (path: string) => address(path, { season: chosen }),
   };
 }
 
@@ -36,13 +40,9 @@ const STANDARD_MULTIPLIERS: Record<string, number> = {
  * are for all divisions in Sweden, also those that we have no results for.
  */
 export function useDivisions(season?: number) {
-  const { data } = useQuery({
-    queryKey: ['divisions', season],
-    queryFn: async () => {
-      const res = await axios.get(`${API_BASE}/divisions`, { params: { season } });
-      return res.data as { divisions: string[]; scorer_divisions: string[]; multipliers: Record<string, number> };
-    },
-  });
+  const { data } = useApi<{ divisions: string[]; scorer_divisions: string[]; multipliers: Record<string, number> }>(
+    '/divisions', { season }
+  );
 
   return {
     divisions: data?.divisions ?? [],

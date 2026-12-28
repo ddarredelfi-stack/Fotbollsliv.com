@@ -4,6 +4,8 @@ WORKDIR /app
 COPY package.json yarn.lock ./
 RUN yarn install --frozen-lockfile
 COPY . .
+# The address of the site, for search engines and pictures of shared links. It becomes a part of the pages.
+ARG EXPO_PUBLIC_SITE_URL
 RUN npx expo export --platform web
 
 FROM nginx:stable-alpine

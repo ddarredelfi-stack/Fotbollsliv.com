@@ -1,260 +1,143 @@
 import React from 'react';
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Linking } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
-import { Ionicons } from '@expo/vector-icons';
-import { useQuery } from '@tanstack/react-query';
-import { router } from 'expo-router';
-import axios from 'axios';
-import { API_BASE } from '../lib/config';
-import { decimal } from '../lib/format';
-import { goBack } from '../lib/navigation';
-import { useDivisions, useSeasons } from '../lib/seasons';
+import { StyleSheet, Text, View } from 'react-native';
+import { Icon } from '../components/Icon';
+import { Later } from '../components/Later';
+import { Page } from '../components/Page';
+import { Button, Press } from '../components/Press';
+import { Card, Intro, Paragraph, SectionTitle, Title } from '../components/Texts';
+import { useApi } from '../lib/api';
+import { divisionName, number } from '../lib/format';
+import { useDivisions, useSeason } from '../lib/seasons';
+import { colors, css, text } from '../lib/theme';
 
-function FeatureCard({ icon, title, desc }: { icon: string; title: string; desc: string }) {
+export default function AboutScreen() {
+  const { season } = useSeason();
+  const { multipliers, divisions } = useDivisions();
+  const { data: stats } = useApi<{
+    total_teams: number; division_counts: Record<string, number>; sources: string[];
+  }>('/stats');
+
   return (
-    <View style={styles.featureCard}>
-      <Ionicons name={icon as any} size={22} color="#ffc107" />
-      <Text style={styles.featureTitle}>{title}</Text>
-      <Text style={styles.featureDesc}>{desc}</Text>
+    <Page
+      title="Om Fotbollsliv: så räknar vi"
+      description="Så blir alla svenska herrlag jämförbara: poängen gånger seriens vikt. Här står vikterna, vilka serier som är med och varifrån resultaten kommer."
+    >
+      <View style={[styles.top, css('text')]}>
+        <Title>Om Fotbollsliv</Title>
+        <Intro>Alla svenska herrlag i en gemensam tabell, vilken serie de än spelar i.</Intro>
+      </View>
+
+      <View style={[styles.part, css('text')]}>
+        <SectionTitle>Varför?</SectionTitle>
+        <Paragraph>
+          Alla klubbar förtjänar en plats på kartan, både storlagen i Allsvenskan och klubben där du bor. Fotboll är mer än
+          toppen av pyramiden. I en gemensam tabell syns också laget som vinner nästan allt i division 2.
+        </Paragraph>
+      </View>
+
+      <Later style={styles.later}>
+        <View style={[styles.part, css('text')]}>
+          <SectionTitle>Så räknar vi</SectionTitle>
+          <Paragraph>
+            Ett lag får poäng som i en vanlig serie: tre för en vinst och en för oavgjort. Sedan multiplicerar vi med seriens
+            vikt, eftersom motståndet är tuffare högre upp. Skillnaderna är måttliga, så ett lag som dominerar i Ettan kan gå
+            förbi ett lag i mitten av Allsvenskan.
+          </Paragraph>
+          <Card style={styles.formula}>
+            <Text style={text(17, 600)}>Viktade poäng = (vinster × 3 + oavgjorda × 1) × seriens vikt</Text>
+          </Card>
+          <View role="table" aria-label="Seriernas vikter">
+            <Row isHeader cells={['Nivå', 'Serie', 'Vikt', 'Vinst', 'Oavgjort']} />
+            {Object.entries(multipliers).map(([division, weight], i) => (
+              <Row
+                key={division}
+                isMuted={!!divisions.length && !divisions.includes(division)}
+                cells={[`${i + 1}`, divisionName(division), number(weight), number(3 * weight), number(weight)]}
+              />
+            ))}
+          </View>
+          <Paragraph>
+            En vinst i Allsvenskan ger alltså {number(3 * multipliers.Allsvenskan)} viktade poäng, och en vinst i division 3
+            ger {number(3 * multipliers['Division 3'])}. Serierna i grått är inte med än.
+          </Paragraph>
+        </View>
+
+        <View style={[styles.part, css('text')]}>
+          <SectionTitle>Lagen {season}</SectionTitle>
+          <View role="table" aria-label={`Antal lag ${season}`}>
+            {stats && divisions.map((division) => (
+              <Row key={division} cells={[divisionName(division), `${stats.division_counts[division]} lag`]} />
+            ))}
+            {stats && <Row isBold cells={['Totalt', `${number(stats.total_teams)} lag`]} />}
+          </View>
+          <Paragraph>
+            Serierna längre ner saknas än så länge. Vi lägger till dem när vi har en källa som vi får använda.
+          </Paragraph>
+        </View>
+
+        <View style={[styles.part, css('text')]}>
+          <SectionTitle>Källor</SectionTitle>
+          <Paragraph>
+            Resultaten {season} kommer från artiklarna här under, på svenska Wikipedia. Halsdukarnas färger kommer oftast från
+            klubbarnas egna artiklar där, och annars från deras matchtröjor. Texterna på Wikipedia har licensen CC BY-SA 4.0.
+          </Paragraph>
+          <View>
+            {stats?.sources.map((url) => (
+              <Press key={url} href={url} style={[styles.row, styles.line]} testID="om-source">
+                <Text style={[text(16, 500), styles.first, css('hover')]}>
+                  {decodeURIComponent(url.split('/').pop()!).replace(/_/g, ' ')}
+                </Text>
+                <Icon name="external" size={18} color={colors.muted} />
+              </Press>
+            ))}
+          </View>
+        </View>
+
+        <Card style={css('text')}>
+          <SectionTitle>Saknas ditt lag, eller är något fel?</SectionTitle>
+          <Paragraph>Skriv till oss, så rättar vi det.</Paragraph>
+          <View style={styles.buttons}>
+            <Button title="Kontakta oss" filled href="/kontakt" testID="om-contact-btn" />
+            <Button title="Se tabellen" href="/tabell" testID="om-table-btn" />
+          </View>
+        </Card>
+      </Later>
+    </Page>
+  );
+}
+
+/** The second cell is the widest, or the first if there are only two */
+function Row({ cells, isHeader, isBold, isMuted }: {
+  cells: string[]; isHeader?: boolean; isBold?: boolean; isMuted?: boolean;
+}) {
+  const widest = cells.length > 2 ? 1 : 0;
+  return (
+    <View role="row" style={[styles.row, !isHeader && styles.line]}>
+      {cells.map((cell, i) => (
+        <Text
+          key={i}
+          role={(isHeader ? 'columnheader' : 'cell') as 'cell'}
+          style={[
+            text(isHeader ? 13 : 16, isBold || (i === widest && !isHeader) ? 600 : 400, isHeader || isMuted ? colors.muted : colors.ink),
+            i === widest ? styles.first : i < widest ? styles.level : styles.number,
+          ]}
+        >
+          {cell}
+        </Text>
+      ))}
     </View>
   );
 }
 
-export default function OmScreen() {
-  const { season } = useSeasons();
-  const { multipliers } = useDivisions();
-  const { data: statsData } = useQuery({
-    queryKey: ['stats', undefined],
-    queryFn: async () => {
-      const response = await axios.get(`${API_BASE}/stats`);
-      return response.data;
-    },
-  });
-  const divisions: string[] = statsData?.division_names ?? [];
-  const sources: string[] = statsData?.sources ?? [];
-
-  return (
-    <SafeAreaView style={styles.container} edges={['top']}>
-      <ScrollView style={styles.scrollView} showsVerticalScrollIndicator={false}>
-        <View style={styles.header}>
-          <TouchableOpacity style={styles.backButton} onPress={goBack} testID="om-back-btn">
-            <Ionicons name="arrow-back" size={22} color="#fff" />
-          </TouchableOpacity>
-          <Text style={styles.headerTitle}>Om Fotbollsliv</Text>
-        </View>
-
-        {/* Intro */}
-        <View style={styles.introCard}>
-          <Text style={styles.introText}>
-            En unik super-maratontabell som rankar svenska herrfotbollsklubbar i en gemensam tabell — oavsett division.
-          </Text>
-        </View>
-
-        {/* Features Grid */}
-        <View style={styles.featuresGrid}>
-          <FeatureCard icon="shield-checkmark-outline" title="Riktig data" desc="Tabeller och skytteliga från svenska Wikipedia" />
-          <FeatureCard icon="scale-outline" title="Viktade poäng" desc="Rättvist system som belönar alla nivåer" />
-          <FeatureCard icon="calendar-outline" title="Flera säsonger" desc="Se tabellen och skytteligan för tidigare år" />
-          <FeatureCard icon="layers-outline" title="Flera divisioner" desc="Från Allsvenskan och nedåt — målet är hela seriesystemet" />
-        </View>
-
-        {/* Vision */}
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Vår vision</Text>
-          <Text style={styles.bodyText}>
-            Fotbollsliv skapades för att ge <Text style={styles.bold}>alla svenska fotbollsklubbar</Text> en plats på kartan. Oavsett om du hejar på ett Allsvenskt storlag eller en lokal Division 3-klubb, förtjänar ditt lag att synas.
-          </Text>
-          <Text style={[styles.bodyText, { marginTop: 10 }]}>
-            Vi tror att fotboll handlar om mer än bara toppen av pyramiden. Genom att samla alla lag i en gemensam ranking skapar vi en unik överblick av svensk herrfotboll.
-          </Text>
-        </View>
-
-        {/* How it works */}
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Hur det fungerar</Text>
-          <Text style={styles.bodyText}>
-            Till skillnad från en vanlig serietabell tar vår maratontabell hänsyn till vilken division laget spelar i genom ett <Text style={styles.bold}>viktningssystem</Text>.
-          </Text>
-          <Text style={[styles.bodyText, { marginTop: 10 }]}>
-            Ett lag i Allsvenskan får lite mer poäng per vinst än ett lag i lägre divisioner — men skillnaden är måttlig. Det innebär att ett framgångsrikt Division 1-lag kan klättra högre än ett medelmåttigt Allsvenskt lag!
-          </Text>
-        </View>
-
-        {/* Formula */}
-        <View style={styles.formulaCard}>
-          <Text style={styles.formulaLabel}>Poängsystemet</Text>
-          <Text style={styles.formulaText}>Viktade Poäng = (Vinster × 3 + Oavgjorda × 1) × Multiplikator</Text>
-        </View>
-
-        {/* Multiplier Table */}
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Divisionsmultiplikatorer</Text>
-          <View style={styles.table}>
-            <View style={styles.tableHeaderRow}>
-              <Text style={[styles.tableHeader, { flex: 0.5 }]}>Nivå</Text>
-              <Text style={[styles.tableHeader, { flex: 1.5 }]}>Division</Text>
-              <Text style={[styles.tableHeader, { flex: 0.8 }]}>Mult.</Text>
-              <Text style={[styles.tableHeader, { flex: 0.7 }]}>Vinst</Text>
-              <Text style={[styles.tableHeader, { flex: 0.7 }]}>Oavg.</Text>
-            </View>
-            {Object.entries(multipliers).map(([division, multiplier], index) => (
-              <View key={division} style={[styles.tableRow, index < 2 && styles.tableRowHighlight]}>
-                <Text style={[styles.tableCell, { flex: 0.5 }]}>{index + 1}</Text>
-                <View style={{ flex: 1.5, flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-                  <Text style={styles.tableCell}>{division}</Text>
-                  {index === 0 && <Text style={styles.tableBadge}>Högst</Text>}
-                </View>
-                <Text style={[styles.tableCell, styles.tableCellBold, { flex: 0.8 }]}>×{decimal(multiplier)}</Text>
-                <Text style={[styles.tableCell, { flex: 0.7, color: '#10b981' }]}>{decimal(multiplier * 3)}</Text>
-                <Text style={[styles.tableCell, { flex: 0.7, color: '#f59e0b' }]}>{decimal(multiplier)}</Text>
-              </View>
-            ))}
-          </View>
-
-          <View style={styles.exampleCard}>
-            <Ionicons name="bulb-outline" size={16} color="#ffc107" />
-            <Text style={styles.exampleText}>
-              <Text style={styles.bold}>Exempel:</Text> En vinst i Allsvenskan ger {decimal(multipliers.Allsvenskan * 3)} VP medan en vinst i Division 3 ger {decimal(multipliers['Division 3'] * 3)} VP. Lag i lägre divisioner kan nå höga placeringar genom många segrar.
-            </Text>
-          </View>
-        </View>
-
-        {/* Data Coverage */}
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Datatäckning {season}</Text>
-          <Text style={styles.bodyText}>
-            Divisioner längre ner i seriesystemet saknas än så länge. Vi lägger till dem när vi har en källa som vi får använda.
-          </Text>
-          <Text style={[styles.subsectionTitle, { marginTop: 16 }]}>Aktiva divisioner</Text>
-          {divisions.map((division) => (
-            <View key={division} style={styles.divisionRow}>
-              <Text style={styles.divisionName}>{division}</Text>
-              <Text style={styles.divisionTeams}>{statsData.division_counts[division]} lag</Text>
-            </View>
-          ))}
-          <View style={styles.totalRow}>
-            <Text style={styles.totalLabel}>Totalt</Text>
-            <Text style={styles.totalValue}>{statsData?.total_teams.toLocaleString('sv-SE') ?? '-'} lag</Text>
-          </View>
-
-          <Text style={[styles.subsectionTitle, { marginTop: 20 }]}>Källor</Text>
-          {sources.map((url) => (
-            <TouchableOpacity key={url} style={styles.divisionRow} onPress={() => Linking.openURL(url)} testID="om-source">
-              <Text style={[styles.divisionName, { flex: 1 }]}>{decodeURIComponent(url.split('/').pop()!).replace(/_/g, ' ')}</Text>
-              <Ionicons name="open-outline" size={16} color="#6b7280" />
-            </TouchableOpacity>
-          ))}
-          <Text style={{ color: '#6b7280', fontSize: 12, marginTop: 10, lineHeight: 18 }}>
-            Artiklarna finns på svenska Wikipedia och har licensen CC BY-SA 4.0
-          </Text>
-        </View>
-
-        {/* CTA */}
-        <View style={styles.ctaCard}>
-          <Text style={styles.ctaTitle}>Har du frågor eller feedback?</Text>
-          <Text style={styles.ctaText}>Saknas ditt lag? Hittat ett fel? Vi vill gärna höra från dig!</Text>
-          <View style={styles.ctaButtons}>
-            <TouchableOpacity style={styles.ctaPrimary} onPress={() => router.push('/kontakt')} testID="om-contact-btn">
-              <Ionicons name="mail-outline" size={16} color="#0a1628" />
-              <Text style={styles.ctaPrimaryText}>Kontakta oss</Text>
-            </TouchableOpacity>
-            <TouchableOpacity style={styles.ctaSecondary} onPress={() => router.navigate('/(tabs)/tabell')} testID="om-table-btn">
-              <Text style={styles.ctaSecondaryText}>Utforska tabellen</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-
-        <View style={{ height: 40 }} />
-      </ScrollView>
-    </SafeAreaView>
-  );
-}
-
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#0a1628' },
-  scrollView: { flex: 1 },
-  header: {
-    flexDirection: 'row', alignItems: 'center', gap: 14,
-    paddingHorizontal: 16, paddingTop: 16, paddingBottom: 12,
-  },
-  backButton: {
-    width: 40, height: 40, borderRadius: 10,
-    backgroundColor: '#1e3a5f', alignItems: 'center', justifyContent: 'center',
-  },
-  headerTitle: { color: '#fff', fontSize: 22, fontWeight: 'bold' },
-  introCard: {
-    marginHorizontal: 16, marginBottom: 20,
-    backgroundColor: '#0f172a', borderRadius: 14, padding: 18,
-    borderWidth: 1, borderColor: '#1e3a5f',
-  },
-  introText: { color: '#d1d5db', fontSize: 15, lineHeight: 23 },
-  featuresGrid: {
-    flexDirection: 'row', flexWrap: 'wrap', gap: 10,
-    paddingHorizontal: 16, marginBottom: 20,
-  },
-  featureCard: {
-    backgroundColor: '#0f172a', borderRadius: 12, padding: 14,
-    width: '47%', flexGrow: 1, borderWidth: 1, borderColor: '#1e3a5f', gap: 6,
-  },
-  featureTitle: { color: '#fff', fontSize: 13, fontWeight: '700' },
-  featureDesc: { color: '#9ca3af', fontSize: 11, lineHeight: 16 },
-  section: {
-    marginHorizontal: 16, marginBottom: 20,
-    backgroundColor: '#0f172a', borderRadius: 14, padding: 18,
-    borderWidth: 1, borderColor: '#1e3a5f',
-  },
-  sectionTitle: {
-    color: '#ffc107', fontSize: 16, fontWeight: 'bold', marginBottom: 12,
-  },
-  subsectionTitle: { color: '#fff', fontSize: 14, fontWeight: '600', marginBottom: 10 },
-  bodyText: { color: '#d1d5db', fontSize: 14, lineHeight: 22 },
-  bold: { fontWeight: '700', color: '#fff' },
-  formulaCard: {
-    marginHorizontal: 16, marginBottom: 20,
-    backgroundColor: '#1e3a5f', borderRadius: 12, padding: 16, alignItems: 'center',
-  },
-  formulaLabel: { color: '#9ca3af', fontSize: 11, fontWeight: '600', letterSpacing: 1, marginBottom: 8 },
-  formulaText: { color: '#ffc107', fontSize: 13, fontWeight: '600', textAlign: 'center' },
-  table: { marginTop: 4 },
-  tableHeaderRow: { flexDirection: 'row', paddingVertical: 8, borderBottomWidth: 1, borderColor: '#1e3a5f' },
-  tableHeader: { color: '#6b7280', fontSize: 10, fontWeight: '600', textTransform: 'uppercase' },
-  tableRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: 9, borderBottomWidth: 1, borderColor: '#0a1628' },
-  tableRowHighlight: { backgroundColor: '#1e293b', borderRadius: 6, marginHorizontal: -4, paddingHorizontal: 4 },
-  tableCell: { color: '#d1d5db', fontSize: 12 },
-  tableCellBold: { color: '#fff', fontWeight: '700' },
-  tableBadge: { backgroundColor: '#ffc10720', color: '#ffc107', fontSize: 9, fontWeight: '700', paddingHorizontal: 5, paddingVertical: 1, borderRadius: 3, overflow: 'hidden' },
-  exampleCard: {
-    flexDirection: 'row', gap: 10, backgroundColor: '#1e293b',
-    borderRadius: 8, padding: 12, marginTop: 14,
-  },
-  exampleText: { color: '#9ca3af', fontSize: 12, lineHeight: 18, flex: 1 },
-  divisionRow: {
-    flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center',
-    paddingVertical: 10, borderBottomWidth: 1, borderColor: '#1e293b',
-  },
-  divisionName: { color: '#d1d5db', fontSize: 14 },
-  divisionTeams: { color: '#ffc107', fontSize: 14, fontWeight: '600' },
-  totalRow: {
-    flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center',
-    paddingVertical: 12, marginTop: 4,
-  },
-  totalLabel: { color: '#fff', fontSize: 15, fontWeight: 'bold' },
-  totalValue: { color: '#ffc107', fontSize: 15, fontWeight: 'bold' },
-  ctaCard: {
-    marginHorizontal: 16, marginBottom: 20,
-    backgroundColor: '#1e3a5f', borderRadius: 14, padding: 20, alignItems: 'center',
-  },
-  ctaTitle: { color: '#fff', fontSize: 16, fontWeight: 'bold', marginBottom: 6, textAlign: 'center' },
-  ctaText: { color: '#9ca3af', fontSize: 13, textAlign: 'center', marginBottom: 16 },
-  ctaButtons: { flexDirection: 'row', gap: 10 },
-  ctaPrimary: {
-    flexDirection: 'row', alignItems: 'center', gap: 6,
-    backgroundColor: '#ffc107', paddingHorizontal: 16, paddingVertical: 10, borderRadius: 8,
-  },
-  ctaPrimaryText: { color: '#0a1628', fontSize: 13, fontWeight: '700' },
-  ctaSecondary: {
-    paddingHorizontal: 16, paddingVertical: 10, borderRadius: 8,
-    borderWidth: 1, borderColor: '#ffc107',
-  },
-  ctaSecondaryText: { color: '#ffc107', fontSize: 13, fontWeight: '600' },
+  top: { gap: 8 },
+  later: { gap: 40 },
+  part: { gap: 12 },
+  formula: { paddingVertical: 20 },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 44 },
+  line: { borderTopWidth: 1, borderTopColor: colors.line },
+  level: { width: 36 },
+  first: { flex: 1 },
+  number: { width: 64, textAlign: 'right', fontVariant: ['tabular-nums'] },
+  buttons: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginTop: 6 },
 });

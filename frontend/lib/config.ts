@@ -9,3 +9,6 @@ if (Platform.OS !== 'web' && !BACKEND_URL) {
 }
 
 export const API_BASE = `${BACKEND_URL}/api`;
+
+// The address of the site itself, for search engines and for links that somebody shares. In the apps it is the backend's.
+export const SITE_URL = (process.env.EXPO_PUBLIC_SITE_URL || BACKEND_URL).replace(/\/+$/, '');

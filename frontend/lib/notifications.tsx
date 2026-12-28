@@ -4,10 +4,12 @@ import * as Notifications from 'expo-notifications';
 import * as Device from 'expo-device';
 import Constants from 'expo-constants';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import axios from 'axios';
-import { API_BASE } from './config';
+import { api } from './api';
 import { useAuth } from './auth';
 import { errorMessage } from './errors';
+
+/** False in notifications.web.tsx, which the site has instead of this file */
+export const canNotify = true;
 
 Notifications.setNotificationHandler({
   handleNotification: async () => ({
@@ -19,31 +21,23 @@ Notifications.setNotificationHandler({
 });
 
 interface NotificationContextType {
-  pushToken: string | null;
   notificationsEnabled: boolean;
   /** Returns the reason, to show the user, if it did not work */
   toggleNotifications: () => Promise<string | undefined>;
-  checkForUpdates: () => Promise<any[]>;
 }
 
 const NotificationContext = createContext<NotificationContextType>({
-  pushToken: null,
   notificationsEnabled: false,
   toggleNotifications: async () => undefined,
-  checkForUpdates: async () => [],
 });
 
 export const useNotifications = () => useContext(NotificationContext);
 
 const TURNED_OFF_KEY = 'notifications_turned_off';
-const DEVICE_ID_KEY = 'device_id';
 
 /** Returns either the push token or the problem to show the user */
 async function registerForPushNotifications(): Promise<{ token?: string; problem?: string }> {
   try {
-    if (Platform.OS === 'web') {
-      return { problem: 'Push-notiser finns bara i mobilappen.' };
-    }
     if (!Device.isDevice) {
       return { problem: 'Push-notiser fungerar bara på en riktig telefon.' };
     }
@@ -76,20 +70,10 @@ async function registerForPushNotifications(): Promise<{ token?: string; problem
   }
 }
 
-/** Lets the server remember what this particular device has already been told */
-async function getDeviceId(): Promise<string> {
-  let id = await AsyncStorage.getItem(DEVICE_ID_KEY);
-  if (!id) {
-    id = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
-    await AsyncStorage.setItem(DEVICE_ID_KEY, id);
-  }
-  return id;
-}
-
 export function NotificationProvider({ children }: { children: React.ReactNode }) {
   const [pushToken, setPushToken] = useState<string | null>(null);
   const [notificationsEnabled, setNotificationsEnabled] = useState(false);
-  const { user, token: sessionToken, loading } = useAuth();
+  const { followed, isKnown } = useAuth();
 
   const enable = useCallback(async () => {
     const { token, problem } = await registerForPushNotifications();
@@ -106,17 +90,13 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
     });
   }, [enable]);
 
-  // Register token + followed teams, again when they change. Not while the account is unknown (still loading, or the
-  // server did not answer), since that would look like the user follows no teams.
-  const accountKnown = !loading && (!!user || !sessionToken);
+  // Register token + followed teams, again when they change. Not while the account is unknown, since that would look like
+  // the user follows no teams.
   useEffect(() => {
-    if (notificationsEnabled && accountKnown) {
-      axios.post(`${API_BASE}/notifications/register`, {
-        push_token: pushToken,
-        team_ids: user?.followed_teams || [],
-      }).catch(() => {});
+    if (notificationsEnabled && isKnown) {
+      api('/notifications/register', { body: { push_token: pushToken, team_ids: followed } }).catch(() => {});
     }
-  }, [pushToken, notificationsEnabled, accountKnown, user?.followed_teams]);
+  }, [pushToken, notificationsEnabled, isKnown, followed]);
 
   const toggleNotifications = useCallback(async () => {
     if (!notificationsEnabled) {
@@ -124,46 +104,16 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
       return enable();
     }
     try {
-      await axios.post(`${API_BASE}/notifications/update-teams`, {
-        push_token: pushToken,
-        team_ids: user?.followed_teams || [],
-        enabled: false,
-      });
+      await api('/notifications/update-teams', { body: { push_token: pushToken, team_ids: followed, enabled: false } });
     } catch (error) {
       return errorMessage(error);
     }
     setNotificationsEnabled(false);
     await AsyncStorage.setItem(TURNED_OFF_KEY, 'true');
-  }, [notificationsEnabled, enable, pushToken, user?.followed_teams]);
-
-  const checkForUpdates = useCallback(async () => {
-    const teamIds = user?.followed_teams || [];
-    if (!teamIds.length) return [];
-
-    const resp = await axios.post(`${API_BASE}/notifications/check-updates`, {
-      push_token: await getDeviceId(),
-      team_ids: teamIds,
-    });
-    const updates = resp.data?.updates || [];
-
-    // Show local notification for each update. Never enabled on web, where it is not possible.
-    if (notificationsEnabled) {
-      for (const update of updates) {
-        await Notifications.scheduleNotificationAsync({
-          content: {
-            title: update.title,
-            body: update.body,
-            data: { team_name: update.team_name },
-          },
-          trigger: null, // Immediate
-        });
-      }
-    }
-    return updates;
-  }, [user?.followed_teams, notificationsEnabled]);
+  }, [notificationsEnabled, enable, pushToken, followed]);
 
   return (
-    <NotificationContext.Provider value={{ pushToken, notificationsEnabled, toggleNotifications, checkForUpdates }}>
+    <NotificationContext.Provider value={{ notificationsEnabled, toggleNotifications }}>
       {children}
     </NotificationContext.Provider>
   );
