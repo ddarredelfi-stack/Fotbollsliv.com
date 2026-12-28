@@ -33,8 +33,8 @@ export function Page({ title, description, image = '/api/share.png', isHidden, f
         <meta name="description" content={description} />
         <meta property="og:title" content={title} />
         <meta property="og:description" content={description} />
-        {!!SITE_URL && <meta property="og:url" content={url} />}
         {!!SITE_URL && <meta property="og:image" content={SITE_URL + image} />}
+        {!!SITE_URL && !isHidden && <meta property="og:url" content={url} />}
         {!!SITE_URL && !isHidden && <link rel="canonical" href={url} />}
         {isHidden && <meta name="robots" content="noindex" />}
         {facts && (
