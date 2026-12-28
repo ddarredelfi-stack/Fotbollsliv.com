@@ -32,6 +32,10 @@ CHECKS = [
     ("Login required", "/api/auth/me", 401, lambda data: data["detail"]),
     ("Automations need a key", "/api/cron/tick", 401, lambda data: data["detail"]),
     ("Admin panel", "/admin/unknown-page", 404, lambda page: "Adminpanel" in page),
+    ("Page of a team", "/api/teams/aik", 200, lambda data: data["team"]["team_name"] == "AIK" and data["neighbours"]),
+    ("Picture of a team", "/api/share/aik.png", 200, lambda picture: picture.startswith(b"\x89PNG")),
+    ("Robots", "/robots.txt", 200, lambda text: "Sitemap: https://" in text or "localhost" in BASE_URL),
+    ("Sitemap", "/sitemap.xml", 200, lambda text: "/lag/aik</loc>" in text),
 ]
 
 
@@ -42,8 +46,10 @@ def get(path):
     except urllib.error.HTTPError as error:
         response = error
     with response:
-        body = response.read().decode()
-        return response.status, json.loads(body) if "json" in response.headers["Content-Type"] else body
+        body, content_type = response.read(), response.headers["Content-Type"]
+        if "json" in content_type:
+            return response.status, json.loads(body)
+        return response.status, body if content_type.startswith("image/") else body.decode()
 
 
 failed = 0

@@ -1,7 +1,10 @@
 """
 Checks the files in data/. Run these tests after every change there.
 """
+import subprocess
+import sys
 from datetime import datetime
+from pathlib import Path
 
 import pytest
 
@@ -54,3 +57,10 @@ def test_a_team_does_not_move():
     for season in content.files.seasons:
         for team in content.get_entries("teams", season):
             assert counties.setdefault(team["team_name"], team["county"]) == team["county"]
+
+
+def test_the_data_of_the_pages_is_up_to_date():
+    """The site is built with frontend/data/pages.json. If this fails: run python page_data.py"""
+    # In a process of its own, without the made-up season
+    script = "import page_data; assert page_data.FILE.read_text('utf-8') == page_data.as_text(page_data.answers())"
+    subprocess.run([sys.executable, "-c", script], cwd=Path(__file__).parent.parent, check=True)

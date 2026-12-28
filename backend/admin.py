@@ -198,11 +198,21 @@ async def find_todos(db) -> List[Todo]:
                               "/admin/nyheter"))
 
     season = max(content.current.results)
-    missing = [team["team_name"] for team in content.current.results[season]["teams"] if not team["county"]]
-    if missing:
-        names = ", ".join(missing[:3]) + (f" och {len(missing) - 3} till" if len(missing) > 3 else "")
-        todos.append(Todo(f"Län saknas för {names}", "Tabeller", f"/admin/tabeller/{season}"))
+    for what, names in find_missing(season).items():
+        if names:
+            text = ", ".join(names[:3]) + (f" och {len(names) - 3} till" if len(names) > 3 else "")
+            todos.append(Todo(f"{what} saknas för {text}", "Tabeller", f"/admin/tabeller/{season}"))
     return todos
+
+
+def find_missing(season: int) -> dict[str, List[str]]:
+    """The names of the teams that somebody has to choose something for"""
+    teams = content.current.results[season]["teams"]
+    return {
+        "Län": [team["team_name"] for team in teams if not team["county"]],
+        "Färger": [team["team_name"] for team in teams
+                   if content.make_team_id(team["team_name"]) not in content.current.colors],
+    }
 
 
 # --- Who is using the panel ---

@@ -2,6 +2,7 @@
 import logging
 import math
 import random
+from collections import Counter
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from typing import List, Optional
@@ -18,8 +19,9 @@ import automation
 import content
 import news
 import notifications
+import sharing
 from config import CORS_ORIGINS, CRON_SECRET, STOCKHOLM
-from content import default_season, divisions_of, get_entries, normalize_name, season_param
+from content import default_season, divisions_of, get_entries, make_team_id, normalize_name, season_param
 from database import find_db, get_db, mongo_client
 
 logging.basicConfig(level=logging.INFO)
@@ -93,10 +95,14 @@ async def get_marathon_table(
 
 
 @api_router.get("/top-scorers", dependencies=[Depends(cache_in_cdn)])
-async def get_top_scorers(division: Optional[str] = None, season: int = Depends(season_param)):
+async def get_top_scorers(
+    division: Optional[str] = None,
+    limit: Optional[int] = Query(None, ge=1),
+    season: int = Depends(season_param)
+):
     players = get_entries("players", season, division)
     return {
-        "players": players,
+        "players": players[:limit],
         "total": len(players),
         "computed_stats": {
             "total_scorers": len(players),
@@ -179,6 +185,10 @@ async def get_stats(season: int = Depends(season_param)):
         default=None,
     )
 
+    # The team that has climbed the most since last year
+    climbers = [e for e in entries if e["last_rank"] and e["last_rank"] > e["rank"] and e["matches_played"] > 5]
+    climber = max(climbers, key=lambda e: e["last_rank"] - e["rank"], default=None)
+
     # Same random team for everyone, all week
     year, week, _ = datetime.now(timezone.utc).isocalendar()
     by_name = sorted(entries, key=lambda e: e.get("team_name", ""))
@@ -190,7 +200,11 @@ async def get_stats(season: int = Depends(season_param)):
         if not t:
             return None
         return {
+            "team_id": t.get("team_id"),
             "team_name": t.get("team_name"),
+            "colors": t.get("colors"),
+            "rank": t.get("rank"),
+            "last_rank": t.get("last_rank"),
             "division": t.get("division"),
             "goals_for": t.get("goals_for"),
             "goals_against": t.get("goals_against"),
@@ -219,6 +233,7 @@ async def get_stats(season: int = Depends(season_param)):
         "best_defense_team": safe_team(best_defense_team),
         "best_goal_diff_team": safe_team(best_goal_diff_team),
         "best_win_pct_team": safe_team(best_win_pct_team),
+        "climber": safe_team(climber),
         "week": week,
         "weekly_team": safe_team(weekly_team),
         "sources": content.current.seasons[season]["sources"] if season in content.current.seasons else [],
@@ -248,8 +263,9 @@ async def search_teams(
 
 
 def find_team(entries: List[dict], name: str) -> dict:
+    """"name" can also be the id of the team"""
     for e in entries:
-        if normalize_name(e["team_name"]) == normalize_name(name):
+        if e["team_id"] == make_team_id(name):
             return e
     raise HTTPException(404, f"Lag '{name}' hittades inte")
 
@@ -260,6 +276,56 @@ async def get_team(name: str = Query(...), season: int = Depends(season_param)):
     return {"team": find_team(entries, name), "season": season}
 
 
+@api_router.get("/teams", dependencies=[Depends(cache_in_cdn)])
+async def get_teams(ids: str = Query(..., max_length=5000)):
+    """Some teams, best first, each as it was in the latest season it has: /teams?ids=aik,hammarby-if"""
+    teams = [content.latest_entry(team_id) for team_id in dict.fromkeys(ids.split(","))]
+    found = [{**team, "season": season} for season, team in filter(None, teams)]
+    return {"teams": sorted(found, key=lambda team: (-team["season"], team["rank"]))}
+
+
+@api_router.get("/teams/{team_id}", dependencies=[Depends(cache_in_cdn)])
+async def get_team_page(team_id: str, season: Optional[int] = None):
+    """Everything on the page of a team. Without a season: the latest one that the team has."""
+    team_id = content.find_team_id(team_id)
+    if team_id is None:
+        raise HTTPException(404, "Laget finns inte")
+    if season is None:
+        season, _ = content.latest_entry(team_id)
+    entries = get_entries("teams", season)
+    team = find_team(entries, team_id)
+    position = entries.index(team)
+    first = max(0, min(position - 2, len(entries) - 5))  # Five teams, with this one in the middle if possible
+
+    in_county = [e for e in entries if e["county"] and e["county"] == team["county"]]
+    best_in_county = in_county[:3] if team in in_county[:3] else [*in_county[:3], team]
+
+    order = list(content.MULTIPLIERS)
+    beaten = Counter(
+        e["division"] for e in entries[position + 1:] if order.index(e["division"]) < order.index(team["division"])
+    )
+    highest = min(beaten, key=order.index, default=None)
+
+    history = [
+        {**{key: e[key] for key in ("rank", "division", "league_group", "matches_played", "points", "weighted_points")},
+         "season": year, "total": len(content.get_entries("teams", year))}
+        for year in sorted(content.current.seasons, reverse=True)
+        for e in get_entries("teams", year) if e["team_id"] == team_id
+    ]
+    return {
+        "season": season,
+        "team": team,
+        "total": len(entries),
+        "neighbours": entries[first:first + 5],
+        "county": {"teams": best_in_county, "total": len(in_county), "rank": in_county.index(team) + 1}
+        if in_county else None,
+        # Teams in a higher division that this one is ahead of: the best thing a small club can read about itself
+        "ahead_of": {"division": highest, "teams": beaten[highest]} if highest else None,
+        "history": [year for year in history if year["matches_played"]],
+        "scorers": [player for player in get_entries("players", season) if player["team_id"] == team_id],
+    }
+
+
 @api_router.get("/compare-teams", dependencies=[Depends(cache_in_cdn)])
 async def compare_teams(team1: str = Query(...), team2: str = Query(...), season: int = Depends(season_param)):
     entries = get_entries("teams", season)
@@ -267,7 +333,8 @@ async def compare_teams(team1: str = Query(...), team2: str = Query(...), season
 
 
 for router in (
-    api_router, accounts.router, notifications.router, automation.router, admin.router, admin_content.router
+    api_router, accounts.router, notifications.router, automation.router, sharing.router, admin.router,
+    admin_content.router,
 ):
     app.include_router(router)
 app.mount("/admin/static", admin.static_files)

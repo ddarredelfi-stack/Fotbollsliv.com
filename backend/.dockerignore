@@ -3,5 +3,6 @@
 !requirements.txt
 !*.py
 !data
+!fonts
 !static
 !templates

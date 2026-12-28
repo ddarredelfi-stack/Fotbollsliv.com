@@ -1,5 +1,6 @@
 """The parts of the admin panel for what visitors read: the tables, the news, the blog and the ads"""
 import difflib
+import re
 import secrets
 from datetime import date, datetime
 from typing import Optional
@@ -8,9 +9,10 @@ from urllib.parse import urlsplit
 from fastapi import APIRouter, Depends, File, Form, UploadFile
 
 import automation
+import colors
 import content
 import news
-from admin import Panel, PanelError, get_panel, only_from_the_panel, when
+from admin import Panel, PanelError, find_missing, get_panel, only_from_the_panel, when
 from automation import JOBS, get_state
 from config import STOCKHOLM
 from content import make_team_id
@@ -64,7 +66,9 @@ async def season_page(season: int, panel: Panel = Depends(get_panel)):
         "season.html", "Tabeller", f"Säsongen {season}", season=season, results=results, teams=teams,
         divisions=divisions, players=content.get_entries("players", season),
         matches=sum(team["matches_played"] for team in teams) // 2,
-        missing=[team for team in teams if not team["county"]], versions=await old.sort("replaced_at", -1).to_list(),
+        missing={what: [team for team in teams if team["team_name"] in names]
+                 for what, names in find_missing(season).items()},
+        versions=await old.sort("replaced_at", -1).to_list(),
     )
 
 
@@ -93,7 +97,7 @@ async def team_page(season: int, team_id: str, panel: Panel = Depends(get_panel)
 
 @router.post("/tabeller/{season}/lag/{team_id}")
 async def save_team(season: int, team_id: str, name: str = Form("", max_length=60), county: str = Form(""),
-                    panel: Panel = Depends(get_panel)):
+                    color: str = Form(""), stripes: str = Form(""), panel: Panel = Depends(get_panel)):
     team, name = find_team(season, team_id), " ".join(name.split())
     here = f"/admin/tabeller/{season}/lag/{team_id}"
     if not make_team_id(name) or "/" in name:  # The slash is between the clubs of a player with two
@@ -103,8 +107,24 @@ async def save_team(season: int, team_id: str, name: str = Form("", max_length=6
     ids = {other["team_id"] for other in content.get_entries("teams", season)} - {team_id}
     if make_team_id(name) in ids:
         return panel.go(here, f"Det finns redan ett lag som heter {name} i tabellerna för {season}.")
-    await automation.edit_team(panel.db, season, team["team_name"], name, county, panel.user["name"])
+    chosen = [color or team["colors"][0], stripes or team["colors"][1]]
+    if not all(re.fullmatch("#[0-9a-f]{6}", one) for one in chosen):
+        return panel.go(here, "Välj två färger.")
+    await save_colors(panel, team_id, name, chosen)
+    if (name, county) != (team["team_name"], team["county"]):
+        await automation.edit_team(panel.db, season, team["team_name"], name, county, panel.user["name"])
     return panel.go(f"/admin/tabeller/{season}", f"{name} är sparat, och kommer ihåg nästa gång tabellerna hämtas.")
+
+
+async def save_colors(panel: Panel, team_id: str, name: str, chosen: list):
+    """The id follows the name, so a team with a new name takes its colours along"""
+    known, new_id = content.current.colors, make_team_id(name)
+    is_changed = chosen != known.get(team_id, colors.UNKNOWN)
+    if is_changed or (team_id in known and new_id not in known):
+        await panel.db["settings"].update_one({"_id": "site"}, {"$set": {f"colors.{new_id}": chosen}}, upsert=True)
+        await content.content_changed(panel.db)
+    if is_changed:
+        await panel.log(f"{name} har fått nya färger på sin halsduk")
 
 
 @router.post("/tabeller/{season}/tillbaka/{version_id}")

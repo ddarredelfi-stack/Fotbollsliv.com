@@ -18,6 +18,16 @@
       <option value="">Välj län</option>
       {% for county in counties %}<option{% if county == team.county %} selected{% endif %}>{{ county }}</option>{% endfor %}
     </select></label>
+    <svg class="scarf" viewBox="0 0 320 44" aria-hidden="true">
+      <rect id="halsduk" width="320" height="44" fill="{{ team.colors[0] }}"/>
+      <g id="rander" fill="{{ team.colors[1] }}">
+        {% for x in (12, 32, 52, 256, 276, 296) %}<rect x="{{ x }}" width="12" height="44"/>{% endfor %}
+      </g>
+    </svg>
+    <div class="pair">
+      <label>Halsdukens färg<input type="color" name="color" value="{{ team.colors[0] }}" data-fill="#halsduk"></label>
+      <label>Ränder<input type="color" name="stripes" value="{{ team.colors[1] }}" data-fill="#rander"></label>
+    </div>
     <button data-busy="Sparar…">Spara</button>
   </form>
 </section>

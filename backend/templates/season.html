@@ -4,17 +4,18 @@
 <h1>Säsongen {{ season }}</h1>
 <p class="lead">{{ number(teams|length, "lag", "lag") }}, {{ matches|thousands }} spelade matcher och {{ number(players|length, "målskytt", "målskyttar") }}.
   {% if results.updated_at is defined %}Ändrad {{ results.updated_at|when }} av {{ results.updated_by }}.{% endif %}</p>
-{% if missing %}
+{% for what, missing_teams in missing.items() if missing_teams %}
 <section class="card alert">
-  <h2>Län saknas för {{ number(missing|length, "lag", "lag") }}</h2>
-  <p>Wikipedia har inte länen för alla serier. Välj länet en gång, sedan kommer sajten ihåg det.</p>
+  <h2>{{ what }} saknas för {{ number(missing_teams|length, "lag", "lag") }}</h2>
+  <p>{% if what == "Län" %}Wikipedia har inte länen för alla serier. Välj länet en gång, sedan kommer sajten ihåg det.
+    {%- else %}Halsduken är grå tills du har valt lagets färger. Välj dem en gång, sedan kommer sajten ihåg det.{% endif %}</p>
   <ul class="rows">
-    {% for team in missing %}
+    {% for team in missing_teams %}
     <li><a href="/admin/tabeller/{{ season }}/lag/{{ team.team_id }}"><div><p class="row-title">{{ team.team_name }}</p><p class="muted">{{ team.league_group }}</p></div>{{ icon("arrow") }}</a></li>
     {% endfor %}
   </ul>
 </section>
-{% endif %}
+{% endfor %}
 <section class="card">
   <h2>Lagen</h2>
   <label class="search">Sök<input type="search" data-filter="#lagen" placeholder="Lag, län eller serie"></label>

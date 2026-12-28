@@ -91,6 +91,22 @@ def is_followed(team: dict, team_ids: List[str]) -> bool:
     return team.get("team_id") in team_ids or team.get("team_name") in team_ids
 
 
+def describe(team: dict, old: dict) -> str:
+    """Such as: AIK har spelat en match och klättrat 3 platser, till plats 11. Laget har 129,0 viktade poäng."""
+    matches = team["matches_played"] - old["matches_played"]
+    steps = old["rank"] - team["rank"]
+    if steps:
+        places = "en plats" if abs(steps) == 1 else f"{abs(steps)} platser"
+        move = f"{'klättrat' if steps > 0 else 'tappat'} {places}, till plats {team['rank']}"
+    else:
+        move = f"ligger kvar på plats {team['rank']}"
+    points = f"{team['weighted_points']:.1f}".replace(".", ",")
+    return (
+        f"{team['team_name']} har spelat {'en match' if matches == 1 else f'{matches} matcher'} och {move}. "
+        f"Laget har {points} viktade poäng."
+    )
+
+
 @router.post("/notifications/check-updates")
 async def check_team_updates(body: PushTokenRequest, db=Depends(get_db)):
     """Check if followed teams have new stats (= played a match) since this device last asked."""
@@ -104,25 +120,13 @@ async def check_team_updates(body: PushTokenRequest, db=Depends(get_db)):
     updates = []
 
     for team, old in teams_that_played(followed, await load_snapshot(db, device, season)):
-        name = team.get("team_name")
-        current_matches = team.get("matches_played", 0)
-        current_points = team.get("weighted_points", 0)
-        current_rank = team.get("rank", 0)
-        new_matches = current_matches - old["matches_played"]
-        rank_change = old["rank"] - current_rank
-        rank_text = ""
-        if rank_change > 0:
-            rank_text = f" och klättrat {rank_change} placeringar till #{current_rank}"
-        elif rank_change < 0:
-            rank_text = f" och fallit {abs(rank_change)} placeringar till #{current_rank}"
-
         updates.append({
-            "team_name": name,
-            "title": f"{name} har spelat!",
-            "body": f"{name} har spelat {new_matches} ny(a) match(er){rank_text}. Poäng: {current_points} VP.",
-            "rank": current_rank,
-            "matches_played": current_matches,
-            "points": current_points,
+            "team_name": team["team_name"],
+            "title": f"{team['team_name']} har spelat!",
+            "body": describe(team, old),
+            "rank": team["rank"],
+            "matches_played": team["matches_played"],
+            "points": team["weighted_points"],
         })
 
     await save_snapshot(db, device, season, followed)
@@ -137,18 +141,18 @@ async def send_push_notifications(db) -> dict:
     """Notify all registered devices whose teams have played since the last time"""
     season = max(content.current.seasons)
     entries = get_entries("teams", season)
-    played = [team for team, _ in teams_that_played(entries, await load_snapshot(db, "push", season))]
+    played = teams_that_played(entries, await load_snapshot(db, "push", season))
     registrations = await db["push_tokens"].find({"enabled": True, "team_ids": {"$ne": []}}).to_list()
     messages = [
         {
             "to": reg["_id"],
-            "title": f"{team.get('team_name')} har spelat!",
-            "body": f"Ny match! Poäng: {team.get('weighted_points', 0)} VP, Rank: #{team.get('rank', 0)}",
-            "data": {"team_name": team.get("team_name")},
+            "title": f"{team['team_name']} har spelat!",
+            "body": describe(team, old),
+            "data": {"team_name": team["team_name"]},
             "sound": "default",
         }
         for reg in registrations
-        for team in played
+        for team, old in played
         if is_followed(team, reg["team_ids"])
     ]
 

@@ -12,6 +12,7 @@ import accounts
 import admin
 import admin_content
 import automation
+import colors
 import content
 import database
 import server
@@ -278,9 +279,11 @@ class TestPeople:
 class TestTodo:
 
     @pytest.fixture
-    def todos(self, owner, tick):
+    def todos(self, owner, tick, monkeypatch):
         """The list, on a morning when everything has just run"""
         content.current.results.pop(NEW_SEASON)
+        everybody = {team["team_id"]: ["#0000ff", "#ffffff"] for team in content.get_entries("teams", PLAYED_SEASON)}
+        monkeypatch.setattr(colors, "FOUND", everybody)
         tick()
 
         def read():
@@ -349,7 +352,8 @@ class TestTodo:
         teams = [team | {"team_name": "Bodens Bollklubb", "county": ""} if team["team_name"] == "Bodens BK" else team
                  for team in results["teams"]]
         call(automation.save_season, db, {**results, "teams": teams}, "Automatiken")
-        assert todos() == [(f"/admin/tabeller/{PLAYED_SEASON}", "Län saknas för Bodens Bollklubb", "Tabeller")]
+        assert todos() == [(f"/admin/tabeller/{PLAYED_SEASON}", f"{what} saknas för Bodens Bollklubb", "Tabeller")
+                           for what in ("Län", "Färger")]
 
         page = f"/admin/tabeller/{PLAYED_SEASON}/lag/bodens-bollklubb"
         assert "Välj ett län." in text(owner.post(page, data={"name": "Bodens BK", "county": "Atlantis"}))
@@ -359,6 +363,38 @@ class TestTodo:
         assert todos() == []
         team = owner.get(f"/api/team?name=Bodens BK&season={PLAYED_SEASON}").json()["team"]
         assert (team["team_id"], team["county"]) == ("bodens-bk", "Norrbotten")
+
+    def test_a_team_without_colors(self, owner, todos, monkeypatch):
+        """Its scarf is grey until somebody has chosen"""
+        def scarf(team_id):
+            return owner.get(f"/api/teams/{team_id}").json()["team"]["colors"]
+
+        for team_id in ("bodens-bk", "aik"):
+            monkeypatch.delitem(colors.FOUND, team_id)
+        content.current.__post_init__()
+        list_page = f"/admin/tabeller/{PLAYED_SEASON}"
+        assert todos() == [(list_page, "Färger saknas för AIK, Bodens BK", "Tabeller")]
+        assert "Färger saknas för 2 lag" in text(owner.get(list_page))
+
+        page, team = f"{list_page}/lag/bodens-bk", {"name": "Bodens BK", "county": "Norrbotten"}
+        assert scarf("bodens-bk")[:2] == colors.UNKNOWN
+        assert "Välj två färger." in text(owner.post(page, data=team | {"color": "red", "stripes": "#ffffff"}))
+        versions = text(owner.get(list_page)).count("Som det var före")
+        owner.post(page, data=team | {"color": "#208040", "stripes": "#ffffff"})
+        assert scarf("bodens-bk") == ["#208040", "#ffffff", "#ffffff"]
+        assert 'value="#208040"' in owner.get(page).text
+        assert text(owner.get(list_page)).count("Som det var före") == versions  # The results are the same
+        assert todos() == [(list_page, "Färger saknas för AIK", "Tabeller")]
+        assert "Bodens BK har fått nya färger på sin halsduk" in text(owner.get("/admin/logg"))
+
+        # A new name takes the colours along
+        owner.post(page, data=team | {"name": "Boden", "color": "#208040", "stripes": "#ffffff"})
+        assert scarf("boden") == ["#208040", "#ffffff", "#ffffff"]
+
+        # Nobody has chosen the grey
+        owner.post(f"{list_page}/lag/aik", data={"name": "AIK", "county": "Stockholm",
+                                                 "color": colors.UNKNOWN[0], "stripes": colors.UNKNOWN[1]})
+        assert todos() == [(list_page, "Färger saknas för AIK", "Tabeller")]
 
     @pytest.mark.parametrize("answer, goals", [("yes", 1), ("no", 0)])
     def test_an_approval(self, owner, todos, call, db, answer, goals):

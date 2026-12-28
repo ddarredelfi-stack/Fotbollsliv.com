@@ -246,6 +246,8 @@ input:not([type="checkbox"]), select, textarea {
   font-weight: 400;
 }
 textarea { line-height: 1.55; resize: vertical; }
+input[type="color"] { padding: 4px; cursor: pointer; }
+.scarf { display: block; width: 100%; border: 1px solid var(--line); border-radius: 4px; }
 .pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: 16px; }
 .weights { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 14px; }
 .search { margin-bottom: 4px; max-width: 360px; }

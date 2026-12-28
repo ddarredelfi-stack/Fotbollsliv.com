@@ -16,4 +16,8 @@ CRON_SECRET = os.environ.get("CRON_SECRET")
 ADMIN_SETUP_CODE = os.environ.get("ADMIN_SETUP_CODE")
 CORS_ORIGINS = [origin.strip() for origin in (os.environ.get("CORS_ORIGINS") or "*").split(",")]
 
+# The address of the site, for the search engines. Vercel tells which one is the main address of the project.
+_vercel_host = os.environ.get("VERCEL_PROJECT_PRODUCTION_URL")
+SITE_URL = (os.environ.get("SITE_URL") or (f"https://{_vercel_host}" if _vercel_host else "")).rstrip("/")
+
 STOCKHOLM = ZoneInfo("Europe/Stockholm")

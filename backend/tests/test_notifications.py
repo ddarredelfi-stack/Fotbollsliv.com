@@ -140,7 +140,8 @@ class TestNotificationCheckUpdates:
         name = play("aik")["team_name"]
         updates = self.check(api_client, "phone", ["aik"])
         assert [u["title"] for u in updates] == [f"{name} har spelat!"]
-        assert "1 ny(a) match(er)" in updates[0]["body"]
+        assert updates[0]["body"].startswith(f"{name} har spelat en match och ")
+        assert updates[0]["body"].endswith(" viktade poäng.")
 
         assert self.check(api_client, "phone", ["aik"]) == []
 

@@ -125,6 +125,20 @@ class TestTopScorers:
         ]
         assert players[0]["matches"] is None  # Wikipedia does not know, and 0 would be wrong
 
+    def test_the_first_ones(self, api_client):
+        everybody, first = [api_client.get(f"/api/top-scorers?season=2026{limit}").json() for limit in ("", "&limit=3")]
+        assert first["players"] == everybody["players"][:3]
+        assert first["total"] == everybody["total"] > 3
+
+    def test_the_team_of_a_player(self, api_client):
+        """Somebody who has changed clubs wears the scarf of the one in this division"""
+        teams = {team["team_id"]: team for team in content.get_entries("teams", 2026)}
+        players = api_client.get("/api/top-scorers?season=2026").json()["players"]
+        for player in players:
+            team = teams[player["team_id"]]
+            assert team["team_name"] in player["team_name"].split("/") and team["division"] == player["division"]
+            assert player["colors"] == team["colors"]
+
     def test_summary(self, api_client):
         """A player who has changed clubs during the season counts for both"""
         everybody = api_client.get("/api/top-scorers?season=2026").json()
@@ -337,6 +351,13 @@ class TestStats:
         data = api_client.get(f"/api/stats?season={NEW_SEASON}").json()
         assert (data["season_started"], data["best_defense_team"], data["best_win_pct_team"]) == (False, None, None)
 
+    def test_the_climber(self, api_client):
+        """The team that has climbed the most since last year, and nobody if there was no last year"""
+        climber = api_client.get("/api/stats?season=2026").json()["climber"]
+        assert (climber["team_name"], climber["last_rank"], climber["rank"]) == ("Trelleborgs FF", 99, 8)
+        for season in (2025, NEW_SEASON):
+            assert api_client.get(f"/api/stats?season={season}").json()["climber"] is None
+
     def test_weekly_team_is_the_same_all_week(self, api_client, play):
         """Everybody sees the same team, even after new results"""
         before = api_client.get("/api/stats?season=2025").json()
@@ -373,6 +394,81 @@ class TestTeam:
         """Test /api/team with a team that does not exist"""
         assert api_client.get("/api/team?name=InvalidTeam").status_code == 404
         assert api_client.get("/api/team?name=Bergdalens IK").status_code == 404  # Only there in 2025
+
+
+class TestTeamPage:
+    """Everything on the page of a team"""
+
+    def test_a_small_club(self, api_client):
+        data = api_client.get("/api/teams/skiljebo-sk").json()
+        assert (data["season"], data["team"]["team_name"], data["team"]["rank"], data["total"]) == (
+            2026, "Skiljebo SK", 33, 148)
+        assert data["team"]["last_rank"] == 114
+        assert [team["rank"] for team in data["neighbours"]] == [31, 32, 33, 34, 35]
+        assert data["ahead_of"] == {"division": "Allsvenskan", "teams": 5}
+        assert (data["county"]["rank"], data["county"]["total"]) == (2, 3)
+        assert {team["county"] for team in data["county"]["teams"]} == {"Västmanland"}
+        assert [(year["season"], year["rank"]) for year in data["history"]] == [(2026, 33), (2025, 114)]
+
+    @pytest.mark.parametrize("season", [2025, 2026])
+    def test_every_team_has_a_page(self, api_client, season):
+        teams = content.get_entries("teams", season)
+        for team in teams:
+            data = api_client.get(f"/api/teams/{team['team_id']}?season={season}").json()
+            assert (data["season"], data["team"]) == (season, team)
+            assert len(data["neighbours"]) == 5 and team in data["neighbours"]
+            assert team in data["county"]["teams"]
+            better = [other for other in teams if other["rank"] > team["rank"] and other["multiplier"] > team["multiplier"]]
+            assert bool(data["ahead_of"]) == bool(better)
+            assert all(player["team_id"] == team["team_id"] for player in data["scorers"])
+
+    def test_a_team_that_has_moved_down(self, api_client):
+        """The latest season it had is shown, but it is not in the others"""
+        data = api_client.get("/api/teams/bergdalens-ik").json()
+        assert (data["season"], data["team"]["rank"], data["ahead_of"]) == (2025, 148, None)
+        assert api_client.get("/api/teams/bergdalens-ik?season=2026").status_code == 404
+
+    def test_a_season_that_has_not_started(self, api_client):
+        """The team is there, but the page shows how the last season went until there is something new to show"""
+        assert api_client.get("/api/teams/aik").json()["season"] == PLAYED_SEASON
+        data = api_client.get(f"/api/teams/aik?season={NEW_SEASON}").json()
+        assert [year["season"] for year in data["history"]] == [2026, 2025]
+
+    def test_a_club_with_a_new_name(self, api_client):
+        """It keeps its history, and links with the old name still work"""
+        data = api_client.get("/api/teams/fc-stockholm").json()
+        assert [(year["season"], year["rank"]) for year in data["history"]] == [(2026, 10), (2025, 22)]
+        old_name = api_client.get("/api/team?name=Stockholm Internazionale&season=2026").json()
+        assert old_name["team"]["team_name"] == "FC Stockholm"
+        assert api_client.get("/api/teams/Stockholm Internazionale").json() == data
+
+    def test_a_link_with_the_name_of_the_team(self, api_client):
+        """The addresses in the first app were like this"""
+        page = api_client.get("/api/teams/skiljebo-sk").json()
+        assert api_client.get("/api/teams/Skiljebo SK").json() == page
+        assert api_client.get("/api/teams/Skiljebo SK?season=2025").json()["season"] == 2025
+
+    @pytest.mark.parametrize("old, team_id", [
+        ("helsingborgs-if-superettan", "helsingborgs-if"),
+        ("ifk-lidingo-fk-div3-ostra-svealand", "ifk-lidingo"),
+        ("ariana-fc-malmo-div1", "afc-malmo"),  # The club has another name now
+        ("sleipner", "ik-sleipner"),
+        ("stocksund", "ifk-stocksund"),
+    ])
+    def test_an_address_on_the_old_site(self, api_client, old, team_id):
+        assert api_client.get(f"/api/teams/{old}").json()["team"]["team_id"] == team_id
+
+    @pytest.mark.parametrize("name", ["invalid-team", "kosta-if-div3", "aik-atlas", "malmo", "if", "-"])
+    def test_unknown_team(self, api_client, name):
+        """None of these is one team that we have, so it is better to say so than to guess"""
+        assert api_client.get(f"/api/teams/{name}").status_code == 404
+
+    def test_some_teams(self, api_client):
+        """The followed teams of somebody. Each one is as in the latest season that it has."""
+        data = api_client.get("/api/teams?ids=bergdalens-ik,gais,invalid-team,aik,aik").json()
+        assert [(team["team_id"], team["season"]) for team in data["teams"]] == [
+            ("gais", 2026), ("aik", 2026), ("bergdalens-ik", 2025)]
+        assert api_client.get("/api/teams?ids=").json() == {"teams": []}
 
 
 class TestCompareTeams:
@@ -542,7 +638,7 @@ class TestServer:
         """Public data makes the site fast from a CDN. Answers about a user must never end up there."""
         for path in (
             "marathon-table", "top-scorers", "seasons", "divisions", "stats", "news", "blog", "ads", "teams-list",
-            "search-teams?q=AIK", "team?name=AIK", "compare-teams?team1=AIK&team2=Gais",
+            "search-teams?q=AIK", "team?name=AIK", "compare-teams?team1=AIK&team2=Gais", "teams?ids=aik", "teams/aik",
         ):
             header = api_client.get(f"/api/{path}").headers["cache-control"]
             # The news sites are not asked more often. Everything else can have been changed in the admin panel.
