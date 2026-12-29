@@ -217,6 +217,19 @@ class TestTables:
         assert (run("tabeller")["status"], run("tabeller")["summary"]) == ("ok", text)
         assert NEW_SEASON not in content.current.results
 
+    def test_a_season_without_a_source(self, wikipedia, no_source, network, run, clock):
+        """Nothing is read from Wikipedia for the seasons after 2026, whatever it has. They begin at midnight in Sweden."""
+        clock.move_to(datetime(2026, 12, 31, 22, 59, tzinfo=UTC))
+        run("tabeller")
+        assert network.wikipedia_calls == len(TEAMS)
+        for year, moment in (2027, (2026, 12, 31, 23, 0)), (2027, (2027, 4, 10, 3, 30)), (2028, (2028, 4, 10, 3, 30)):
+            clock.move_to(datetime(*moment, tzinfo=UTC))
+            answer = run("tabeller")
+            text = f"Ingen källa är kopplad för säsongen {year}. Tabellen för 2026 visas."
+            assert (answer["status"], answer["summary"]) == ("ok", text)
+        assert network.wikipedia_calls == len(TEAMS)
+        assert max(content.current.results) == 2026
+
     def test_a_season_that_comes_in_parts(self, api_client, wikipedia, network, run):
         """Division 2 starts later than Allsvenskan"""
         division_2 = network.wikipedia.pop(("Division 2", NEW_SEASON))

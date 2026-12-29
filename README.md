@@ -8,7 +8,7 @@ och lagjämförelse. Samma kod blir webbplats, iPhone-app och Android-app.
 ```
 Sajten, iPhone, Android      frontend/  ──┐                              ┌──>  backend/data/ (resultaten som grund)
 Adminpanelen                 /admin     ──┼──>  backend/ (FastAPI)  ─────┼──>  MongoDB (det som ändrats, konton, historik)
-Vercels schema, var 10:e minut          ──┘                              ├──>  Wikipedia (resultat) och RSS (nyheter)
+Vercels schema, var 10:e minut          ──┘                              ├──>  Wikipedia (resultat t.o.m. 2026), RSS (nyheter)
                                                                          ├──>  Buffer (inlägg till Instagram och X)
                                                                          └──>  Expo Push (notiser till telefoner)
 ```
@@ -23,7 +23,7 @@ Vercels schema, var 10:e minut          ──┘                              �
 | `server.py` | Startar allt och svarar på det som sajten och apparna frågar efter |
 | `content.py` | Innehållet: läser `data/` och databasen och räknar fram rankingen |
 | `automation.py` | Automationerna, deras schema, frågor till ägaren och ångra |
-| `import_season.py`, `news.py` | Hämtar en säsong från Wikipedia och nyheter från sportmedierna |
+| `import_season.py`, `news.py` | Hämtar en säsong från Wikipedia, till och med 2026, och nyheter från sportmedierna |
 | `clubs.py`, `colors.py` | Det vi vet om lagen utöver resultaten: korta namn, orter och tröjornas färger, ur `data/teams.json` |
 | `cloth.py`, `shirts.py` | Ritar lagens tröjor |
 | `sharing.py`, `pictures.py` | Bilden som visas när någon delar en länk och det som sökmotorerna läser |
@@ -36,9 +36,12 @@ Vercels schema, var 10:e minut          ──┘                              �
 | `swedish.py` | Datum, tal och uppräkningar på svenska |
 | `config.py`, `database.py` | Miljövariablerna och databasen |
 
-**Tabellerna** kommer från svenska Wikipedia och täcker Allsvenskan, Superettan, Ettan (Division 1) och Division 2.
-Skytteligan har de främsta i varje serie. Division 3 och nedåt saknas, eftersom Svenska Fotbollförbundets data kräver ett
-avtal med dem.
+**Tabellerna** täcker Allsvenskan, Superettan, Ettan (Division 1) och Division 2, och skytteligan har de främsta i varje
+serie. Till och med 2026 kommer de från svenska Wikipedia. Division 3 och nedåt saknas, eftersom Svenska
+Fotbollförbundets data kräver ett avtal med dem.
+
+**Från 2027 hämtas inga resultat från Wikipedia**, eftersom ägaren inte litar på dem. Gränsen heter `LAST_SEASON` i
+`import_season.py`. Tills en ny källa är kopplad visar sajten tabellen för 2026, och panelen påminner under *Att göra*.
 
 **Utan databas** visar sajten resultaten i `backend/data/` och nyheterna. Panelen, automationerna, inläggen, bloggen,
 annonserna, konton och notiser är då avstängda.
@@ -84,7 +87,7 @@ Besökare kan inte skapa konto förrän ägaren öppnar för det, under *Instäl
 
 | Automation | Förval | Vad den gör |
 | --- | --- | --- |
-| Tabeller och skytteliga | 05:30 | Hämtar resultaten från Wikipedia och räknar om rankingen. Lägger upp en ny säsong när den börjar |
+| Tabeller och skytteliga | 05:30 | Hämtar resultaten och räknar om rankingen. Lägger upp en ny säsong när den börjar. För 2027 saknas en källa |
 | Nyheter | Varje halvtimme | Samlar artiklar och säger till om en källa har tystnat |
 | Notiser till följare | 09:00 | Berättar för den som följer ett lag att det har spelat |
 | Inlägg till Instagram och X | Var tionde minut | Planerar inläggen, frågar ägaren och skickar det som är dags |
@@ -117,14 +120,15 @@ Inget skickas förrän ägaren har valt vilka konton inläggen ska gå till. Så
 ### Resultaten i `backend/data/`
 
 En fil per säsong, som sajten utgår från. När en säsong har uppdaterats av automationen gäller databasens version. Så här
-skapas filen för en ny säsong, om den behövs i koden:
+hämtas säsongen 2026 igen:
 
 ```bash
 cd backend
-python import_season.py 2027
+python import_season.py 2026
 ```
 
-Skriptet skriver ingenting om siffrorna inte går ihop. Hämta inte 2025 igen, där är några lagnamn rättade för hand.
+Skriptet skriver ingenting om siffrorna inte går ihop, och det säger nej till säsongerna efter 2026. Hämta inte 2025 igen,
+där är några lagnamn rättade för hand.
 
 Sajtens sidor är färdiga redan när de skickas, så att Google kan läsa dem och besökaren slipper vänta. Siffrorna i dem
 kommer från `frontend/data/pages.json`, och när sidan har öppnats hämtar den nyare från servern. Skapa om filen när något

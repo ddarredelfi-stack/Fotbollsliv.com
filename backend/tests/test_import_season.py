@@ -2,6 +2,7 @@
 Tests the import from Wikipedia on small pages that are built in the same way as the real ones.
 """
 import json
+import sys
 
 import pytest
 
@@ -132,3 +133,12 @@ def test_refuses_numbers_that_are_wrong(right, wrong, problem):
     assert right in ALLSVENSKAN
     with pytest.raises(import_season.PageError, match=problem):
         import_season.read_division("Allsvenskan", ALLSVENSKAN.replace(right, wrong))
+
+
+def test_a_season_that_needs_another_source(no_source, network, monkeypatch, tmp_path):
+    """The script says no before it has asked for anything"""
+    monkeypatch.setattr(import_season, "SEASONS_DIR", tmp_path)
+    monkeypatch.setattr(sys, "argv", ["import_season.py", "2027"])
+    with pytest.raises(SystemExit, match="Resultaten för 2027 hämtas inte från Wikipedia."):
+        import_season.main()
+    assert (network.wikipedia_calls, list(tmp_path.iterdir())) == (0, [])

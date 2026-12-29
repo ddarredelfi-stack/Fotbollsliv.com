@@ -428,6 +428,31 @@ class TestTodo:
         assert todos() == []
         assert "nyheter" not in tick(hours=2)
 
+    def test_a_season_without_a_source(self, owner, no_source, todos, tick, clock):
+        """Somebody has to choose where the results come from. Until then the last season is shown."""
+        tick(days=1)
+        assert todos() == [("/admin/kallor", f"Resultaten för {NEW_SEASON} saknar källa", "Källor")]
+        page = text(owner.get("/admin"))
+        assert f"Tabellen för {PLAYED_SEASON} visas så länge." in page
+        assert re.search("Tabeller och skytteliga Nästa gång i morgon 05.30 Saknar källa", page)
+        assert "Fem av sex automationer går." in page
+        page = text(owner.get("/admin/kallor"))
+        assert f"Wikipedia Avstängd Härifrån kom säsongen {PLAYED_SEASON}. Från {NEW_SEASON} hämtas inga resultat här." in page
+        assert "Senaste godkända tabellen Sparad" in page  # Nobody has checked it today
+        page = text(owner.get("/admin/tabeller"))
+        assert "Hämta nya siffror nu" not in page and "varje morgon" not in page
+        assert f"Ingen källa är kopplad för säsongen {NEW_SEASON}." in page
+
+        owner.post("/admin/automationer/tabeller/av")  # Somebody does not want the results to come by themselves
+        assert todos() == []
+
+    def test_the_last_season_from_wikipedia(self, owner, no_source, todos, clock):
+        clock.move_to(datetime(PLAYED_SEASON, 12, 29, 12, 0, tzinfo=timezone.utc))
+        assert todos() == []
+        assert f"Wikipedia Används för {PLAYED_SEASON}" in text(owner.get("/admin/kallor"))
+        page = text(owner.get("/admin/tabeller"))
+        assert "Tabellerna hämtas varje morgon." in page and "Hämta nya siffror nu" in page
+
     def test_a_silent_news_source(self, owner, todos, tick, network):
         network.feeds["www.svt.se"] = httpx.ConnectError("down")
         tick(minutes=30)

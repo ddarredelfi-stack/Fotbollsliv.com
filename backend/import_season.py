@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """
-Reads the tables and top scorers of a season from Swedish Wikipedia. The site does it by itself, see automation.py. This
-writes them to data/seasons/<year>.json, which is what the site shows until the database has something newer:
+Reads the tables and top scorers of a season from Swedish Wikipedia, up to LAST_SEASON. The site does it by itself, see
+automation.py. This writes them to data/seasons/<year>.json, which is what the site shows until the database has something
+newer:
 
     python import_season.py 2026
 
@@ -21,6 +22,7 @@ import httpx
 from config import DATA_DIR
 
 SEASONS_DIR = DATA_DIR / "seasons"
+LAST_SEASON = 2026  # The owner does not trust Wikipedia for the results. The seasons after this need another source.
 
 PAGES = {
     "Allsvenskan": "Fotbollsallsvenskan_{year}",
@@ -59,6 +61,8 @@ async def fetch(client: httpx.AsyncClient, url: str) -> Optional[str]:
 
 async def fetch_season(year: int) -> dict[str, str]:
     """The HTML for each division that has a page. The pages of a new season are written one by one in the spring."""
+    if year > LAST_SEASON:
+        raise PageError(f"Resultaten för {year} hämtas inte från Wikipedia.")
     pages = {}
     async with httpx.AsyncClient(
         headers={"User-Agent": "football-table-import/1.0"}, timeout=30, follow_redirects=True
@@ -268,7 +272,10 @@ def to_json(season: dict) -> str:
 def main():
     year = int(sys.argv[1])
     print("Reading Wikipedia...")
-    pages = asyncio.run(fetch_season(year))
+    try:
+        pages = asyncio.run(fetch_season(year))
+    except PageError as error:
+        raise SystemExit(str(error))
     divisions = {}
     for division in PAGES:
         try:

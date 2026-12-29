@@ -90,7 +90,7 @@ async def decide(db, approval_id: str, yes: bool, by: str) -> Optional[dict]:
 
 
 async def undo(db, version_id: str, by: str) -> Optional[dict]:
-    """Go back to an old version. What it takes the place of is not shown again until Wikipedia has changed."""
+    """Go back to an old version. What it takes the place of is not shown again until the source has changed."""
     version = await db["season_versions"].find_one({"_id": version_id})
     if version:
         now, replaced = now_utc(), only_results(content.current.results[version["season"]])
@@ -283,8 +283,15 @@ async def add_result(db, day: date, home: str, away: str, home_goals: int, away_
                          f"{home_goals}–{away_goals}, är inskrivet för hand")
 
 
+def has_source(season: int) -> bool:
+    """If there is somewhere to get the results from. There is no code yet for the source that takes over."""
+    return season <= import_season.LAST_SEASON
+
+
 async def update_tables(db, state: dict) -> Result:
     season = now_utc().astimezone(STOCKHOLM).year
+    if not has_source(season):
+        return Result(f"Ingen källa är kopplad för säsongen {season}. Tabellen för {content.default_season()} visas.")
     old = content.current.results.get(season)
     old_divisions = {team["division"] for team in old["teams"]} if old else set()
     try:

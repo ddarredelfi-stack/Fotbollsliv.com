@@ -216,6 +216,10 @@ async def find_todos(db) -> List[Todo]:
             todos.append(Todo(f"{JOBS[key].name} fungerar inte", "Automationer", f"/admin/automationer/{key}",
                               f"Sedan {when(state['failing_since'])}. {state['last_run']['summary']}"))
 
+    if states["tabeller"]["on"] and lacks_source(JOBS["tabeller"]):
+        todos.append(Todo(f"Resultaten för {local(now).year} saknar källa", "Källor", "/admin/kallor",
+                          f"Tabellen för {content.default_season()} visas så länge. Säg till Claude vilken källa du väljer."))
+
     sources = {source["name"] for source in news.get_sources() if source["on"]}
     for source in states["nyheter"]["sources"]:
         if source["name"] in sources and source["silent_since"] and now - source["silent_since"] > SILENT:
@@ -411,6 +415,10 @@ async def create_owner(request: Request, code: str = Form("", max_length=200), n
 
 # --- The start page ---
 
+def lacks_source(job: automation.Job) -> bool:
+    return job.key == "tabeller" and not automation.has_source(local(now_utc()).year)
+
+
 def job_status(job: automation.Job, state: dict) -> tuple[str, str, str]:
     """A text, the colour of it and an icon"""
     last = state["last_run"]
@@ -424,6 +432,8 @@ def job_status(job: automation.Job, state: dict) -> tuple[str, str, str]:
         return "Fungerar inte", "danger", "warning"
     if state["failures"]:
         return "Försöker igen", "warn", "clock"
+    if lacks_source(job):
+        return "Saknar källa", "warn", "clock"
     if not last:
         return "Inte körd än", "", "clock"
     if last["status"] == "waiting":
@@ -445,7 +455,8 @@ async def job_rows(db) -> List[dict]:
 def how_it_runs(jobs: List[dict], stop: List[Todo]) -> str:
     if stop:
         return "Automatiken är stoppad." if content.current.settings.get("paused") else f"{stop[0].title}."
-    going = [row for row in jobs if row["state"]["on"] and row["state"]["failures"] <= RETRIES]
+    going = [row for row in jobs
+             if row["state"]["on"] and row["state"]["failures"] <= RETRIES and not lacks_source(row["job"])]
     if len(going) == len(jobs):
         return f"Alla {in_words(len(jobs))} automationer går."
     return f"{capital(in_words(len(going), 'en'))} av {in_words(len(jobs))} automationer går."

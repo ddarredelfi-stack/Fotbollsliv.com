@@ -5,7 +5,8 @@ Build a mobile application for Swedish football statistics, mirroring fotbollsli
 
 ## Architecture
 - **Frontend**: React Native (Expo) with expo-router, TypeScript, React Context API
-- **Backend**: FastAPI (Python). The seasons in `backend/data/` come from Swedish Wikipedia
+- **Backend**: FastAPI (Python). The seasons in `backend/data/` come from Swedish Wikipedia. The seasons after 2026 need
+  another source, and until there is one the site shows 2026
 - **News**: RSS from Fotbolldirekt, Bollsvenskan and SVT
 - **Database**: MongoDB (what the automations and the admin panel have changed, accounts, push tokens)
 - **Automations**: results, news, notifications, posts and cleaning, started by a schedule on Vercel

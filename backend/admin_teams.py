@@ -9,6 +9,7 @@ from fastapi import APIRouter, Depends, Form, Request
 import automation
 import buffer
 import content
+import import_season
 import social_queue
 from admin import (Panel, PanelError, get_owner, get_panel, latest_teams, only_from_the_panel, teams_without_colors,
                    teams_without_county)
@@ -61,6 +62,7 @@ async def seasons(panel: Panel = Depends(get_panel)):
         "seasons.html", "Tabeller", next_season=first + 1 if first + 1 not in content.current.results else None,
         seasons=[describe_season(season, first) for season in sorted(content.current.results, reverse=True)],
         state=await get_state(panel.db, JOBS["tabeller"]),
+        has_source=automation.has_source(now_utc().astimezone(STOCKHOLM).year),
     )
 
 
@@ -297,11 +299,13 @@ async def sources_page(serie: str = "", panel: Panel = Depends(get_panel)):
     season = max(content.current.seasons)
     teams, tables = content.get_entries("teams", season), await get_state(panel.db, JOBS["tabeller"])
     today = now_utc().astimezone(STOCKHOLM).date()
-    series, checked = series_in(teams), tables["last_run"] and tables["last_run"]["started_at"]
+    has_source = automation.has_source(today.year)
+    series, checked = series_in(teams), has_source and tables["last_run"] and tables["last_run"]["started_at"]
     posts = await get_state(panel.db, JOBS["inlagg"])
     places, problem = social_queue.list_accounts(posts), social_queue.problem_with_buffer(posts)
     return await panel.page(
-        "sources.html", "Källor", season=season, checked=checked, is_on=tables["on"], series=series,
+        "sources.html", "Källor", season=season, checked=checked, is_on=has_source and tables["on"], series=series,
+        last_season=import_season.LAST_SEASON,
         places=places, problem=problem, has_key=bool(buffer.BUFFER_API_KEY),
         has_steps=problem == social_queue.WRONG_KEY or not any(place["choices"] for place in places),
         chosen=next((name for name in series if make_team_id(name) == serie), series[0]),

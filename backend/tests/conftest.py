@@ -35,6 +35,7 @@ from database import find_db
 
 PLAYED_SEASON = 2026
 NEW_SEASON = PLAYED_SEASON + 1  # Has the same teams, but no matches have been played yet
+LAST_SEASON = import_season.LAST_SEASON  # As it is on the site
 
 FEED = """<?xml version="1.0" encoding="UTF-8"?>
 <rss version="2.0"><channel><title>{name}</title>
@@ -61,6 +62,7 @@ class FakeNetwork(httpx.AsyncBaseTransport):
         }
         self.feed_calls = 0
         self.wikipedia = {}  # (Division, year) -> the page, or a response. The others do not exist.
+        self.wikipedia_calls = 0
         self.expo_down = False
         self.uninstalled = set()  # Push tokens of phones that no longer have the app
         self.push_batches = []
@@ -75,6 +77,7 @@ class FakeNetwork(httpx.AsyncBaseTransport):
             return httpx.Response(200, json={"data": [self.ticket(message) for message in batch]})
 
         if request.url.host == "sv.wikipedia.org":
+            self.wikipedia_calls += 1
             pages = {import_season.page_url(*page): answer for page, answer in self.wikipedia.items()}
             answer = pages.get(str(request.url), httpx.Response(404))
             return answer if isinstance(answer, httpx.Response) else httpx.Response(200, text=answer)
@@ -235,7 +238,7 @@ def fake_buffer(new_buffer, call, db):
 
 @pytest.fixture(autouse=True)
 def seasons(monkeypatch):
-    """The real seasons up to PLAYED_SEASON, and one that has not started"""
+    """The real seasons up to PLAYED_SEASON, and one that has not started. In the tests it has a source: Wikipedia."""
     results = {year: season for year, season in content.files.results.items() if year <= PLAYED_SEASON}
     nothing = {"wins": 0, "draws": 0, "losses": 0, "goals_for": 0, "goals_against": 0}
     teams = [team | nothing for team in results[PLAYED_SEASON]["teams"]]
@@ -244,6 +247,13 @@ def seasons(monkeypatch):
     monkeypatch.setattr(content, "files", files)
     monkeypatch.setattr(content, "current", files)
     monkeypatch.setattr(content, "_checked_at", 0.0)
+    monkeypatch.setattr(import_season, "LAST_SEASON", NEW_SEASON)
+
+
+@pytest.fixture
+def no_source(monkeypatch):
+    """There is nowhere to get the results of the new season from, as on the site"""
+    monkeypatch.setattr(import_season, "LAST_SEASON", LAST_SEASON)
 
 
 @pytest.fixture

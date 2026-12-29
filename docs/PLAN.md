@@ -45,7 +45,8 @@ Varje steg börjar med ett förslag som ägaren säger ja till. Resultatet syns 
       Annonser, Automationer, Inlägg, Källor, Användare, Inställningar och Ändringslogg
 - [x] Inloggning med roller: ägare och redaktör
 - [ ] Ägaren slår på databasen (gratis, några klick i Vercel) och skapar sitt konto i panelen
-- [ ] En källa för resultaten 2027 som vi har lov att använda, i stället för Wikipedia
+- [x] Resultaten från 2027 hämtas inte från Wikipedia. Tabellen för 2026 visas tills en ny källa är kopplad
+- [ ] En källa för resultaten 2027 som vi har lov att använda
 
 ### 2. Det nya utseendet
 
