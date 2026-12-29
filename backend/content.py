@@ -4,26 +4,30 @@ What visitors see: the seasons, the blog, the ads and the settings of the site.
 Everything that the admin panel and the automations have changed is in the database. A season that is not there is read
 from the files in data/seasons. A server notices a change within CONTENT_TTL seconds.
 """
+import hashlib
 import json
 import logging
 import re
 import time
 import unicodedata
+from collections import Counter
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
-from typing import List, Optional
+from typing import Callable, List, Optional
 
 import pymongo
 from fastapi import Depends, Query
 from pymongo.errors import PyMongoError
 
-import colors
+from clubs import FACTS, short_name, surname, teams_in
+from colors import UNKNOWN, text_on, wall_behind
 from config import DATA_DIR, STOCKHOLM
 from database import find_db
 
 logger = logging.getLogger(__name__)
 
 CONTENT_TTL = 30
+DRAWING = 1  # Add one when cloth.py draws the shirts in another way, so that browsers fetch them again
 
 # From the top division down. The weights can be changed in the admin panel.
 MULTIPLIERS = {
@@ -60,17 +64,28 @@ def divisions_of(entries: List[dict]) -> List[str]:
     return [division for division in MULTIPLIERS if any(e["division"] == division for e in entries)]
 
 
-def compute_season(data: dict, multipliers: dict, team_colors: dict) -> dict:
-    """Work out everything that follows from the results of a season: points, ranking and weighted goals."""
-    teams = []
+def shirt_address(path: str, *look) -> str:
+    """Where shirts.py has the picture. A shirt that looks different has a new address, so a browser can keep it for ever."""
+    return f"{path}.webp?v={hashlib.sha1(json.dumps([DRAWING, *look]).encode()).hexdigest()[:8]}"
+
+
+def compute_season(data: dict, multipliers: dict, facts: dict) -> dict:
+    """Work out everything that follows from the results of a season: points, ranking and weighted goals. The teams get
+    their shirts too, since the number on the back is the place in the table."""
+    teams, season = [], data["season"]
     for team in data["teams"]:
         points = 3 * team["wins"] + team["draws"] - team.get("deducted", 0)
         multiplier = multipliers[team["division"]]
         team_id = make_team_id(team["team_name"])
+        known = facts.get(team_id, {})
+        wall = wall_behind(known.get("shirt", UNKNOWN))
         teams.append({
             **team,
             "team_id": team_id,
-            "colors": colors.scarf_colors(team_colors.get(team_id)),
+            "short_name": known.get("short_name") or short_name(team["team_name"]),
+            "town": known.get("town") or None,
+            "wall": wall,  # The colour behind the shirt, and what can be read on it
+            "wall_text": text_on(wall),
             "matches_played": team["wins"] + team["draws"] + team["losses"],
             "goal_difference": team["goals_for"] - team["goals_against"],
             "points": points,
@@ -78,8 +93,13 @@ def compute_season(data: dict, multipliers: dict, team_colors: dict) -> dict:
             "weighted_points": round(points * multiplier, 1),
         })
     teams.sort(key=lambda t: (-t["weighted_points"], -t["goal_difference"], -t["goals_for"], t["team_name"]))
+    short_names = Counter(team["short_name"] for team in teams)
     for rank, team in enumerate(teams, 1):
         team["rank"] = team["display_rank"] = rank
+        if short_names[team["short_name"]] > 1:  # Umeå has three teams
+            team["short_name"] = team["team_name"]
+        shirt = facts.get(team["team_id"], {}).get("shirt", UNKNOWN)
+        team["shirt"] = shirt_address(f"{season}/{team['team_id']}", shirt, rank, team["short_name"])
 
     players, by_name = [], {team["team_name"]: team for team in teams}
     for player in data["scorers"]:
@@ -91,8 +111,7 @@ def compute_season(data: dict, multipliers: dict, team_colors: dict) -> dict:
             "matches": None,  # Unknown, unless the file says otherwise
             **player,
             "team_id": club and club["team_id"],
-            "colors": club["colors"] if club else colors.scarf_colors(None),
-            "season": data["season"],
+            "season": season,
             "multiplier": multiplier,
             "weighted_goals": round(player["goals"] * multiplier, 1),
         })
@@ -100,6 +119,13 @@ def compute_season(data: dict, multipliers: dict, team_colors: dict) -> dict:
     for i, player in enumerate(players):
         same_as_above = i > 0 and player["weighted_goals"] == players[i - 1]["weighted_goals"]
         player["rank"] = players[i - 1]["rank"] if same_as_above else i + 1
+        shirt = facts.get(player["team_id"], {}).get("shirt", UNKNOWN)
+        player["shirt"] = shirt_address(
+            f"{season}/scorers/{make_team_id(f'{player["player_name"]} {player["team_name"]}')}",
+            shirt, player["rank"], surname(player["player_name"]),
+        )
+        player["wall"] = wall_behind(shirt)
+        player["wall_text"] = text_on(player["wall"])
 
     return {"teams": teams, "players": players, "sources": data["source"]}
 
@@ -127,7 +153,7 @@ class Content:
 
     def __post_init__(self):
         self.seasons = {
-            season: compute_season(data, self.multipliers, self.colors) for season, data in self.results.items()
+            season: compute_season(data, self.multipliers, self.facts) for season, data in self.results.items()
         }
         for season, data in self.seasons.items():
             add_last_rank(data["teams"], self.seasons[season - 1]["teams"] if season - 1 in self.seasons else [])
@@ -137,9 +163,10 @@ class Content:
         return MULTIPLIERS | self.settings.get("multipliers", {})
 
     @property
-    def colors(self) -> dict:
-        """Team id -> two colours, for the teams that have any"""
-        return colors.FOUND | self.settings.get("colors", {})
+    def facts(self) -> dict:
+        """Team id -> what we know about the club, for those that we know something about"""
+        changed = self.settings.get("facts", {})
+        return FACTS | {team_id: FACTS.get(team_id, {}) | facts for team_id, facts in changed.items()}
 
 
 files = Content(
@@ -161,7 +188,7 @@ async def refresh(db):
 
 
 async def content_changed(db):
-    """Call this after every change of a season, a post, an ad, a team's colours or the weights"""
+    """Call this after every change of a season, a post, an ad, a team or the weights"""
     await db["settings"].update_one({"_id": "site"}, {"$inc": {"content_version": 1}}, upsert=True)
     await refresh(db)
 
@@ -193,14 +220,37 @@ def default_season() -> int:
     return max(played or current.seasons)
 
 
-def latest_entry(team_id: str) -> Optional[tuple[int, dict]]:
-    """The latest season of a team, and how it went. Not one that has not started, if there is another."""
+def latest_seasons() -> List[int]:
+    """The latest one first, but one that has not started is last"""
     first_choice = default_season()
-    for season in sorted(current.seasons, key=lambda season: (season <= first_choice, season), reverse=True):
+    return sorted(current.seasons, key=lambda season: (season <= first_choice, season), reverse=True)
+
+
+def latest_entry(team_id: str) -> Optional[tuple[int, dict]]:
+    """The latest season of a team, and how it went"""
+    for season in latest_seasons():
         for team in get_entries("teams", season):
             if team["team_id"] == team_id:
                 return season, team
     return None
+
+
+def brief(team: dict) -> dict:
+    """What it takes to show the shirt of a team, with a link to its page"""
+    return {key: team[key] for key in ("team_id", "team_name", "short_name", "rank", "shirt", "wall", "wall_text")}
+
+
+def with_teams(items: List[dict], text_of: Callable[[dict], str]) -> dict:
+    """Which teams in the ranking each headline or blog post is about, and what it takes to show their shirts"""
+    teams = {team["team_id"]: team for team in get_entries("teams", default_season())}
+    names = {name: team_id for team_id, team in teams.items() for name in (
+        team["team_name"], team["short_name"], *current.facts.get(team_id, {}).get("also", [])
+    )}
+    found = [list(dict.fromkeys(team_id for line in text_of(item).split("\n") for team_id in teams_in(line, names)))
+             for item in items]
+    mentioned = dict.fromkeys(team_id for team_ids in found for team_id in team_ids)
+    return {"items": [{**item, "teams": team_ids} for item, team_ids in zip(items, found)],
+            "teams": {team_id: brief(teams[team_id]) for team_id in mentioned}}
 
 
 def find_team_id(text: str) -> Optional[str]:
@@ -225,9 +275,23 @@ def normalize_name(name: str) -> str:
     return unicodedata.normalize("NFC", name).lower()
 
 
+def plain(text: str) -> str:
+    """For searches: "malmo" finds "Malmö" too"""
+    letters = unicodedata.normalize("NFD", text.lower())
+    return "".join(letter for letter in letters if not unicodedata.combining(letter))
+
+
 def is_published(post: dict) -> bool:
     """A post can have a date in the future. It is shown when that time comes."""
     return not post["draft"] and post["published_at"] <= datetime.now(timezone.utc)
+
+
+def published_posts() -> List[dict]:
+    return [post for post in current.posts if is_published(post)]
+
+
+def text_of_post(post: dict) -> str:
+    return "\n".join(post[key] for key in ("title", "excerpt", "content"))
 
 
 def is_shown(ad: dict) -> bool:

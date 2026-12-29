@@ -165,7 +165,22 @@ def group_name(division: str, headings: list) -> str:
     return division
 
 
+def whole_number(cell: dict) -> int:
+    text = cell["text"].strip()
+    if not re.fullmatch(r"[+−-]?\d+", text):
+        raise PageError(f"Det står ”{text}” där det ska stå ett tal.")
+    return int(text.replace("−", "-"))
+
+
 def read_division(division: str, page: str) -> tuple[list, list]:
+    """The teams and the top scorers. Anybody can change the page, so it may look like nothing that we have seen."""
+    try:
+        return read_page(division, page)
+    except (ValueError, IndexError) as error:
+        raise PageError("En av tabellerna är uppställd på ett nytt sätt.") from error
+
+
+def read_page(division: str, page: str) -> tuple[list, list]:
     parser = PageParser(page)
     counties = {
         article(row[0]): row[1]["text"].strip() for _, rows in tables_with(parser, ["Lag", "Län"]) for row in rows
@@ -176,9 +191,9 @@ def read_division(division: str, page: str) -> tuple[list, list]:
         group = group_name(division, headings)
         for row in rows:
             name = team_name(row[1])
-            played, wins, draws, losses, scored, conceded, difference, total = (
-                int(cell["text"].strip().replace("−", "-")) for cell in row[2:10]
-            )
+            if not name:
+                raise PageError("Ett lag i tabellen saknar namn.")
+            played, wins, draws, losses, scored, conceded, difference, total = map(whole_number, row[2:10])
             if wins + draws + losses != played or scored - conceded != difference:
                 raise PageError(f"Raden för {name} går inte ihop.")
             # Norrland has one table for the spring and one for the autumn, to which the teams bring points
@@ -201,11 +216,14 @@ def read_division(division: str, page: str) -> tuple[list, list]:
     scorers = []
     for headings, rows in tables_with(parser, ["Rank", "Spelare", "Lag", "Mål"]):
         for _, player, clubs, goals in rows:
+            player_name = player["text"].strip()
+            if not player_name:
+                raise PageError("En spelare i skytteligan saknar namn.")
             scorers.append({
-                "player_name": player["text"].strip(),
+                "player_name": player_name,
                 "team_name": "/".join(names.get(title, title) for title in clubs["links"]),
                 "division": division, "league_group": group_name(division, headings),
-                "goals": int(goals["text"]),
+                "goals": whole_number(goals),
             })
     return list(teams.values()), scorers
 

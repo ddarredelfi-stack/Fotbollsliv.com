@@ -14,7 +14,7 @@ import content
 from content import get_entries, normalize_name
 from database import get_db
 
-router = APIRouter(prefix="/api")
+router = APIRouter(prefix="/api", dependencies=[Depends(content.fresh_content)])
 
 SESSION_SECONDS = 90 * 24 * 3600
 PASSWORD_MIN_LENGTH = 8

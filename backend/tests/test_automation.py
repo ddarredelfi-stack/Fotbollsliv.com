@@ -278,6 +278,15 @@ class TestTables:
         assert run("tabeller")["status"] == "ok"
         assert self.points(api_client)["Örebro SK"] == 10.0
 
+    def test_a_page_that_somebody_has_broken(self, api_client, wikipedia, network, run):
+        """The other divisions are updated as usual"""
+        run("tabeller")
+        wikipedia.play("AIK", "Malmö FF", 3, 1)
+        network.wikipedia["Superettan", NEW_SEASON] = network.wikipedia["Superettan", NEW_SEASON].replace("<td >1</td>", "<td >1*</td>")
+        result = run("tabeller")
+        assert (result["status"], "Superettan: Det står ”1*” där det ska stå ett tal." in result["summary"]) == ("failed", True)
+        assert self.points(api_client)["AIK"] == 12.0
+
     @pytest.mark.parametrize("status_code, problem", [
         (503, "Wikipedia svarar inte."), (429, "Wikipedia har för mycket att göra just nu."),
     ])
@@ -428,6 +437,25 @@ class TestTables:
         assert team["county"] == "Örebro"
         assert "ÖSK Fotboll" in {player["team_name"] for player in content.get_entries("players", NEW_SEASON)}
 
+    def test_a_team_that_is_written_in_two_ways(self, api_client, wikipedia, run, call, db):
+        """When its name is corrected, both of them lead to the new name"""
+        run("tabeller")
+        call(automation.edit_team, db, NEW_SEASON, "ÖSK", "Örebro SK", "Örebro", "Anna")  # As in the top scorers, perhaps
+        call(automation.edit_team, db, NEW_SEASON, "Örebro SK", "ÖSK Fotboll", "Örebro", "Anna")
+        names = {team["wikipedia"]: team["name"] for team in content.current.settings["teams"]}
+        assert names == {"ÖSK": "ÖSK Fotboll", "Örebro SK": "ÖSK Fotboll"}
+        assert run("tabeller")["summary"] == "Inget nytt sedan förra gången."
+        assert "Örebro SK" not in self.points(api_client)
+
+    def test_the_followers_of_a_team_with_a_new_name(self, wikipedia, run, call, db):
+        """They follow the same team as before"""
+        run("tabeller")
+        call(db["users"].insert_one, {"_id": "anna@example.com", "followed_teams": ["gais", "orebro-sk"]})
+        call(db["push_tokens"].insert_one, {"_id": "phone", "team_ids": ["orebro-sk", "osk-fotboll"]})
+        call(automation.edit_team, db, NEW_SEASON, "Örebro SK", "ÖSK Fotboll", "Örebro", "Anna")
+        assert call(db["users"].find_one, {})["followed_teams"] == ["gais", "osk-fotboll"]
+        assert call(db["push_tokens"].find_one, {})["team_ids"] == ["osk-fotboll"]
+
 
 # --- News ---
 
@@ -445,8 +473,9 @@ class TestNews:
         data = self.read(api_client)
         assert [item["source"] for item in data["items"]] == ["Bollsvenskan", "SVT Fotboll", "Fotbolldirekt"]
         assert data["items"][2] == {
-            "id": "https://example.com/?p=10", "title": "FD: “Vi är bäst”", "link": "https://example.com/FD",
+            "id": "https://example.com/?p=10", "title": "FD: “Vi är bäst i allsvenskan”", "link": "https://example.com/FD",
             "source": "Fotbolldirekt", "summary": "Mål & assist […]", "published": "2026-12-27T09:00:00+00:00",
+            "teams": [],
         }
         assert [source["name"] for source in data["sources"]] == ["Fotbolldirekt", "Bollsvenskan", "SVT Fotboll"]
         assert data["cached_at"] == "2026-12-27T13:00:00+00:00"
@@ -489,13 +518,26 @@ class TestNews:
         run("nyheter")
         assert silent() == {}
 
-    def test_when_the_automation_has_stopped(self, api_client, network, run, clock):
+    def test_news_once_a_day(self, api_client, network, tick, call, db, monkeypatch):
+        """If that is what somebody has chosen, visitors get what was collected then"""
+        monkeypatch.setattr(automation, "JOBS", {"nyheter": automation.JOBS["nyheter"]})
+        call(db["automations"].update_one, {"_id": "nyheter"}, {"$set": {"schedule": {"at": "05:30"}}}, True)
+        assert tick() == {"nyheter": "ok"}
+        assert tick(hours=20) == {}
+        calls = network.feed_calls
+        assert len(self.read(api_client)["items"]) == 3
+        assert network.feed_calls == calls
+
+    def test_when_the_automation_has_stopped(self, api_client, network, run, clock, call, db):
         """Then the sites are asked when somebody visits the page, as without a database"""
         run("nyheter")
         clock.shift(timedelta(hours=3))
         calls = network.feed_calls
         assert len(self.read(api_client)["items"]) == 3
         assert network.feed_calls == calls + 3
+
+        call(db["news"].update_one, {"source": "SVT Fotboll"}, {"$set": {"hidden": True}})
+        assert [item["source"] for item in self.read(api_client)["items"]] == ["Bollsvenskan", "Fotbolldirekt"]
 
         network.feeds = dict.fromkeys(network.feeds, httpx.ConnectError("down"))
         assert (run("nyheter")["status"], run("nyheter")["summary"]) == ("failed", "Ingen av nyhetskällorna svarar.")

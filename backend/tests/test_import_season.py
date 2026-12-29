@@ -122,6 +122,10 @@ def test_deducted_points():
     ("<td >+2</td><td >4</td>", "<td >+2</td><td >5</td>", "AIK har 5 poäng, men"),
     ("<td >3</td><td >1</td><td >+2</td>", "<td >4</td><td >1</td><td >+3</td>", "i Allsvenskan går inte ihop"),
     ("<th>Nr</th>", "<th>Plats</th>", "ingen tabell"),
+    ("<td >+2</td><td >4</td>", "<td >+2</td><td >4*</td>", "Det står ”4\\*” där det ska stå ett tal"),
+    (f"<td >{AIK} (RM)</td>", "<td > (RM)</td>", "Ett lag i tabellen saknar namn"),
+    (f"<td >{link('Cia Ask')}</td>", "<td ></td>", "En spelare i skytteligan saknar namn"),
+    (f"<td >{link('Cia Ask')}</td>", "", "uppställd på ett nytt sätt"),
 ])
 def test_refuses_numbers_that_are_wrong(right, wrong, problem):
     """Wikipedia can be wrong for a moment, for example when somebody has updated only one of two teams"""

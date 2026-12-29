@@ -26,7 +26,8 @@ SOURCES = [  # Can be changed in the admin panel
     {"name": "SVT Fotboll", "url": "https://www.svt.se/sport/fotboll/rss.xml", "on": True},
 ]
 NEWS_TTL = 600
-SHOWN = 60  # Articles from the database
+SHOWN = 60  # Articles on the news page
+READ = 5 * SHOWN  # From the database, since many of them are about something else than our teams
 TOO_OLD = timedelta(hours=2)  # The automation has stopped
 
 _news: dict[str, List[dict]] = {}  # The latest from each source, which is kept while the source is down
@@ -93,14 +94,18 @@ async def save_news(db, items: List[dict]) -> int:
 
 
 async def read_news(db) -> Optional[dict]:
-    """The articles that the automation has collected, unless that was too long ago"""
-    fetched_at = content.current.settings.get("news_fetched_at")
-    if db is None or not fetched_at or datetime.now(timezone.utc) - fetched_at > TOO_OLD:
+    """The articles that the automation has collected. None if it has stopped, which is not the same as when somebody has
+    chosen in the panel to collect them once a day."""
+    settings = content.current.settings
+    fetched_at = settings.get("news_fetched_at")
+    if db is None or not fetched_at:
+        return None
+    if datetime.now(timezone.utc) - max(fetched_at, settings.get("last_tick_at", fetched_at)) > TOO_OLD:
         return None
     names = [source["name"] for source in get_sources() if source["on"]]
     try:
         found = db["news"].find({"hidden": False, "source": {"$in": names}})
-        docs = await found.sort("published", -1).limit(SHOWN).to_list()
+        docs = await found.sort("published", -1).limit(READ).to_list()
     except PyMongoError as e:
         logger.error(f"Asking the news sites, since the database failed: {e!r}")
         return None
@@ -112,7 +117,17 @@ async def read_news(db) -> Optional[dict]:
     }
 
 
-async def ask_the_sites() -> Optional[dict]:
+async def find_hidden(db) -> set[str]:
+    """The ids of the articles that somebody has hidden in the panel"""
+    if db is None:
+        return set()
+    try:
+        return {article["_id"] for article in await db["news"].find({"hidden": True}, {"_id": 1}).to_list()}
+    except PyMongoError:
+        return set()
+
+
+async def ask_the_sites(db) -> Optional[dict]:
     """None if there is nothing to show"""
     global _news_cached_at
     sources = [source for source in get_sources() if source["on"]]
@@ -125,7 +140,8 @@ async def ask_the_sites() -> Optional[dict]:
     names = [source["name"] for source in sources if source["name"] in _news]
     if not names:
         return None
-    items = [item for name in names for item in _news[name]]
+    hidden = await find_hidden(db)
+    items = [item for name in names for item in _news[name] if item["id"] not in hidden]
     return {
         "items": sorted(items, key=lambda item: item["published"], reverse=True),
         "sources": [{"name": name} for name in names],

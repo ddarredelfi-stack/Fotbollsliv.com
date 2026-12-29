@@ -5,7 +5,7 @@
   <ul class="rows">
     {% for post in posts %}
     <li><a href="/admin/blogg/{{ post._id }}"><div><p class="row-title">{{ post.title }}</p><p>{{ post.excerpt }}</p>
-      <p class="muted">{{ post.published_at|when }}{% if post.category %} · {{ post.category }}{% endif %}</p></div>{{ status(post.status) }}</a></li>
+      <p class="muted">{{ post.published_at|when if post.published_at else 'Inget datum' }}{% if post.category %} · {{ post.category }}{% endif %}</p></div>{{ status(post.status) }}</a></li>
     {% else %}
     <li class="muted">Det finns inga inlägg än.</li>
     {% endfor %}

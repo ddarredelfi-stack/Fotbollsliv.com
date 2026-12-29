@@ -8,8 +8,10 @@ import asyncio
 import pytest
 
 import automation
+import content
 import database
 import server
+from conftest import NEW_SEASON
 
 
 class TestNotificationRegister:
@@ -144,6 +146,16 @@ class TestNotificationCheckUpdates:
         assert updates[0]["body"].endswith(" viktade poäng.")
 
         assert self.check(api_client, "phone", ["aik"]) == []
+
+    def test_a_match_that_another_server_knows_about(self, api_client, call, db):
+        """The results that this server has read may be old"""
+        assert self.check(api_client, "phone", ["aik"]) == []
+        results = automation.only_results(content.current.results[NEW_SEASON])
+        teams = [team | {"wins": 1, "goals_for": 1} if team["team_name"] == "AIK" else team for team in results["teams"]]
+        old = content.current
+        call(automation.save_season, db, {**results, "teams": teams}, "Automatiken")
+        content.current, content._checked_at = old, 0.0
+        assert [update["team_name"] for update in self.check(api_client, "phone", ["aik"])] == ["AIK"]
 
     def test_every_device_gets_the_update(self, api_client, play):
         """The first one to check used to take the news from everybody else"""
@@ -298,7 +310,7 @@ class TestStatsEndpoint:
         # Test dynamic computed stats
         assert "total_teams" in data
         assert "total_goals" in data
-        assert "divisions" in data
+        assert "division_names" in data
         assert "division_counts" in data
         
         assert isinstance(data["total_teams"], int)
@@ -306,7 +318,7 @@ class TestStatsEndpoint:
         assert isinstance(data["total_goals"], int)
         assert isinstance(data["division_counts"], dict)
         
-        print(f"Stats OK: {data['total_teams']} teams, {data['total_goals']} goals, {data['divisions']} divisions")
+        print(f"Stats OK: {data['total_teams']} teams, {data['total_goals']} goals, {len(data['division_names'])} divisions")
         print(f"Division counts: {data['division_counts']}")
 
 

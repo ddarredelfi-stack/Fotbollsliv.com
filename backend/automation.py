@@ -225,15 +225,27 @@ def correct(results: dict) -> dict:
     }
 
 
+async def move_followers(db, old_id: str, new_id: str):
+    """The id follows the name of a team, and so do those who follow the team"""
+    if old_id == new_id:
+        return
+    for collection, field in (("users", "followed_teams"), ("push_tokens", "team_ids")):
+        followers = {field: old_id}
+        await db[collection].update_many(followers, {"$addToSet": {field: new_id}})
+        await db[collection].update_many(followers, {"$pull": {field: old_id}})
+
+
 async def edit_team(db, season: int, old_name: str, name: str, county: str, by: str):
     """Correct a team in this season, and remember it for the next time the tables are fetched"""
     teams = content.current.settings.get("teams", [])
-    wikipedia = next((team["wikipedia"] for team in teams if team["name"] == old_name), old_name)
-    team = {"wikipedia": wikipedia, "name": name, "county": county}
-    await db["settings"].update_one(
-        {"_id": "site"}, {"$set": {"teams": [t for t in teams if t["wikipedia"] != wikipedia] + [team]}}, upsert=True
-    )
+    spellings = [team["wikipedia"] for team in teams if team["name"] == old_name]  # More than one if teams were merged
+    if not spellings or old_name not in {team["wikipedia"] for team in teams}:
+        spellings.append(old_name)
+    corrected = [{"wikipedia": spelling, "name": name, "county": county} for spelling in spellings]
+    others = [team for team in teams if team["wikipedia"] not in spellings]
+    await db["settings"].update_one({"_id": "site"}, {"$set": {"teams": others + corrected}}, upsert=True)
     await content.refresh(db)
+    await move_followers(db, content.make_team_id(old_name), content.make_team_id(name))
 
     def new_name(clubs: str) -> str:  # A player can have two
         return "/".join(name if club == old_name else club for club in clubs.split("/"))

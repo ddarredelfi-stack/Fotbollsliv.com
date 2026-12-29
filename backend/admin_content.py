@@ -9,11 +9,12 @@ from urllib.parse import urlsplit
 from fastapi import APIRouter, Depends, File, Form, UploadFile
 
 import automation
-import colors
 import content
 import news
 from admin import Panel, PanelError, find_missing, get_panel, only_from_the_panel, when
 from automation import JOBS, get_state
+from clubs import FACTS
+from colors import UNKNOWN
 from config import STOCKHOLM
 from content import make_team_id
 from database import now_utc
@@ -25,6 +26,10 @@ COUNTIES = [
     "Norrbotten", "Skåne", "Stockholm", "Södermanland", "Uppsala", "Värmland", "Västerbotten", "Västernorrland",
     "Västmanland", "Västra Götaland", "Örebro", "Östergötland",
 ]
+PATTERNS = {
+    "": "Enfärgad", "stripes": "Ränder", "hoops": "Ringar", "halves": "Halvor", "band": "Bröstband", "sash": "Snedband",
+}
+PARTS = {"body": "Tröjan", "second": "Andra färgen", "collar": "Krage", "cuffs": "Ärmslut", "text": "Siffror"}
 IMAGES = "/api/images/"  # The addresses of the pictures that are uploaded here
 IMAGE_MAX_BYTES = 2_000_000
 
@@ -80,16 +85,25 @@ def find_team(season: int, team_id: str) -> dict:
     raise PanelError(404, "Laget finns inte", f"Laget finns inte i tabellerna för {season}.")
 
 
+def color_of(shirt: dict, part: str) -> str:
+    """What the form shows, also for a part that this shirt does not have"""
+    instead = {"second": shirt["collar"], "cuffs": shirt.get("sleeves", shirt["body"])}
+    return shirt.get(part) or instead[part]
+
+
 @router.get("/tabeller/{season}/lag/{team_id}")
 async def team_page(season: int, team_id: str, panel: Panel = Depends(get_panel)):
     team = find_team(season, team_id)
     here = {other["team_name"] for other in content.get_entries("teams", season)}
     other_names = sorted({other["team_name"] for year in content.current.seasons if year != season
                           for other in content.get_entries("teams", year)} - here)
+    shirt = content.current.facts.get(team_id, {}).get("shirt", UNKNOWN)
     is_known = any(other["team_id"] == team_id for year in content.current.seasons if year < season
                    for other in content.get_entries("teams", year))
     return await panel.page(
         "team.html", "Tabeller", team["team_name"], season=season, team=team, counties=COUNTIES,
+        pattern=shirt.get("pattern", ""), patterns=PATTERNS,
+        parts=[(part, label, color_of(shirt, part)) for part, label in PARTS.items()],
         other_names=other_names,
         similar=[] if is_known else difflib.get_close_matches(team["team_name"], other_names, 3, 0.65),
     )
@@ -97,7 +111,8 @@ async def team_page(season: int, team_id: str, panel: Panel = Depends(get_panel)
 
 @router.post("/tabeller/{season}/lag/{team_id}")
 async def save_team(season: int, team_id: str, name: str = Form("", max_length=60), county: str = Form(""),
-                    color: str = Form(""), stripes: str = Form(""), panel: Panel = Depends(get_panel)):
+                    short_name: str = Form("", max_length=20), town: str = Form("", max_length=40),
+                    pattern: str = Form(""), panel: Panel = Depends(get_panel)):
     team, name = find_team(season, team_id), " ".join(name.split())
     here = f"/admin/tabeller/{season}/lag/{team_id}"
     if not make_team_id(name) or "/" in name:  # The slash is between the clubs of a player with two
@@ -107,24 +122,43 @@ async def save_team(season: int, team_id: str, name: str = Form("", max_length=6
     ids = {other["team_id"] for other in content.get_entries("teams", season)} - {team_id}
     if make_team_id(name) in ids:
         return panel.go(here, f"Det finns redan ett lag som heter {name} i tabellerna för {season}.")
-    chosen = [color or team["colors"][0], stripes or team["colors"][1]]
-    if not all(re.fullmatch("#[0-9a-f]{6}", one) for one in chosen):
-        return panel.go(here, "Välj två färger.")
-    await save_colors(panel, team_id, name, chosen)
+    form = await panel.request.form()
+    chosen = {part: str(form[part]) for part in PARTS if part in form}
+    if pattern not in PATTERNS or not all(re.fullmatch("#[0-9a-f]{6}", color) for color in chosen.values()):
+        return panel.go(here, "Välj färger till tröjan.")
+    words = {key: " ".join(text.split()) for key, text in (("short_name", short_name), ("town", town)) if key in form}
+    await save_facts(panel, team, name, words, pattern, chosen)
     if (name, county) != (team["team_name"], team["county"]):
         await automation.edit_team(panel.db, season, team["team_name"], name, county, panel.user["name"])
     return panel.go(f"/admin/tabeller/{season}", f"{name} är sparat, och kommer ihåg nästa gång tabellerna hämtas.")
 
 
-async def save_colors(panel: Panel, team_id: str, name: str, chosen: list):
-    """The id follows the name, so a team with a new name takes its colours along"""
-    known, new_id = content.current.colors, make_team_id(name)
-    is_changed = chosen != known.get(team_id, colors.UNKNOWN)
-    if is_changed or (team_id in known and new_id not in known):
-        await panel.db["settings"].update_one({"_id": "site"}, {"$set": {f"colors.{new_id}": chosen}}, upsert=True)
-        await content.content_changed(panel.db)
-    if is_changed:
-        await panel.log(f"{name} har fått nya färger på sin halsduk")
+async def save_facts(panel: Panel, team: dict, name: str, words: dict, pattern: str, chosen: dict):
+    """The id follows the name, so a team with a new name takes everything along. If the new name is a team that we know
+    from before, nothing but what was changed in the form is changed for it."""
+    known, new_id = content.current.facts.get(team["team_id"], {}), make_team_id(name)
+    shown = known.get("shirt", UNKNOWN)
+    before = content.current.facts.get(new_id) or known
+    old = before.get("shirt", UNKNOWN)
+    # A shirt can also have things that nobody is asked about, like sleeves in a colour of their own
+    shirt = old | {part: color for part, color in chosen.items() if color != color_of(shown, part)}
+    if pattern != shown.get("pattern", ""):
+        shirt = {part: color for part, color in shirt.items() if part not in ("pattern", "stripe")}
+        shirt |= {"pattern": pattern} if pattern else {}
+    if shirt.get("pattern"):
+        shirt.setdefault("second", chosen.get("second") or color_of(shirt, "second"))
+    else:
+        shirt.pop("second", None)
+    facts = before | {key: text for key, text in words.items() if text != (team[key] or "")}
+    facts |= {"shirt": shirt} if shirt != old else {}
+    if facts == content.current.facts.get(new_id, {}):
+        return
+    # Only what is not in the file, so that a correction there still counts
+    changes = {key: value for key, value in facts.items() if value != FACTS.get(new_id, {}).get(key, "")}
+    await panel.db["settings"].update_one({"_id": "site"}, {"$set": {f"facts.{new_id}": changes}}, upsert=True)
+    await content.content_changed(panel.db)
+    if shirt != old:
+        await panel.log(f"{name} har fått en ny tröja")
 
 
 @router.post("/tabeller/{season}/tillbaka/{version_id}")
@@ -223,9 +257,9 @@ async def save_post(post_id: str, title: str = Form("", max_length=150), excerpt
     if post_id != "nytt" and not old:
         raise PanelError(404, "Inlägget finns inte", "Det kan ha tagits bort.")
     try:
-        published = datetime.fromisoformat(published_at).replace(tzinfo=STOCKHOLM) if published_at else now_utc()
-    except ValueError:
-        published = now_utc()
+        published = datetime.fromisoformat(published_at).replace(tzinfo=STOCKHOLM)
+    except ValueError:  # Nothing is chosen
+        published = None if action == "draft" else now_utc()
     title = title.strip()
     post = {
         "_id": post_id if old else f"{make_team_id(title)[:60]}-{secrets.token_hex(3)}",

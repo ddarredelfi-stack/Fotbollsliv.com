@@ -4,6 +4,7 @@ Tests the admin panel the way a browser uses it: open a page, send a form and se
 import html
 import re
 from datetime import datetime, timedelta, timezone
+from html.parser import HTMLParser
 
 import httpx
 import pytest
@@ -29,6 +30,37 @@ def text(response) -> str:
     """What somebody reads on the page"""
     main = re.search(r"<main.*</main>", response.text, re.DOTALL)
     return " ".join(html.unescape(re.sub(r"<[^>]+>", " ", main[0])).split())
+
+
+class Fields(HTMLParser):
+    def __init__(self, form: str):
+        super().__init__()
+        self.values, self.field, self.is_text = {}, None, False
+        self.feed(form)
+
+    def handle_starttag(self, tag, attributes):
+        attributes = dict(attributes)
+        if tag == "input" and (attributes.get("type") != "checkbox" or "checked" in attributes):
+            self.values[attributes["name"]] = attributes.get("value") or ""
+        elif tag in ("select", "textarea"):
+            self.field, self.is_text = attributes["name"], tag == "textarea"
+            self.values[self.field] = ""
+        elif tag == "option" and self.field and "selected" in attributes:
+            self.values[self.field], self.is_text = attributes.get("value", ""), "value" not in attributes
+
+    def handle_data(self, data):
+        if self.is_text:
+            self.values[self.field] += data
+
+    def handle_endtag(self, tag):
+        self.is_text = False
+        if tag in ("select", "textarea"):
+            self.field = None
+
+
+def form_on(page: str) -> dict:
+    """What a browser sends from the first form on a page when nobody has changed anything in it"""
+    return Fields(re.search(r"<main.*?<form[^>]*>(.*?)</form>", page, re.DOTALL)[1]).values
 
 
 @pytest.fixture
@@ -282,8 +314,10 @@ class TestTodo:
     def todos(self, owner, tick, monkeypatch):
         """The list, on a morning when everything has just run"""
         content.current.results.pop(NEW_SEASON)
-        everybody = {team["team_id"]: ["#0000ff", "#ffffff"] for team in content.get_entries("teams", PLAYED_SEASON)}
-        monkeypatch.setattr(colors, "FOUND", everybody)
+        shirt = colors.shirt_in("#0000ff", "#ffffff")
+        everybody = {team["team_id"]: {"shirt": shirt} for team in content.get_entries("teams", PLAYED_SEASON)}
+        monkeypatch.setattr(content, "FACTS", everybody)
+        monkeypatch.setattr(admin_content, "FACTS", everybody)
         tick()
 
         def read():
@@ -364,37 +398,93 @@ class TestTodo:
         team = owner.get(f"/api/team?name=Bodens BK&season={PLAYED_SEASON}").json()["team"]
         assert (team["team_id"], team["county"]) == ("bodens-bk", "Norrbotten")
 
-    def test_a_team_without_colors(self, owner, todos, monkeypatch):
-        """Its scarf is grey until somebody has chosen"""
-        def scarf(team_id):
-            return owner.get(f"/api/teams/{team_id}").json()["team"]["colors"]
-
+    def test_a_team_without_colors(self, owner, todos):
+        """Its shirt is grey until somebody has chosen"""
         for team_id in ("bodens-bk", "aik"):
-            monkeypatch.delitem(colors.FOUND, team_id)
+            del content.FACTS[team_id]
         content.current.__post_init__()
         list_page = f"/admin/tabeller/{PLAYED_SEASON}"
         assert todos() == [(list_page, "Färger saknas för AIK, Bodens BK", "Tabeller")]
         assert "Färger saknas för 2 lag" in text(owner.get(list_page))
 
-        page, team = f"{list_page}/lag/bodens-bk", {"name": "Bodens BK", "county": "Norrbotten"}
-        assert scarf("bodens-bk")[:2] == colors.UNKNOWN
-        assert "Välj två färger." in text(owner.post(page, data=team | {"color": "red", "stripes": "#ffffff"}))
+        def team(team_id):
+            return owner.get(f"/api/teams/{team_id}").json()["team"]
+
+        page, form = f"{list_page}/lag/bodens-bk", {"name": "Bodens BK", "county": "Norrbotten"}
+        grey = team("bodens-bk")
+        assert grey["wall"] == colors.wall_behind(colors.UNKNOWN)
+        for wrong in ({"body": "red"}, {"pattern": "dots"}):
+            assert "Välj färger till tröjan." in text(owner.post(page, data=form | wrong))
         versions = text(owner.get(list_page)).count("Som det var före")
-        owner.post(page, data=team | {"color": "#208040", "stripes": "#ffffff"})
-        assert scarf("bodens-bk") == ["#208040", "#ffffff", "#ffffff"]
+        green = {"body": "#208040", "collar": "#ffffff", "cuffs": "#ffffff", "text": "#ffffff"}
+        owner.post(page, data=form | green)
+        assert content.current.facts["bodens-bk"] == {"shirt": green}
+        assert team("bodens-bk")["wall"] == "#208040" and team("bodens-bk")["shirt"] != grey["shirt"]
         assert 'value="#208040"' in owner.get(page).text
         assert text(owner.get(list_page)).count("Som det var före") == versions  # The results are the same
         assert todos() == [(list_page, "Färger saknas för AIK", "Tabeller")]
-        assert "Bodens BK har fått nya färger på sin halsduk" in text(owner.get("/admin/logg"))
+        assert "Bodens BK har fått en ny tröja" in text(owner.get("/admin/logg"))
 
-        # A new name takes the colours along
-        owner.post(page, data=team | {"name": "Boden", "color": "#208040", "stripes": "#ffffff"})
-        assert scarf("boden") == ["#208040", "#ffffff", "#ffffff"]
+        # A pattern needs a second colour, and a shirt without one does not
+        owner.post(page, data=form | green | {"pattern": "stripes", "second": "#101010", "short_name": "Boden"})
+        striped = green | {"pattern": "stripes", "second": "#101010"}
+        assert content.current.facts["bodens-bk"] == {"shirt": striped, "short_name": "Boden"}
+
+        # A new name takes everything along
+        owner.post(page, data=form | {"name": "Bodens Bollklubb", "pattern": "stripes"})
+        assert content.current.facts["bodens-bollklubb"] == {"shirt": striped, "short_name": "Boden"}
+        assert team("bodens-bollklubb")["short_name"] == "Boden"
+        owner.post(f"{list_page}/lag/bodens-bollklubb", data=form | {"name": "Bodens Bollklubb"})
+        assert content.current.facts["bodens-bollklubb"]["shirt"] == green
 
         # Nobody has chosen the grey
-        owner.post(f"{list_page}/lag/aik", data={"name": "AIK", "county": "Stockholm",
-                                                 "color": colors.UNKNOWN[0], "stripes": colors.UNKNOWN[1]})
+        owner.post(f"{list_page}/lag/aik", data={"name": "AIK", "county": "Stockholm", **colors.UNKNOWN})
         assert todos() == [(list_page, "Färger saknas för AIK", "Tabeller")]
+
+    def test_what_the_form_does_not_ask_about(self, owner, todos):
+        """It stays as it was, and only what is new is in the database"""
+        shirt = {**colors.shirt_in("#d00018", "#ffffff"), "pattern": "stripes", "second": "#ffffff", "stripe": 40,
+                 "sleeves": "#d00018"}
+        content.FACTS["aik"] = {"shirt": shirt, "short_name": "AIK", "town": "Solna", "arena": "Strawberry Arena"}
+        content.current.__post_init__()
+        page = f"/admin/tabeller/{PLAYED_SEASON}/lag/aik"
+        form = {"name": "AIK", "county": "Stockholm", "pattern": "stripes", "short_name": "AIK", "town": "Solna"}
+        owner.post(page, data=form)
+        assert "facts" not in content.current.settings
+        owner.post(page, data=form | {"town": "Stockholm", "collar": "#000000"})
+        assert content.current.settings["facts"] == {"aik": {"shirt": shirt | {"collar": "#000000"}, "town": "Stockholm"}}
+        assert content.current.facts["aik"]["arena"] == "Strawberry Arena"
+        owner.post(page, data=form | {"pattern": "hoops"})
+        assert "stripe" not in content.current.facts["aik"]["shirt"]  # How wide the stripes were
+
+    def test_save_without_changing_anything(self, owner):
+        """What a browser sends then is what the page shows, also for the parts that the shirt does not have"""
+        for team_id in [team["team_id"] for team in content.get_entries("teams", PLAYED_SEASON)]:
+            page = f"/admin/tabeller/{PLAYED_SEASON}/lag/{team_id}"
+            owner.post(page, data=form_on(owner.get(page).text))
+        assert "facts" not in content.current.settings
+        assert "teams" not in content.current.settings
+
+    def test_take_away_a_word(self, owner):
+        """The back of the shirt gets the ordinary short name, and the town is not shown"""
+        assert content.FACTS["fc-stockholm"]["town"]
+        page = f"/admin/tabeller/{PLAYED_SEASON}/lag/fc-stockholm"
+        owner.post(page, data=form_on(owner.get(page).text) | {"short_name": "Internazionale"})
+        assert content.current.facts["fc-stockholm"]["short_name"] == "Internazionale"
+        owner.post(page, data=form_on(owner.get(page).text) | {"short_name": "", "town": " "})
+        team = content.get_entries("teams", PLAYED_SEASON)[owner.get("/api/team?name=FC Stockholm").json()["team"]["rank"] - 1]
+        assert (team["short_name"], team["town"]) == ("Stockholm", None)
+
+    def test_a_new_team_is_an_old_one(self, owner, call, db):
+        """What we know about the old one stays, except for what was changed at the same time"""
+        results = automation.only_results(content.current.results[PLAYED_SEASON])
+        teams = [team | {"team_name": "Bodens Bollklubb"} if team["team_name"] == "Bodens BK" else team
+                 for team in results["teams"]]
+        call(automation.save_season, db, {**results, "teams": teams}, "Automatiken")
+        known = content.FACTS["bodens-bk"]
+        page = f"/admin/tabeller/{PLAYED_SEASON}/lag/bodens-bollklubb"
+        owner.post(page, data=form_on(owner.get(page).text) | {"name": "Bodens BK", "collar": "#123456"})
+        assert content.current.facts["bodens-bk"] == known | {"shirt": known["shirt"] | {"collar": "#123456"}}
 
     @pytest.mark.parametrize("answer, goals", [("yes", 1), ("no", 0)])
     def test_an_approval(self, owner, todos, call, db, answer, goals):
@@ -473,7 +563,7 @@ class TestBlog:
         post, = self.shown(owner)
         assert post == {
             "id": post["id"], "title": "Inför <b>2027</b>", "excerpt": "En mening.", "content": "Ett.\n\nTvå.",
-            "category": "Analys", "published_at": "2027-04-10T05:30:00+02:00",
+            "category": "Analys", "published_at": "2027-04-10T05:30:00+02:00", "teams": [],
         }
         page = f"/admin/blogg/{post['id']}"
         assert 'value="2027-04-10T05:30"' in owner.get(page).text
@@ -483,13 +573,37 @@ class TestBlog:
         owner.post(f"{page}/ta-bort")
         assert self.shown(owner) == []
 
+    def test_the_teams_in_a_post(self, owner):
+        """In the order that they are mentioned, with what it takes to show their shirts"""
+        owner.post("/admin/blogg/nytt", data=self.POST | {"excerpt": "Hammarby före AIK.", "text": "AIK mot Bajen.\n\nGais."})
+        assert self.shown(owner)[0]["teams"] == ["hammarby-if", "aik", "gais"]
+        teams = owner.get("/api/blog").json()["teams"]
+        gais, = (team for team in content.get_entries("teams", content.default_season()) if team["team_id"] == "gais")
+        assert teams["gais"] == content.brief(gais)
+
+    def test_a_link_to_a_post(self, owner):
+        """What Facebook and others show. A title is a text there too."""
+        owner.post("/admin/blogg/nytt", data=self.POST | {"text": "AIK mot Gais."})
+        post, = self.shown(owner)
+        page = owner.get(f"/blogg/{post['id']}").text
+        assert '<meta property="og:title" content="Inför &lt;b&gt;2027&lt;/b&gt;">' in page and "<b>" not in page
+        assert '<meta property="og:image" content="http://testserver/api/share/aik.jpg">' in page
+        assert owner.get("/blogg/finns-inte").status_code == 404
+
     def test_drafts_and_schedules(self, owner, clock):
-        owner.post("/admin/blogg/nytt", data=self.POST | {"action": "draft", "excerpt": "", "text": ""})
+        owner.post("/admin/blogg/nytt", data=self.POST | {"title": "Utkast", "action": "draft", "excerpt": "", "text": ""})
         owner.post("/admin/blogg/nytt", data=self.POST | {"title": "Senare", "published_at": "2027-04-10T12:00"})
         assert self.shown(owner) == []
-        assert "Publiceras i dag 12:00" in text(owner.get("/admin/blogg"))
+        assert "Publiceras i dag 12:00" in text(owner.get("/admin/blogg")) and "Inget datum" in text(owner.get("/admin/blogg"))
         clock.shift(timedelta(hours=7))
         assert [post["title"] for post in self.shown(owner)] == ["Senare"]
+
+        # A draft gets its date when it is published, not when it was written
+        clock.shift(timedelta(days=3))
+        page = "/admin/blogg/" + re.search(r'/admin/blogg/(utkast-\w+)', owner.get("/admin/blogg").text)[1]
+        owner.post(page, data=form_on(owner.get(page).text) | {"excerpt": "En mening.", "text": "Ett.", "action": "publish"})
+        assert [(post["title"], post["published_at"][:10]) for post in self.shown(owner)] == [
+            ("Utkast", "2027-04-13"), ("Senare", "2027-04-10")]
 
     def test_something_is_missing(self, owner):
         """What was written is still there"""

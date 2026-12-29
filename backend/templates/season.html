@@ -8,7 +8,7 @@
 <section class="card alert">
   <h2>{{ what }} saknas för {{ number(missing_teams|length, "lag", "lag") }}</h2>
   <p>{% if what == "Län" %}Wikipedia har inte länen för alla serier. Välj länet en gång, sedan kommer sajten ihåg det.
-    {%- else %}Halsduken är grå tills du har valt lagets färger. Välj dem en gång, sedan kommer sajten ihåg det.{% endif %}</p>
+    {%- else %}Tröjan är grå tills du har valt lagets färger. Välj dem en gång, sedan kommer sajten ihåg det.{% endif %}</p>
   <ul class="rows">
     {% for team in missing_teams %}
     <li><a href="/admin/tabeller/{{ season }}/lag/{{ team.team_id }}"><div><p class="row-title">{{ team.team_name }}</p><p class="muted">{{ team.league_group }}</p></div>{{ icon("arrow") }}</a></li>

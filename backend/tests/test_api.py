@@ -12,6 +12,7 @@ import pytest
 import accounts
 import content
 import news
+import shirts
 from conftest import NEW_SEASON, PLAYED_SEASON
 
 
@@ -131,13 +132,13 @@ class TestTopScorers:
         assert first["total"] == everybody["total"] > 3
 
     def test_the_team_of_a_player(self, api_client):
-        """Somebody who has changed clubs wears the scarf of the one in this division"""
+        """Somebody who has changed clubs wears the shirt of the one in this division"""
         teams = {team["team_id"]: team for team in content.get_entries("teams", 2026)}
         players = api_client.get("/api/top-scorers?season=2026").json()["players"]
         for player in players:
             team = teams[player["team_id"]]
             assert team["team_name"] in player["team_name"].split("/") and team["division"] == player["division"]
-            assert player["colors"] == team["colors"]
+            assert (player["wall"], player["wall_text"]) == (team["wall"], team["wall_text"])
 
     def test_summary(self, api_client):
         """A player who has changed clubs during the season counts for both"""
@@ -195,7 +196,8 @@ class TestSeasons:
         divisions = api_client.get("/api/divisions?season=1999").json()
         assert (divisions["divisions"], divisions["scorer_divisions"]) == ([], [])
         stats = api_client.get("/api/stats?season=1999").json()
-        assert (stats["total_teams"], stats["top_team"], stats["weekly_team"]) == (0, None, None)
+        assert (stats["total_teams"], stats["most_goals_team"], stats["weekly_team"]) == (0, None, None)
+        assert (stats["climbers"], stats["derby"], stats["county_winners"]) == ([], [], [])
 
 
 class TestSearchTeams:
@@ -228,6 +230,17 @@ class TestSearchTeams:
         assert 0 < results["total"] < everywhere
         assert {team["division"] for team in results["results"]} == {"Superettan"}
 
+    @pytest.mark.parametrize("query, first", [
+        ("karl", ["FK Karlskrona", "Karlbergs BK"]),  # The short name starts with it. The best team is first.
+        ("malmo", ["Malmö FF", "AFC Malmö", "FC Rosengård"]),  # Without the dots, and then the others in the town
+        ("uppsala", ["IK Sirius", "Sunnersta AIF"]),
+        ("fbk k", ["FBK Karlstad"]),
+        ("  ", []), ("sjuhärad", []),
+    ])
+    def test_the_best_match_is_first(self, api_client, query, first):
+        found = api_client.get("/api/search-teams", params={"q": query}).json()["results"]
+        assert [team["team_name"] for team in found][:len(first) or None] == first
+
     def test_decomposed_letters_match(self, api_client):
         """Some keyboards and pasted texts send "ä" as "a" plus two dots"""
         name = unicodedata.normalize("NFD", "Mjällby")
@@ -257,9 +270,39 @@ class TestNews:
             ("Bollsvenskan", None), ("SVT Fotboll", "Ren text"), ("Fotbolldirekt", "Mål & assist […]")
         ]
         assert data["items"][0] == {
-            "id": "https://example.com/?p=12", "title": "BS: “Vi är bäst”", "link": "https://example.com/BS",
-            "source": "Bollsvenskan", "summary": None, "published": "2026-12-27T11:00:00+00:00",
+            "id": "https://example.com/?p=12", "title": "BS: “Vi är bäst i allsvenskan”", "link": "https://example.com/BS",
+            "source": "Bollsvenskan", "summary": None, "published": "2026-12-27T11:00:00+00:00", "teams": [],
         }
+
+    def test_the_teams_in_a_headline(self, api_client, network):
+        network.feeds["www.svt.se"] = network.feeds["www.svt.se"].replace("SVT: &#8220;Vi är bäst i allsvenskan&#8221;", "Bajen slog AIK")
+        data = api_client.get("/api/news").json()
+        assert [item["teams"] for item in data["items"]] == [[], ["hammarby-if", "aik"], []]
+        assert data["teams"]["aik"]["team_name"] == "AIK" and set(data["teams"]) == {"hammarby-if", "aik"}
+
+    @pytest.mark.parametrize("headline, teams", [
+        ("AIK:s nya tränare – Hammarby TFF värvar", ["aik", "hammarby-tff"]),
+        ("BP-målvakten klar för Hammarbys rival", ["if-brommapojkarna", "hammarby-if"]),
+        ("Kalmar FF:s försäsong: cupgrupp mot Elfsborg", ["kalmar-ff", "if-elfsborg"]),
+        ("Ederström om årets lag utan Siriusspelare", ["ik-sirius"]),
+        ("Får kontrakt – ex-Häckenprofilen kommer från Finland", ["bk-hacken"]),
+        ("Häcken klart för final i damallsvenskan", []),  # The table is for men
+        ("Bara en bajenfan kvar i öster", []),  # Not names
+        ("Storm över Kalmarsund", []),
+    ])
+    def test_the_names_of_the_teams(self, headline, teams):
+        items = content.with_teams([{"title": headline}], lambda item: item["title"])["items"]
+        assert items[0]["teams"] == teams
+
+    @pytest.mark.parametrize("headline, is_ours", [
+        ("Fem heta allsvenska talanger pekas ut", True), ("Så blir Superettan 2027", True), ("Seger för AIK", True),
+        ("Stormöte direkt i damallsvenska premiären", False), ("Richarlison lämnar Tottenham", False),
+    ])
+    def test_only_our_teams_and_leagues(self, api_client, network, headline, is_ours):
+        """The news sites write about the rest of the world too"""
+        network.feeds["www.svt.se"] = network.feeds["www.svt.se"].replace(
+            "SVT: &#8220;Vi är bäst i allsvenskan&#8221;", headline)
+        assert (headline in [item["title"] for item in api_client.get("/api/news").json()["items"]]) == is_ours
 
     @pytest.mark.parametrize("problem", [
         httpx.ConnectError("No connection"),
@@ -343,7 +386,7 @@ class TestStats:
         assert data["division_names"] == ["Allsvenskan", "Superettan", "Division 1", "Division 2"]
         # Rounds x matches per round. Division 2 Norrland has two groups of 7 in the spring and two in the autumn.
         assert data["total_matches"] == 30 * 8 * 4 + 26 * 7 * 5 + 4 * 6 * 7
-        assert (data["top_team"]["team_name"], data["best_defense_team"]["goals_against"]) == ("Mjällby AIF", 18)
+        assert (data["best_defense_team"]["team_name"], data["best_defense_team"]["goals_against"]) == ("Mjällby AIF", 18)
         assert data["sources"][1] == "https://sv.wikipedia.org/wiki/Superettan_2025"
 
     def test_new_season(self, api_client):
@@ -351,12 +394,27 @@ class TestStats:
         data = api_client.get(f"/api/stats?season={NEW_SEASON}").json()
         assert (data["season_started"], data["best_defense_team"], data["best_win_pct_team"]) == (False, None, None)
 
-    def test_the_climber(self, api_client):
-        """The team that has climbed the most since last year, and nobody if there was no last year"""
-        climber = api_client.get("/api/stats?season=2026").json()["climber"]
-        assert (climber["team_name"], climber["last_rank"], climber["rank"]) == ("Trelleborgs FF", 99, 8)
+    def test_the_climbers(self, api_client):
+        """The teams that have climbed the most since last year, and nobody if there was no last year"""
+        climbers = api_client.get("/api/stats?season=2026").json()["climbers"]
+        assert [(team["team_name"], team["last_rank"], team["rank"]) for team in climbers] == [
+            ("Trelleborgs FF", 99, 8), ("IFK Värnamo", 125, 40), ("Skiljebo SK", 114, 33)]
         for season in (2025, NEW_SEASON):
-            assert api_client.get(f"/api/stats?season={season}").json()["climber"] is None
+            assert api_client.get(f"/api/stats?season={season}").json()["climbers"] == []
+
+    def test_the_best_team_in_each_county(self, api_client):
+        winners = api_client.get("/api/stats?season=2026").json()["county_winners"]
+        assert len(winners) == 21 and winners[0]["county"] == "Uppsala"
+        assert [team["rank"] for team in winners] == sorted(team["rank"] for team in winners)
+        teams = content.get_entries("teams", 2026)
+        for winner in winners:
+            in_county = [team["team_id"] for team in teams if team["county"] == winner["county"]]
+            assert in_county[0] == winner["team_id"]
+
+    def test_the_derby(self, api_client):
+        """Two teams from the same place, next to each other in the table"""
+        derby = api_client.get("/api/stats?season=2026").json()["derby"]
+        assert [(team["team_name"], team["rank"]) for team in derby] == [("Hammarby IF", 2), ("Djurgårdens IF", 4)]
 
     def test_weekly_team_is_the_same_all_week(self, api_client, play):
         """Everybody sees the same team, even after new results"""
@@ -376,9 +434,9 @@ class TestTeamsList:
         assert response.status_code == 200
         
         data = response.json()
-        assert "teams" in data
-        assert "season" in data
-        print(f"Teams list OK: {len(data['teams'])} teams")
+        assert data["season"] == 2025
+        assert [team["rank"] for team in data["teams"]] == list(range(1, 149))
+        assert set(data["teams"][0]) == {"team_id", "team_name", "short_name", "rank", "shirt", "wall", "wall_text"}
 
 
 class TestTeam:
@@ -406,9 +464,12 @@ class TestTeamPage:
         assert data["team"]["last_rank"] == 114
         assert [team["rank"] for team in data["neighbours"]] == [31, 32, 33, 34, 35]
         assert data["ahead_of"] == {"division": "Allsvenskan", "teams": 5}
-        assert (data["county"]["rank"], data["county"]["total"]) == (2, 3)
-        assert {team["county"] for team in data["county"]["teams"]} == {"Västmanland"}
+        assert data["county"] == {"rank": 2, "total": 3}
+        assert (data["team"]["town"], data["arena"]) == ("Västerås", "Hamre IP")
         assert [(year["season"], year["rank"]) for year in data["history"]] == [(2026, 33), (2025, 114)]
+        assert [(team["team_name"], team["distance"]) for team in data["nearby"]][:1] == [("Västerås SK", 1)]
+        distances = [team["distance"] for team in data["nearby"]]
+        assert len(distances) == 4 and distances == sorted(distances)
 
     @pytest.mark.parametrize("season", [2025, 2026])
     def test_every_team_has_a_page(self, api_client, season):
@@ -417,7 +478,9 @@ class TestTeamPage:
             data = api_client.get(f"/api/teams/{team['team_id']}?season={season}").json()
             assert (data["season"], data["team"]) == (season, team)
             assert len(data["neighbours"]) == 5 and team in data["neighbours"]
-            assert team in data["county"]["teams"]
+            in_county = [other for other in teams if other["county"] == team["county"]]
+            assert data["county"] == {"rank": in_county.index(team) + 1, "total": len(in_county)}
+            assert len(data["nearby"]) == 4 and team["team_id"] not in {other["team_id"] for other in data["nearby"]}
             better = [other for other in teams if other["rank"] > team["rank"] and other["multiplier"] > team["multiplier"]]
             assert bool(data["ahead_of"]) == bool(better)
             assert all(player["team_id"] == team["team_id"] for player in data["scorers"])
@@ -468,6 +531,7 @@ class TestTeamPage:
         data = api_client.get("/api/teams?ids=bergdalens-ik,gais,invalid-team,aik,aik").json()
         assert [(team["team_id"], team["season"]) for team in data["teams"]] == [
             ("gais", 2026), ("aik", 2026), ("bergdalens-ik", 2025)]
+        assert data["teams"][1]["look"] == shirts.shirt_of(data["teams"][1])  # So that a browser can draw it
         assert api_client.get("/api/teams?ids=").json() == {"teams": []}
 
 
@@ -489,6 +553,15 @@ class TestCompareTeams:
         response = api_client.get("/api/compare-teams?team1=InvalidTeam&team2=AIK&season=2025")
         assert response.status_code == 404
         assert response.json()["detail"] == "Lag 'InvalidTeam' hittades inte"
+
+    @pytest.mark.parametrize("team1, team2, season", [
+        ("aik", "malmo-ff", 2026), ("if-sylvia", "malmo-ff", 2025), ("if-sylvia", "fittja-if", None),
+    ])
+    def test_the_latest_season_with_both_teams(self, api_client, team1, team2, season):
+        """IF Sylvia has left the table, and Fittja IF is new in it"""
+        response = api_client.get(f"/api/compare-teams?team1={team1}&team2={team2}")
+        assert response.status_code == (200 if season else 404)
+        assert response.json().get("season") == season
 
 
 @pytest.mark.usefixtures("open_accounts")

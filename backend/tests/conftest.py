@@ -36,7 +36,7 @@ NEW_SEASON = PLAYED_SEASON + 1  # Has the same teams, but no matches have been p
 FEED = """<?xml version="1.0" encoding="UTF-8"?>
 <rss version="2.0"><channel><title>{name}</title>
 <item>
-  <title>{name}: &#8220;Vi är bäst&#8221;</title>
+  <title>{name}: &#8220;Vi är bäst i allsvenskan&#8221;</title>
   <link>https://example.com/{name}</link>
   <pubDate>Sun, 27 Dec 2026 {hour}:00:00 +0100</pubDate>
   <guid isPermaLink="false">https://example.com/?p={hour}</guid>

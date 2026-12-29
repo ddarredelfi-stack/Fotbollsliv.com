@@ -33,9 +33,25 @@ CHECKS = [
     ("Automations need a key", "/api/cron/tick", 401, lambda data: data["detail"]),
     ("Admin panel", "/admin/unknown-page", 404, lambda page: "Adminpanel" in page),
     ("Page of a team", "/api/teams/aik", 200, lambda data: data["team"]["team_name"] == "AIK" and data["neighbours"]),
-    ("Picture of a team", "/api/share/aik.png", 200, lambda picture: picture.startswith(b"\x89PNG")),
+    ("Picture of a shared link", "/api/share.jpg", 200, lambda picture: picture.startswith(b"\xff\xd8")),
+    ("Picture of a team", "/api/share/aik.jpg", 200, lambda picture: picture.startswith(b"\xff\xd8")),
+    ("Shirt", "/api/shirts/large/2026/aik.webp", 200, lambda picture: picture[8:12] == b"WEBP"),
+    ("Shirt of a player", "/api/shirts/row/2026/scorers/paulos-abraham-hammarby-if.webp", 200, lambda picture: picture[8:12] == b"WEBP"),
+    ("Drawing of shirts in the browser", "/admin/static/shirt.js", 200, lambda script: "drawShirt" in script),
     ("Robots", "/robots.txt", 200, lambda text: "Sitemap: https://" in text or "localhost" in BASE_URL),
     ("Sitemap", "/sitemap.xml", 200, lambda text: "/lag/aik</loc>" in text),
+]
+
+# The pages of the site, which the backend does not have when it runs on its own
+PAGES = [
+    ("Start page", "/", 200, lambda page: "Vilket nummer har ditt lag?" in page),
+    ("Marathon table page", "/tabell", 200, lambda page: "FBK Karlstad" in page),
+    ("Team page", "/lag/aik", 200, lambda page: "AIK" in page),
+    ("Page of a team that is newer than the build", "/lag/a-new-team", 200, lambda page: "page-data" in page),
+    ("Page of a blog post", "/blogg/a-post", 200, lambda page: "page-data" in page),
+    ("Address from before", "/maratontabell", 200, lambda page: "FBK Karlstad" in page),
+    ("Shirt without a team", "/shirts/empty.webp", 200, lambda picture: picture[8:12] == b"WEBP"),
+    ("Unknown page", "/unknown-page", 404, lambda page: "page-data" in page),
 ]
 
 
@@ -52,6 +68,8 @@ def get(path):
         return response.status, body if content_type.startswith("image/") else body.decode()
 
 
+if BASE_URL != "http://localhost:8001":
+    CHECKS += PAGES
 failed = 0
 for description, path, expected, is_correct in CHECKS:
     try:

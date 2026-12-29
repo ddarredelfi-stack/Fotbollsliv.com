@@ -1,24 +1,19 @@
-"""The colours of the teams, which every scarf on the site is knitted in"""
-import json
-from typing import List, Optional
+"""Colours: how light they are, and what goes on top of them"""
+from typing import Optional
 
-from config import DATA_DIR
+INK, WHITE = "#14161a", "#ffffff"
+DARK_TEXT = "#111111"
+UNKNOWN = {"body": "#d5d9dd", "collar": "#c4c9ce", "cuffs": "#c4c9ce", "text": INK}  # Until somebody finds out
 
-INK, WHITE = "#14181f", "#ffffff"
-UNKNOWN = ["#d9dee4", "#c3cad2"]  # A grey scarf, until somebody finds out
-# The contrast that the letters need. WCAG asks for 3 when they are large, but dark letters on a strong colour need more.
-LIGHT_LETTERS, DARK_LETTERS = 3, 4
 
-# Team id -> the main colour and the colour of the stripes, with the page that says so. The panel can override them.
-FOUND = {
-    team_id: team["colors"] for team_id, team in json.loads((DATA_DIR / "colors.json").read_text("utf-8")).items()
-}
+def channels(color: str) -> list[int]:
+    return [int(color[i:i + 2], 16) for i in (1, 3, 5)]
 
 
 def brightness(color: str) -> float:
     """The relative luminance in WCAG: 0 for black and 1 for white"""
-    channels = [int(color[i:i + 2], 16) / 255 for i in (1, 3, 5)]
-    red, green, blue = [c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4 for c in channels]
+    red, green, blue = [c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4 for c in
+                        (channel / 255 for channel in channels(color))]
     return 0.2126 * red + 0.7152 * green + 0.0722 * blue
 
 
@@ -27,9 +22,40 @@ def contrast(one: str, other: str) -> float:
     return (light + 0.05) / (dark + 0.05)
 
 
-def scarf_colors(colors: Optional[List[str]]) -> List[str]:
-    """The colours of the scarf, the stripes and the letters. The letters have the colour of the stripes if they can."""
-    base, stripes = colors or UNKNOWN
-    if contrast(base, stripes) >= (LIGHT_LETTERS if brightness(stripes) > brightness(base) else DARK_LETTERS):
-        return [base, stripes, stripes]
-    return [base, stripes, max(INK, WHITE, key=lambda letters: contrast(base, letters))]
+def text_on(color: str) -> str:
+    """White if it can be read, and otherwise black"""
+    if contrast(color, WHITE) >= 4.5:
+        return WHITE
+    return max(DARK_TEXT, WHITE, key=lambda text: contrast(color, text))
+
+
+def strength(color: str) -> int:
+    """How far it is from grey"""
+    return max(channels(color)) - min(channels(color))
+
+
+def wall_behind(shirt: dict) -> str:
+    """The colour behind a shirt. That is the strongest colour of the team. A black or white team gets a grey wall that
+    the shirt can be seen on."""
+    first, second = shirt["body"], shirt.get("second") or shirt["collar"]
+    wall = first if strength(first) >= strength(second) - 20 else second
+    if strength(wall) <= 60:
+        wall = "#24272d" if brightness(first) > 0.5 else "#dfe1e3"
+    if contrast(wall, WHITE) > 2.9:  # Nearly dark enough for white letters
+        while contrast(wall, WHITE) < 4.7:
+            wall = "#" + "".join(f"{int(channel * 0.97 + 0.5):02x}" for channel in channels(wall))
+    return wall
+
+
+def outline_of(shirt: dict) -> Optional[str]:
+    """The number needs an outline if it is hard to see against one of the colours in the pattern"""
+    if not shirt.get("pattern"):
+        return None
+    ground = sorted([shirt["body"], shirt["second"]], key=lambda color: contrast(color, shirt["text"]))
+    return ground[1] if contrast(ground[0], shirt["text"]) < 3 else None
+
+
+def shirt_in(first: str, second: str) -> dict:
+    """A shirt in two colours, when that is all we know about a team"""
+    text = next((color for color in (second, WHITE, INK) if contrast(color, first) >= 3), WHITE)
+    return {"body": first, "collar": second, "cuffs": second, "text": text}

@@ -4,5 +4,6 @@
 !*.py
 !data
 !fonts
+!shirt
 !static
 !templates

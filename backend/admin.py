@@ -77,7 +77,19 @@ def only_from_the_panel(request: Request):
 
 
 router = APIRouter(prefix="/admin", include_in_schema=False, dependencies=[Depends(only_from_the_panel)])
-static_files = StaticFiles(directory=ROOT_DIR / "static")
+
+
+class PublicFiles(StaticFiles):
+    """What the panel looks like, and the shirt that a browser draws, which the site has too. A CDN keeps the files until
+    there is a new version of the server, and that has other addresses in the panel."""
+
+    async def get_response(self, path: str, scope) -> Response:
+        response = await super().get_response(path, scope)
+        response.headers["Cache-Control"] = "public, max-age=3600, s-maxage=31536000"
+        return response
+
+
+static_files = PublicFiles(directory=ROOT_DIR / "static")
 
 
 # --- Swedish texts ---
@@ -211,7 +223,7 @@ def find_missing(season: int) -> dict[str, List[str]]:
     return {
         "Län": [team["team_name"] for team in teams if not team["county"]],
         "Färger": [team["team_name"] for team in teams
-                   if content.make_team_id(team["team_name"]) not in content.current.colors],
+                   if "shirt" not in content.current.facts.get(content.make_team_id(team["team_name"]), {})],
     }
 
 

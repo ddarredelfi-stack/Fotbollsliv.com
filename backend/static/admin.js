@@ -34,12 +34,6 @@ document.addEventListener("input", (event) => {
   });
 });
 
-// The scarf in the form of a team
-document.addEventListener("input", (event) => {
-  const { fill } = event.target.dataset;
-  if (fill) document.querySelector(fill).setAttribute("fill", event.target.value);
-});
-
 const todos = document.querySelector(".todos");
 if (todos) {
   document.addEventListener("click", (event) => { if (!todos.contains(event.target)) todos.open = false; });

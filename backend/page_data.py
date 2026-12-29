@@ -23,8 +23,8 @@ FILE = Path(__file__).parent.parent / "frontend" / "data" / "pages.json"
 
 # As the pages write them, see useApi in frontend/lib/api.ts
 ADDRESSES = [
-    "/seasons", "/divisions", "/stats", "/marathon-table?per_page=17", "/marathon-table?per_page=50",
-    "/top-scorers", "/top-scorers?limit=5",
+    "/seasons", "/divisions", "/stats", "/marathon-table?per_page=10", "/marathon-table?per_page=50",
+    "/top-scorers", "/top-scorers?limit=7",
 ]
 
 
