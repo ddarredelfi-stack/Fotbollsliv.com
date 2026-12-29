@@ -22,13 +22,15 @@ Build a mobile application for Swedish football statistics, mirroring fotbollsli
 - Allsvenskan, Superettan, Division 1 and Division 2 for the seasons 2025 and 2026
 
 ### Look (Dec 2026)
-- Every team is a knitted scarf in its own colours, on a white page. The colours can be changed in the admin panel
+- Every team is a shirt in its own colours, and the number on the back is its place in the table. The colours can be
+  changed in the admin panel
 - One look for the site and the apps, from a small phone to a large computer
 - Accessible: real links, buttons, headings and tables, contrast, and targets that are large enough for a finger
 
 ### Search Engines and Sharing (Dec 2026)
 - Finished HTML for every page and team, with a title, a description and a picture of its own
 - /lag/<team>, sitemap.xml, robots.txt, schema.org, and redirects from the addresses of the old site
+- Google Analytics only after a yes in the box about cookies. The visitor can change it at the end of every page
 
 ### Auth & User Features
 - Login/Register, Follow/Unfollow Team, Auth-aware UI

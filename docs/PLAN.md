@@ -27,7 +27,7 @@ styra allt utan att röra koden.
 | Nyheter | Varje halvtimme | Samlar artiklar från sportmedierna och säger till om en källa tystnat | Klar |
 | Notiser | Varje förmiddag | Berättar för följare att deras lag har spelat | Klar |
 | Städning | Varje natt | Tar bort gammalt, så att gratisdatabasen räcker | Klar |
-| Inlägg | När något har hänt i tabellen | Ritar en bild med lagets halsduk till Instagram, X och Facebook | Steg 5 |
+| Inlägg | När något har hänt i tabellen | Ritar en bild med lagets tröja till Instagram, X och Facebook | Steg 5 |
 | Veckans krönika | Måndagar | Claude skriver ett utkast om veckans klättrare och tapp, som väntar på godkännande | Senare |
 | Morgonmejl | Varje morgon | Mejlar ägaren när något väntar | Senare |
 
@@ -48,9 +48,11 @@ Varje steg börjar med ett förslag som ägaren säger ja till. Resultatet syns 
 
 ### 2. Det nya utseendet
 
-- [x] Tre skisser. Claude rekommenderade Halsduken, och den är byggd på testsajten
-- [x] Färger och typsnitt på ett ställe, och alla sidor ombyggda för mobil och dator
-- [x] Lagens färger, med källa. Fem lag saknar färger och har en grå halsduk tills någon väljer dem i panelen
+- [x] Sex förslag i två omgångar. Ägaren valde Tröjan: varje lag är en tröja, och numret på ryggen är platsen i tabellen
+- [x] Färdiga skisser av sajten, panelen och inläggen, som ägaren sagt ja till
+- [x] Alla sidor på sajten ombyggda, för mobil, surfplatta och dator
+- [x] Lagens färger, med källa. Fem lag saknar färger och har en grå tröja tills någon väljer dem i panelen
+- [ ] Panelen i samma utseende
 - [ ] Ägaren går igenom testsajten och säger vad som ska ändras
 
 ### 3. Google, delning och samtycke
@@ -59,7 +61,8 @@ Varje steg börjar med ett förslag som ägaren säger ja till. Resultatet syns 
 - [x] `sitemap.xml`, `robots.txt` och vidareskickning från den gamla sajtens adresser
 - [x] Färdiga sidor med mindre än hälften så mycket kod att ladda
 - [ ] Minst 90 av 100 i Googles test för mobil, mätt på den publicerade sajten
-- [ ] En ruta för samtycke, en text om personuppgifter och sedan mätningen i Google Analytics
+- [x] En ruta för samtycke. Google Analytics börjar mäta först när besökaren har sagt ja
+- [ ] En text om personuppgifter
 
 ### 4. Öppna på fotbollsliv.com
 
@@ -71,7 +74,7 @@ Varje steg börjar med ett förslag som ägaren säger ja till. Resultatet syns 
 
 ### 5. Inläggen
 
-- [ ] Mallar med lagens halsdukar, och konton för Instagram, X och Facebook
+- [ ] Mallar med lagens tröjor, och konton för Instagram, X och Facebook
 - [ ] Ägaren godkänner varje inlägg de första veckorna. Sedan går de ut av sig själva, en sort i taget
 
 ### 6. Säsongen 2027
@@ -103,5 +106,6 @@ Varje steg börjar med ett förslag som ägaren säger ja till. Resultatet syns 
 - **MongoDB är databasen.** Koden använder den redan, och gratisnivån räcker långt.
 - **Resultaten i `backend/data/` är grunden.** Databasen har det som ändrats sedan dess. Utan databas visas filerna.
 - **Wikipedia är ingen källa för resultat framöver.** Där hämtas bara det som hör till lagsidorna, till exempel färger.
-- **Inga klubbmärken.** De är skyddade. Halsduken i lagets färger gör att laget känns igen ändå.
+- **Inga klubbmärken.** De är skyddade. Tröjan i lagets färger gör att laget känns igen ändå. Tröjorna är våra egna
+  teckningar, inte klubbarnas riktiga matchtröjor.
 - **Vercels schema väcker automationerna.** Det finns ingen server att hålla igång.

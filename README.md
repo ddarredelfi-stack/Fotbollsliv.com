@@ -23,7 +23,9 @@ Vercels schema, var 10:e minut          ──┘                              �
 | `content.py` | Innehållet: läser `data/` och databasen och räknar fram rankingen |
 | `automation.py` | Automationerna, deras schema, frågor till ägaren och ångra |
 | `import_season.py`, `news.py` | Hämtar en säsong från Wikipedia och nyheter från sportmedierna |
-| `colors.py`, `sharing.py` | Lagens färger, bilden som visas när någon delar en länk och det som sökmotorerna läser |
+| `clubs.py`, `colors.py` | Det vi vet om lagen utöver resultaten: korta namn, orter och tröjornas färger, ur `data/teams.json` |
+| `cloth.py`, `shirts.py` | Ritar lagens tröjor |
+| `sharing.py`, `pictures.py` | Bilden som visas när någon delar en länk och det som sökmotorerna läser |
 | `page_data.py` | Sparar siffrorna som ligger färdiga i sajtens sidor, se [Resultaten](#resultaten-i-backenddata) |
 | `accounts.py`, `notifications.py` | Besökarnas konton och notiserna till telefoner |
 | `admin.py`, `admin_content.py` | Adminpanelens sidor. Utseendet ligger i `templates/` och `static/` |
@@ -40,15 +42,21 @@ Vad appen ska kunna beskrivs i [docs/PRD.md](docs/PRD.md) och vägen framåt i [
 
 ### Utseendet
 
-Varje lag är en stickad halsduk i sina egna färger. Ändra så här:
+Varje lag är en tröja i sina egna färger, och numret på ryggen är lagets plats i tabellen. Tröjorna är våra egna
+teckningar, inte klubbarnas riktiga matchtröjor. Servern ritar en tröja när någon frågar efter den, och bilden sparas
+sedan på Vercel. När laget får en ny plats eller nya färger får bilden en ny adress. Ändra så här:
 
 | Det här | Ändras här |
 | --- | --- |
-| Färger och typsnitt på alla sidor | `frontend/lib/theme.ts` |
-| Det som beror på hur bred skärmen är | `STYLE` i `frontend/app/+html.tsx` |
-| Halsdukarna | `frontend/components/Scarf.tsx`, och `backend/sharing.py` för bilderna när någon delar en länk |
-| Ett lags färger | Panelen, på lagets sida under *Tabeller*. Färgerna från början, med källor, ligger i `backend/data/colors.json` |
+| Färger, typsnitt och storlekar på alla sidor | `frontend/lib/theme.ts` |
+| Det som beror på hur bred skärmen är | `frontend/lib/style.ts` |
+| Ett lags färger och korta namn | Panelen, på lagets sida under *Tabeller*. Det som gäller från början, med källor, ligger i `backend/data/teams.json` |
+| Hur en tröja ser ut | `backend/cloth.py`, och `backend/static/shirt.js` för den som ritas direkt i webbläsaren. Ändra båda och öka `DRAWING` i `content.py`. Kör sedan `python shirts.py`, som gör om de tröjor som är färdiga filer |
+| Bilden när någon delar en länk | `backend/sharing.py` |
+| Typsnittet Mona Sans | `frontend/scripts/fonts.py` gör de små filer som sajten och apparna laddar |
 | Hur tung sajten är att ladda | `frontend/metro.config.js` |
+
+Var lagen finns på kartan kommer från Wikipedia och [GeoNames](https://www.geonames.org), med licensen CC BY 4.0.
 
 ## Sköta sajten
 
@@ -198,7 +206,11 @@ filer och backend blir en funktion i Stockholm.
 sammanslagna publiceras testsajten, https://fotbollsliv.vercel.app, från `claude/overtagande-fran-emergent` som en
 driftsättning med målet `production`.
 
-Adresser som slutar på `.vercel.app` ber sökmotorerna att hålla sig borta och räknas inte i Google Analytics.
+Adresser som slutar på `.vercel.app` ber sökmotorerna att hålla sig borta och räknas inte i Google Analytics. På den
+riktiga adressen börjar mätningen först när besökaren har sagt ja till kakor.
+
+Ett inlägg i bloggen kan vara nyare än sajtens färdiga sidor. Därför får Facebook, X och andra som visar ett kort för en
+delad länk svaret direkt från servern. Reglerna för det står i `vercel.json` och i `frontend/nginx.conf.template`.
 
 Den gamla sajtens adresser, som `/maratontabell` och `/lag/helsingborgs-if-superettan`, skickas vidare till de nya. Reglerna
 står i `vercel.json`, och för en egen server i `frontend/nginx.conf.template`.
