@@ -56,7 +56,9 @@ Build a mobile application for Swedish football statistics, mirroring fotbollsli
 ### Push Notifications (Mar 2026)
 - Backend: /api/notifications/register, update-teams, check-updates. An automation sends them every day
 - Frontend: NotificationProvider context, toggle in the tab Mitt lag
-- Detects stat changes (= matches played) via MongoDB snapshots
+- Detects stat changes (= matches played) via a snapshot in MongoDB. The button on the site and in the apps compares with
+  what that phone or browser got the last time, which it remembers by itself
+- At most 5,000 phones, so that nobody can fill the database. The admin panel warns before it is full
 - Expo Push API for native iOS/Android delivery
 - Web: push is not supported (Expo limitation), so the site has a button to see what is new instead
 

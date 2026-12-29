@@ -1,22 +1,20 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { api } from './api';
 
-const DEVICE_ID_KEY = 'device_id';
+const SEEN_KEY = 'seen_teams';
 
-/** Lets the server remember what this particular phone or browser has already been told */
-async function getDeviceId(): Promise<string> {
-  let id = await AsyncStorage.getItem(DEVICE_ID_KEY);
-  if (!id) {
-    id = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
-    await AsyncStorage.setItem(DEVICE_ID_KEY, id);
-  }
-  return id;
+interface UpdatesAnswer {
+  updates: { body: string }[];
+  /** How many matches the teams have played, and their places. This phone or browser sends it with the next question. */
+  seen: object;
 }
 
 /** What has happened to the teams since the user last asked */
 export async function checkForUpdates(teamIds: string[]): Promise<string[]> {
-  const { updates } = await api<{ updates: { body: string }[] }>('/notifications/check-updates', {
-    body: { push_token: await getDeviceId(), team_ids: teamIds },
+  const saved = await AsyncStorage.getItem(SEEN_KEY);
+  const { updates, seen } = await api<UpdatesAnswer>('/notifications/check-updates', {
+    body: { team_ids: teamIds, seen: saved && JSON.parse(saved) },
   });
+  await AsyncStorage.setItem(SEEN_KEY, JSON.stringify(seen));
   return updates.map((update) => update.body);
 }

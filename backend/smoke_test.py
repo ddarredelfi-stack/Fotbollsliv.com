@@ -41,7 +41,12 @@ CHECKS = [
     ("Drawing of shirts in the browser", "/admin/static/shirt.js", 200, lambda script: "drawShirt" in script),
     ("Robots", "/robots.txt", 200, lambda text: "Sitemap: https://" in text or "localhost" in BASE_URL),
     ("Sitemap", "/sitemap.xml", 200, lambda text: "/lag/aik</loc>" in text),
+    ("Has the team played", "/api/notifications/check-updates", 200,
+     lambda data: data["updates"] == [] and data["seen"]["teams"][0]["team"] == "aik"),
 ]
+
+# What is sent with a question. Nothing is saved.
+BODIES = {"/api/notifications/check-updates": {"team_ids": ["aik"]}}
 
 # The pages of the site, which the backend does not have when it runs on its own
 PAGES = [
@@ -57,7 +62,9 @@ PAGES = [
 
 
 def get(path):
-    request = urllib.request.Request(BASE_URL + path, headers={"User-Agent": "fotbollsliv-smoke-test"})
+    body = json.dumps(BODIES[path]).encode() if path in BODIES else None
+    request = urllib.request.Request(BASE_URL + path, body, {"User-Agent": "fotbollsliv-smoke-test",
+                                                             "Content-Type": "application/json"})
     try:
         response = urllib.request.urlopen(request, timeout=20)
     except urllib.error.HTTPError as error:

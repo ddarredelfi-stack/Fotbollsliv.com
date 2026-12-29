@@ -305,6 +305,9 @@ skapad med `--environment preview`.
 För push krävs också [nycklar från Google och Apple](https://docs.expo.dev/push-notifications/push-notifications-setup/),
 som du lägger in med `npx eas-cli credentials`.
 
+Högst 5 000 telefoner kan anmälas till notiserna, så att ingen kan fylla databasen. Panelen säger till när det börjar bli
+fullt. Gränsen heter `MAX_PHONES` i `backend/notifications.py`.
+
 ## Kvar hos Emergent
 
 Koden, tabellerna och driften är fria från Emergent. Två saker finns kvar där:

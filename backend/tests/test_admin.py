@@ -19,6 +19,7 @@ import automation
 import colors
 import content
 import database
+import notifications
 import server
 import social
 import swedish
@@ -452,6 +453,16 @@ class TestTodo:
         assert f"Wikipedia Används för {PLAYED_SEASON}" in text(owner.get("/admin/kallor"))
         page = text(owner.get("/admin/tabeller"))
         assert "Tabellerna hämtas varje morgon." in page and "Hämta nya siffror nu" in page
+
+    def test_almost_no_room_for_more_phones(self, owner, todos, call, db, monkeypatch):
+        """The owner knows before anybody gets a no"""
+        monkeypatch.setattr(notifications, "MAX_PHONES", 1200)
+        call(db["push_tokens"].insert_many, [{"_id": f"phone {n}", "team_ids": ["aik"]} for n in range(1079)])
+        assert todos() == []
+        call(db["push_tokens"].insert_one, {"_id": "one more phone", "team_ids": ["aik"]})
+        full = "1\N{NO-BREAK SPACE}080 av 1\N{NO-BREAK SPACE}200 telefoner är anmälda till notiser"
+        assert todos() == [("/admin/automationer/notiser", full, "Automationer")]
+        assert "När det är fullt kan ingen ny telefon anmälas." in text(owner.get("/admin"))
 
     def test_a_silent_news_source(self, owner, todos, tick, network):
         network.feeds["www.svt.se"] = httpx.ConnectError("down")

@@ -24,6 +24,7 @@ from jinja2 import Environment, FileSystemLoader, StrictUndefined
 import automation
 import content
 import news
+import notifications
 import social_queue
 from accounts import check_login, create_user, make_session_id, new_password, start_session
 from automation import JOBS, RETRIES, by_name, get_state, next_time, played
@@ -219,6 +220,14 @@ async def find_todos(db) -> List[Todo]:
     if states["tabeller"]["on"] and lacks_source(JOBS["tabeller"]):
         todos.append(Todo(f"Resultaten för {local(now).year} saknar källa", "Källor", "/admin/kallor",
                           f"Tabellen för {content.default_season()} visas så länge. Säg till Claude vilken källa du väljer."))
+
+    phones = await db["push_tokens"].estimated_document_count()
+    if phones >= 0.9 * notifications.MAX_PHONES:
+        todos.append(Todo(
+            f"{thousands(phones)} av {thousands(notifications.MAX_PHONES)} telefoner är anmälda till notiser",
+            "Automationer", "/admin/automationer/notiser",
+            "När det är fullt kan ingen ny telefon anmälas. Säg till Claude om gränsen ska höjas.",
+        ))
 
     sources = {source["name"] for source in news.get_sources() if source["on"]}
     for source in states["nyheter"]["sources"]:
@@ -484,7 +493,7 @@ async def overview(panel: Panel = Depends(get_panel)):
     paused = content.current.settings.get("paused", False)
     waiting = todos[1:] if paused else todos  # The stop has a box of its own on the page
     accounts = await panel.db["users"].count_documents({"role": {"$exists": False}})
-    phones = await panel.db["push_tokens"].count_documents({"enabled": True})
+    phones = await panel.db["push_tokens"].count_documents({})
     return await panel.page(
         "overview.html", "Översikt", weekday(now_utc()), todos=todos, waiting=waiting, jobs=jobs,
         week=local(now_utc()).isocalendar().week, running=how_it_runs(jobs, find_stop(content.current.settings)),

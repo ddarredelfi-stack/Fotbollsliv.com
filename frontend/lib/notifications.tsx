@@ -6,7 +6,7 @@ import Constants from 'expo-constants';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { api } from './api';
 import { useAuth } from './auth';
-import { errorMessage } from './errors';
+import { errorMessage, isRejected } from './errors';
 
 /** False in notifications.web.tsx, which the site has instead of this file */
 export const canNotify = true;
@@ -75,13 +75,17 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
   const [notificationsEnabled, setNotificationsEnabled] = useState(false);
   const { followed, isKnown } = useAuth();
 
-  const enable = useCallback(async () => {
+  /** With the teams when somebody has used the switch. Then the server has to say yes first, since it may be full. */
+  const enable = useCallback(async (teamIds?: string[]) => {
     const { token, problem } = await registerForPushNotifications();
-    if (token) {
-      setPushToken(token);
-      setNotificationsEnabled(true);
+    if (!token) return problem;
+    try {
+      if (teamIds) await api('/notifications/register', { body: { push_token: token, team_ids: teamIds } });
+    } catch (error) {
+      return errorMessage(error);
     }
-    return problem;
+    setPushToken(token);
+    setNotificationsEnabled(true);
   }, []);
 
   useEffect(() => {
@@ -94,14 +98,16 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
   // the user follows no teams.
   useEffect(() => {
     if (notificationsEnabled && isKnown) {
-      api('/notifications/register', { body: { push_token: pushToken, team_ids: followed } }).catch(() => {});
+      api('/notifications/register', { body: { push_token: pushToken, team_ids: followed } }).catch((error) => {
+        if (isRejected(error)) setNotificationsEnabled(false);
+      });
     }
   }, [pushToken, notificationsEnabled, isKnown, followed]);
 
   const toggleNotifications = useCallback(async () => {
     if (!notificationsEnabled) {
       await AsyncStorage.removeItem(TURNED_OFF_KEY);
-      return enable();
+      return enable(followed);
     }
     try {
       await api('/notifications/update-teams', { body: { push_token: pushToken, team_ids: followed, enabled: false } });

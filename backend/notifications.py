@@ -1,11 +1,11 @@
 """Notifications to phones when a followed team has played"""
 import logging
 from datetime import datetime, timezone
-from typing import List
+from typing import List, Optional
 
 import httpx
-from fastapi import APIRouter, Depends
-from pydantic import BaseModel
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, Field
 
 import content
 from content import get_entries
@@ -14,19 +14,34 @@ from database import get_db
 logger = logging.getLogger(__name__)
 
 EXPO_PUSH_URL = "https://exp.host/--/api/v2/push/send"
+EXPO_TOKEN = r"^Expo(nent)?PushToken\[[^\[\]\s]{1,100}\]$"
+MAX_PHONES = 5000  # So that nobody can fill the database. The automation has time for about this many.
+MAX_TEAMS = 1000  # In one request
 
 router = APIRouter(prefix="/api", dependencies=[Depends(content.fresh_content)])
 
 
 # --- Push Notification Models ---
-class PushTokenRequest(BaseModel):
-    push_token: str
-    team_ids: List[str] = []
+class TeamsRequest(BaseModel):
+    team_ids: List[str] = Field([], max_length=MAX_TEAMS)
 
-class NotificationPrefsRequest(BaseModel):
-    push_token: str
-    team_ids: List[str] = []
+class PushTokenRequest(TeamsRequest):
+    push_token: str = Field(pattern=EXPO_TOKEN)
+
+class NotificationPrefsRequest(PushTokenRequest):
     enabled: bool = True
+
+class SeenTeam(BaseModel):
+    team: str
+    matches_played: int
+    rank: int
+
+class Seen(BaseModel):
+    season: int
+    teams: List[SeenTeam] = Field(max_length=MAX_TEAMS)
+
+class UpdatesRequest(TeamsRequest):
+    seen: Optional[Seen] = None  # What this device got the last time
 
 
 # --- Push Notification Endpoints ---
@@ -43,47 +58,54 @@ async def update_notification_teams(body: NotificationPrefsRequest, db=Depends(g
 
 
 async def save_push_token(db, push_token: str, team_ids: List[str], enabled: bool):
+    """Only phones that want to know about a team that we have are saved. The others are forgotten."""
+    phones = db["push_tokens"]
+    teams = {team["team_id"] for season in content.current.seasons for team in get_entries("teams", season)
+             if is_followed(team, team_ids)}
+    if not enabled or not teams:
+        await phones.delete_one({"_id": push_token})
+        return
+
     # The token is the _id, so one device can never be registered twice
-    await db["push_tokens"].update_one(
-        {"_id": push_token},
-        {"$set": {
-            "team_ids": team_ids,
-            "enabled": enabled,
-            "updated_at": datetime.now(timezone.utc).isoformat(),
-        }},
-        upsert=True,
-    )
+    change = {"$set": {"team_ids": sorted(teams), "updated_at": datetime.now(timezone.utc).isoformat()}}
+    if (await phones.update_one({"_id": push_token}, change)).matched_count:
+        return
+    if await phones.estimated_document_count() >= MAX_PHONES:
+        raise HTTPException(403, "Just nu kan inte fler telefoner få notiser. Försök igen om några dagar.")
+    await phones.update_one({"_id": push_token}, change, upsert=True)
 
 
-# A snapshot is how the table looked the last time somebody asked. Every device has its own ("device:..."),
-# and the push job has one ("push"), so that one user's check does not use up everybody else's news.
+# A snapshot is how the table looked the last time somebody asked. The push job has one in the database. A phone or a
+# browser remembers its own and sends it with the next question, so nothing is saved here however many they are.
 
 def team_key(team: dict) -> str:
     return team.get("team_id") or team.get("team_name", "")
 
 
-async def load_snapshot(db, owner: str, season: int) -> dict:
-    snapshot = await db["team_snapshots"].find_one({"_id": f"{season}:{owner}"})
-    return {t["team"]: t for t in snapshot["teams"]} if snapshot else {}
+def make_snapshot(teams: List[dict]) -> List[dict]:
+    return [
+        {"team": team_key(t), "matches_played": t.get("matches_played", 0), "rank": t.get("rank", 0)}
+        for t in teams
+    ]
 
 
-async def save_snapshot(db, owner: str, season: int, teams: List[dict]):
+async def load_snapshot(db, season: int) -> List[dict]:
+    snapshot = await db["team_snapshots"].find_one({"_id": f"{season}:push"})
+    return snapshot["teams"] if snapshot else []
+
+
+async def save_snapshot(db, season: int, teams: List[dict]):
     await db["team_snapshots"].update_one(
-        {"_id": f"{season}:{owner}"},
-        {"$set": {
-            "teams": [
-                {"team": team_key(t), "matches_played": t.get("matches_played", 0), "rank": t.get("rank", 0)}
-                for t in teams
-            ],
-            "updated_at": datetime.now(timezone.utc).isoformat(),
-        }},
+        {"_id": f"{season}:push"},
+        {"$set": {"teams": make_snapshot(teams), "updated_at": datetime.now(timezone.utc).isoformat()}},
         upsert=True,
     )
 
 
-def teams_that_played(teams: List[dict], snapshot: dict) -> List[tuple]:
+def teams_that_played(teams: List[dict], snapshot: List[dict]) -> List[tuple]:
     """(team, old values) for each team with more matches now than in the snapshot."""
-    pairs = [(t, snapshot.get(team_key(t))) for t in teams]
+    before = {t["team"]: t for t in snapshot}
+    pairs = [(t, before.get(team_key(t))) for t in teams]
     return [(t, old) for t, old in pairs if old and t.get("matches_played", 0) > old["matches_played"]]
 
 
@@ -108,7 +130,7 @@ def describe(team: dict, old: dict) -> str:
 
 
 @router.post("/notifications/check-updates")
-async def check_team_updates(body: PushTokenRequest, db=Depends(get_db)):
+async def check_team_updates(body: UpdatesRequest):
     """Check if followed teams have new stats (= played a match) since this device last asked."""
     if not body.team_ids:
         return {"updates": [], "message": "Inga lag att bevaka"}
@@ -116,10 +138,10 @@ async def check_team_updates(body: PushTokenRequest, db=Depends(get_db)):
     season = max(content.current.seasons)
     entries = get_entries("teams", season)
     followed = [e for e in entries if is_followed(e, body.team_ids)]
-    device = f"device:{body.push_token}"
+    seen = [team.model_dump() for team in body.seen.teams] if body.seen and body.seen.season == season else []
     updates = []
 
-    for team, old in teams_that_played(followed, await load_snapshot(db, device, season)):
+    for team, old in teams_that_played(followed, seen):
         updates.append({
             "team_name": team["team_name"],
             "title": f"{team['team_name']} har spelat!",
@@ -129,8 +151,7 @@ async def check_team_updates(body: PushTokenRequest, db=Depends(get_db)):
             "points": team["weighted_points"],
         })
 
-    await save_snapshot(db, device, season, followed)
-    return {"updates": updates}
+    return {"updates": updates, "seen": {"season": season, "teams": make_snapshot(followed)}}
 
 
 class PushError(Exception):
@@ -141,8 +162,8 @@ async def send_push_notifications(db) -> dict:
     """Notify all registered devices whose teams have played since the last time"""
     season = max(content.current.seasons)
     entries = get_entries("teams", season)
-    played = teams_that_played(entries, await load_snapshot(db, "push", season))
-    registrations = await db["push_tokens"].find({"enabled": True, "team_ids": {"$ne": []}}).to_list()
+    played = teams_that_played(entries, await load_snapshot(db, season))
+    registrations = await db["push_tokens"].find({}).to_list()
     messages = [
         {
             "to": reg["_id"],
@@ -170,7 +191,7 @@ async def send_push_notifications(db) -> dict:
                     logger.error(f"Push send error: {e!r}")
     finally:  # Also if it is stopped because it takes too long, so that nobody gets the same notification again
         if tickets or not messages:
-            await save_snapshot(db, "push", season, entries)
+            await save_snapshot(db, season, entries)
     if messages and not tickets:
         raise PushError("Expo tog inte emot notiserna")  # No snapshot saved: the next run tries again
 

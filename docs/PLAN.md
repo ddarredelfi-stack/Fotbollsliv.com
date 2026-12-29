@@ -46,6 +46,7 @@ Varje steg börjar med ett förslag som ägaren säger ja till. Resultatet syns 
 - [x] Inloggning med roller: ägare och redaktör
 - [ ] Ägaren slår på databasen (gratis, några klick i Vercel) och skapar sitt konto i panelen
 - [x] Resultaten från 2027 hämtas inte från Wikipedia. Tabellen för 2026 visas tills en ny källa är kopplad
+- [x] En gräns för hur många telefoner som kan anmälas till notiserna, så att ingen kan fylla databasen
 - [ ] En källa för resultaten 2027 som vi har lov att använda
 
 ### 2. Det nya utseendet
