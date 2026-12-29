@@ -14,8 +14,9 @@ export function setAnswers(all: Record<string, unknown>) {
   answers = all;
 }
 
-export function savedAnswer<T>(address: string): T | undefined {
-  asked.add(address);
+/** `isNeeded` is false for what the page does not ask the server for until later */
+export function savedAnswer<T>(address: string, isNeeded: boolean): T | undefined {
+  if (isNeeded || address in answers) asked.add(address);
   return answers[address] as T | undefined;
 }
 

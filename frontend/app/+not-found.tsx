@@ -1,27 +1,19 @@
 import React from 'react';
-import { StyleSheet, View } from 'react-native';
+import { StyleSheet } from 'react-native';
+import { Missing } from '../components/ErrorState';
 import { Page } from '../components/Page';
-import { Button } from '../components/Press';
-import { RowScarf } from '../components/Scarf';
-import { Intro, Title } from '../components/Texts';
-import { bleed, colors, css } from '../lib/theme';
+import { TeamSearch } from '../components/Search';
 
 export default function NotFoundScreen() {
   return (
-    <Page title="Sidan är borta" description="Länken kan vara gammal eller felstavad." isHidden>
-      <View style={[styles.box, css('text')]}>
-        <View style={bleed}>
-          <RowScarf wool={[colors.ink, colors.white, colors.white]} place={404} name="Borta" value="" />
-        </View>
-        <Title>Sidan är borta</Title>
-        <Intro>Länken kan vara gammal eller felstavad.</Intro>
-        <Button title="Till startsidan" filled href="/" style={styles.button} testID="not-found-home-btn" />
-      </View>
+    <Page title="Sidan är utbytt" description="Adressen är gammal eller felstavad." isFull isStill isHidden>
+      <Missing title="Sidan är utbytt" about="Adressen är gammal eller felstavad. Sök efter laget i stället." shirt="gone" isPage>
+        <TeamSearch style={styles.search} testID="missing-search" />
+      </Missing>
     </Page>
   );
 }
 
 const styles = StyleSheet.create({
-  box: { gap: 14 },
-  button: { alignSelf: 'flex-start', marginTop: 8 },
+  search: { alignSelf: 'stretch', width: '100%', maxWidth: 460, marginTop: 20, marginHorizontal: 'auto' },
 });

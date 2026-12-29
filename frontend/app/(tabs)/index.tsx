@@ -1,317 +1,316 @@
-import React from 'react';
-import { Image, StyleSheet, Text, View } from 'react-native';
+import React, { useState } from 'react';
+import { Platform, StyleSheet, Text, View } from 'react-native';
+import { Ads, PostCard, useAds, type BlogAnswer } from '../../components/Blog';
 import { ErrorState, Loading } from '../../components/ErrorState';
 import { Later } from '../../components/Later';
-import { Columns, Narrow, Wide } from '../../components/Layout';
-import { NewsList, type Article } from '../../components/News';
+import { Columns, Inner, Part, Wide } from '../../components/Layout';
+import { NewsList, NewsPlaceholder, topAndRest, TopNews, type NewsAnswer } from '../../components/News';
 import { Page } from '../../components/Page';
-import { PlayerList } from '../../components/Players';
-import { Press, TextLink } from '../../components/Press';
-import { ClimbScarf, HangingScarf, LONGEST, MiniScarf, RowScarf } from '../../components/Scarf';
-import { TeamSearch } from '../../components/Search';
-import { TeamList } from '../../components/Teams';
-import { Card, Intro, SectionTitle, Title } from '../../components/Texts';
-import { address, useApi } from '../../lib/api';
-import { BACKEND_URL } from '../../lib/config';
-import { divisionName, number, points, signed } from '../../lib/format';
+import { PlayerList, Podium } from '../../components/Players';
+import { Button, ButtonLook, Press } from '../../components/Press';
+import { Rail } from '../../components/Rail';
+import { Shirt } from '../../components/Shirt';
+import { LockerRoom, spokenPlace, TeamList } from '../../components/Teams';
+import { Heading, SectionTitle } from '../../components/Texts';
+import { DARK_WALL, Wall, WallText } from '../../components/Wall';
+import { useApi } from '../../lib/api';
+import { countyName, divisionInText, number, places, seriesName, signed } from '../../lib/format';
 import { useSeason } from '../../lib/seasons';
-import { teamPath, type Player, type Team } from '../../lib/teams';
-import { bleed, colors, css, text } from '../../lib/theme';
-
-type StatsTeam = Pick<
-  Team, 'team_id' | 'team_name' | 'colors' | 'rank' | 'last_rank' | 'division' | 'goals_for' | 'goals_against' |
-  'goal_difference' | 'weighted_points' | 'wins' | 'matches_played'
->;
+import { comparePath, teamPath, type Player, type Team, type TeamShirt } from '../../lib/teams';
+import { colors, css, heading, text } from '../../lib/theme';
 
 interface Stats {
   total_teams: number;
   total_goals: number;
   total_matches: number;
   division_names: string[];
-  division_counts: Record<string, number>;
-  most_goals_team: StatsTeam | null;
-  best_defense_team: StatsTeam | null;
-  best_goal_diff_team: StatsTeam | null;
-  best_win_pct_team: StatsTeam | null;
-  climber: StatsTeam | null;
-  week: number;
-  weekly_team: StatsTeam | null;
+  most_goals_team: Team | null;
+  best_defense_team: Team | null;
+  best_goal_diff_team: Team | null;
+  best_win_pct_team: Team | null;
+  /** The three that have climbed the most in a year */
+  climbers: Team[];
+  /** Two good teams from the same town, or none */
+  derby: Team[];
+  county_winners: (TeamShirt & { county: string })[];
+  weekly_team: Team | null;
 }
 
-const ROWS = 5; // Scarves under each other on a phone, and teams in the lists
-const HANGING = 12; // Scarves next to each other on a computer
+const ROWS = 5; // Of the table, on a phone. A computer has room for the double.
 
 export default function HomeScreen() {
-  const { season, chosen, linkTo } = useSeason();
-  const options = { keepPrevious: true };
-  const table = useApi<{ entries: Team[] }>('/marathon-table', { per_page: HANGING + ROWS, season: chosen }, options);
-  const stats = useApi<Stats>('/stats', { season: chosen }, options).data;
-  const scorers = useApi<{ players: Player[] }>('/top-scorers', { limit: ROWS, season: chosen }, options).data?.players;
+  const { latest: season } = useSeason();
+  const table = useApi<{ entries: Team[]; total: number }>('/marathon-table', { per_page: 2 * ROWS });
+  const { data: stats } = useApi<Stats>('/stats');
+  const players = useApi<{ players: Player[] }>('/top-scorers', { limit: 7 }).data?.players;
 
   const teams = table.data?.entries ?? [];
-  const all = stats ? `Se alla ${stats.total_teams} lag` : 'Se hela tabellen';
-  const lowest = stats?.division_names.at(-1);
+  const total = table.data?.total ?? 0;
+  const series = `från Allsvenskan till ${divisionInText(stats?.division_names.at(-1) ?? 'Division 2')}`;
 
   return (
     <Page
       title="Fotbollsliv – alla svenska herrlag i en gemensam tabell"
-      description={`Var hänger din halsduk? ${stats?.total_teams ?? 'Alla'} svenska herrlag, från Allsvenskan till ${lowest?.toLowerCase()}, i en gemensam tabell. Sök upp ditt lag och se vilken plats det har i Sverige.`}
+      description={`Vilket nummer har ditt lag? ${number(total)} svenska herrlag, ${series}, i en gemensam tabell. Sök upp ditt lag och se vilken plats det har i Sverige.`}
       facts={{ '@type': 'WebSite', name: 'Fotbollsliv', inLanguage: 'sv' }}
-      withSeasons
+      isFull
       isTab
     >
-      <View style={css('hero')}>
-        <View style={[styles.hero, css('hero-text')]}>
-          <Title>Var hänger din halsduk?</Title>
-          <Intro>
-            Alla svenska herrlag i en gemensam tabell.
-            <Text style={css('wide-text')}> Halsdukens längd visar lagets viktade poäng {season}.</Text>
-          </Intro>
-          <TeamSearch season={chosen} testID="home-search" />
-          <Wide>
-            <Rocket team={stats?.climber} season={chosen} />
-          </Wide>
-        </View>
-        <Wide style={styles.rail}>
-          <View style={styles.rod} />
-          <View role="list" style={styles.scarves}>
-            {teams.slice(0, HANGING).map((team) => (
-              <View role="listitem" key={team.team_id} style={styles.hanging}>
-                <Press href={teamPath(team.team_id, chosen)} aria-label={label(team)} style={css('pull')}>
-                  <HangingScarf
-                    wool={team.colors}
-                    place={team.rank}
-                    name={team.team_name}
-                    length={(LONGEST * team.weighted_points) / (teams[0].weighted_points || 1)}
-                  />
-                  <Text style={[text(15, 700), styles.under, css('under')]}>{points(team.weighted_points)}</Text>
-                </Press>
-              </View>
-            ))}
-          </View>
-        </Wide>
-      </View>
+      {!teams.length ? (
+        table.error ? <ErrorState error={table.error} title="Tabellen gick inte att hämta" /> : <Inner><Loading title="Hämtar tabellen." /></Inner>
+      ) : (
+        <>
+          <Rail
+            teams={teams}
+            total={total}
+            title="Vilket nummer har ditt lag?"
+            about={`Numret på ryggen är lagets plats i tabellen över ${number(total)} herrlag, ${series}.`}
+          />
 
-      {!teams.length && (table.error ? <ErrorState error={table.error} /> : <Loading />)}
+          <Later>
+            <Inner>
+              <Columns>
+                <Part>
+                  <SectionTitle>Tabellen {season}</SectionTitle>
+                  <Text style={[text(16, 400, colors.muted), styles.about, css('narrow-text')]}>
+                    Numret på ryggen är lagets plats.
+                  </Text>
+                  <TeamList teams={teams.slice(0, ROWS)} testID="top-team" />
+                  <Wide><TeamList teams={teams.slice(ROWS)} testID="next-team" /></Wide>
+                  <Button title={`Visa alla ${number(total)} lag`} href="/tabell" style={styles.more} testID="see-table-btn" />
+                </Part>
+                <Part>
+                  <SectionTitle link={{ title: 'Fler nyheter', href: '/nyheter' }}>Nyheter</SectionTitle>
+                  <LatestNews />
+                </Part>
+              </Columns>
 
-      <Narrow style={styles.first}>
-        <View role="list" style={[bleed, styles.rows]}>
-          {teams.slice(0, ROWS).map((team) => (
-            <View role="listitem" key={team.team_id}>
-              <Press href={teamPath(team.team_id, chosen)} aria-label={label(team)}>
-                <RowScarf wool={team.colors} place={team.rank} name={team.team_name} value={points(team.weighted_points)} />
-              </Press>
-            </View>
-          ))}
-        </View>
-        <TeamList teams={teams.slice(ROWS, 2 * ROWS)} season={chosen} testID="top10-team" />
-        <Links all={all} linkTo={linkTo} />
-        <Rocket team={stats?.climber} season={chosen} />
-      </Narrow>
+              {!!stats?.climbers.length && <Rockets teams={stats.climbers} />}
 
-      <Later style={styles.later}>
-        <Columns lead style={css('late')}>
-          <LatestNews />
-          {stats?.weekly_team && (
-            <Card>
-              <SectionTitle>Veckans lag</SectionTitle>
-              <Text style={text(16)}>
-                Vecka {stats.week} lottades {stats.weekly_team.team_name} fram bland {stats.total_teams} lag. Laget har{' '}
-                {points(stats.weekly_team.weighted_points)} viktade poäng, {stats.weekly_team.wins} vinster och{' '}
-                {signed(stats.weekly_team.goal_difference)} i målskillnad.
-              </Text>
-              <View style={styles.weekly}>
-                <MiniScarf wool={stats.weekly_team.colors} />
-                <TextLink
-                  title={stats.weekly_team.team_name}
-                  href={teamPath(stats.weekly_team.team_id, chosen)}
-                  testID="weekly-team"
-                />
-              </View>
-            </Card>
-          )}
-        </Columns>
-
-        <Columns lead>
-          <Wide>
-            <SectionTitle note="viktade poäng">Supermaratontabellen</SectionTitle>
-            <TeamList teams={teams.slice(HANGING)} season={chosen} spread />
-            <Links all={all} linkTo={linkTo} />
-          </Wide>
-          {!!scorers?.length && (
-            <View>
-              <SectionTitle note="viktade mål">Skytteligan</SectionTitle>
-              <PlayerList players={scorers} season={chosen} testID="home-scorer" />
-              <TextLink title="Se hela skytteligan" href={linkTo('/skytteliga')} />
-            </View>
-          )}
-        </Columns>
-
-        {stats && (
-          <Columns style={css('late')}>
-            <View>
-              <SectionTitle>Bäst {season}</SectionTitle>
-              <Best title="Flest mål" team={stats.most_goals_team} season={chosen} value={(t) => `${t.goals_for}`} />
-              <Best title="Minst insläppta" team={stats.best_defense_team} season={chosen} value={(t) => `${t.goals_against}`} />
-              <Best title="Målskillnad" team={stats.best_goal_diff_team} season={chosen} value={(t) => signed(t.goal_difference)} />
-              <Best
-                title="Andel vinster"
-                team={stats.best_win_pct_team}
-                season={chosen}
-                value={(t) => `${Math.round((100 * t.wins) / t.matches_played)} %`}
-              />
-            </View>
-            <View style={styles.numbers}>
-              <SectionTitle>Säsongen i siffror</SectionTitle>
-              <View style={styles.totals}>
-                {([
-                  [stats.total_teams, 'lag'], [stats.total_matches, 'matcher'], [stats.total_goals, 'mål'],
-                ] as const).map(([count, title]) => (
-                  <View key={title}>
-                    <Text style={text(28, 700, colors.ink, 1.15)}>{number(count)}</Text>
-                    <Text style={text(14, 400, colors.muted)}>{title}</Text>
-                  </View>
-                ))}
-              </View>
-              <View style={styles.divisions}>
-                {stats.division_names.map((division) => (
-                  <Press
-                    key={division}
-                    style={styles.division}
-                    href={address('/tabell', { division, season: chosen })}
+              {!!players?.length && (
+                <Part>
+                  <SectionTitle
+                    link={{ title: 'Hela skytteligan', href: '/skytteliga' }}
+                    about="Målen gånger seriens vikt. Numret är spelarens plats i skytteligan."
                   >
-                    <Text style={text(15, 500)}>{divisionName(division)}</Text>
-                    <Text style={text(15, 400, colors.muted)}>{stats.division_counts[division]} lag</Text>
-                  </Press>
-                ))}
-              </View>
-            </View>
-          </Columns>
-        )}
+                    Skytteligan
+                  </SectionTitle>
+                  <View style={css('leader')}>
+                    <Podium players={players.slice(0, 1)} testID="home-leader" />
+                    <PlayerList players={players.slice(1)} testID="home-scorer" />
+                  </View>
+                </Part>
+              )}
+            </Inner>
 
-        <Blog />
-        <Ads />
-      </Later>
+            {stats && <Records stats={stats} season={season!} />}
+
+            <Inner>
+              {stats && <TwoWalls weekly={stats.weekly_team} derby={stats.derby} />}
+              {!!stats?.county_winners.length && <Counties teams={stats.county_winners} />}
+              <BlogAndAds />
+            </Inner>
+          </Later>
+        </>
+      )}
     </Page>
   );
 }
 
-const label = (team: Team) => `${team.rank}. ${team.team_name}, ${points(team.weighted_points)} viktade poäng`;
-
-function Links({ all, linkTo }: { all: string; linkTo: (path: string) => string }) {
-  return (
-    <View style={styles.links}>
-      <TextLink title={all} href={linkTo('/tabell')} testID="see-table-btn" />
-      <TextLink title="Jämför två lag" href={linkTo('/jamfor')} testID="compare-teams-btn" />
-    </View>
-  );
-}
-
 function LatestNews() {
-  const { data } = useApi<{ items: Article[] }>('/news');
+  const { data, error } = useApi<NewsAnswer>('/news');
+  if (!data) return error ? <NoNews /> : <NewsPlaceholder rows={3} />;
+  const [top, rest] = topAndRest(data.items);
+  if (!top) return <NoNews />;
   return (
-    <View style={styles.news}>
-      <SectionTitle>Nyheter</SectionTitle>
-      <NewsList items={data?.items.slice(0, 3) ?? []} testID="home-news" />
-      <TextLink title="Fler nyheter" href="/nyheter" />
-    </View>
+    <>
+      <View style={styles.top}><TopNews item={top} teams={data.teams} level={3} testID="home-top-news" /></View>
+      <NewsList items={rest.slice(0, 3)} teams={data.teams} testID="home-news" />
+    </>
   );
 }
 
-/** The latest post, if there is one */
-function Blog() {
-  const post = useApi<{ posts: { title: string; category: string }[] }>('/blog').data?.posts[0];
-  if (!post) return null;
-  return (
-    <View style={css('late')}>
-      <SectionTitle>Från bloggen</SectionTitle>
-      <Press href="/blogg" style={styles.post} testID="home-blog">
-        <Text style={[text(18, 600), css('hover')]}>{post.title}</Text>
-        {!!post.category && <Text style={text(14, 400, colors.muted)}>{post.category}</Text>}
-      </Press>
-    </View>
-  );
-}
+const NoNews = () => <Text style={[text(16, 400, colors.muted), styles.empty]}>Inga nyheter just nu.</Text>;
 
-function Ads() {
-  const { data } = useApi<{ ads: { id: string; image_url: string; link_url: string }[] }>('/ads');
-  return data?.ads.map((ad) => (
-    <Press key={ad.id} href={ad.link_url || undefined} rel="sponsored" disabled={!ad.link_url} style={css('late')} testID="ad-banner">
-      <Text style={text(12, 500, colors.muted)}>Annons</Text>
-      <Image source={{ uri: BACKEND_URL + ad.image_url }} style={styles.ad} resizeMode="contain" alt="Annons" />
-    </Press>
-  ));
-}
-
-/** The team that has climbed the most in a year */
-function Rocket({ team, season }: { team?: StatsTeam | null; season?: number }) {
-  if (!team?.last_rank) return null;
+/** The teams that have climbed the most since last year */
+function Rockets({ teams }: { teams: Team[] }) {
   return (
-    <Press href={teamPath(team.team_id, season)} testID="climber">
-      <Card>
-        <SectionTitle>Årets raket</SectionTitle>
-        <Text style={text(16)}>
-          {team.team_name} har klättrat från plats {team.last_rank} till plats {team.rank} på ett år.
-        </Text>
-        <View style={styles.climb}>
-          <ClimbScarf wool={team.colors} from={team.last_rank} to={team.rank} />
-        </View>
-      </Card>
-    </Press>
-  );
-}
-
-function Best({ title, team, season, value }: {
-  title: string; team: StatsTeam | null; season?: number; value: (team: StatsTeam) => string;
-}) {
-  if (!team) return null;
-  return (
-    <Press href={teamPath(team.team_id, season)} style={styles.best}>
-      <MiniScarf wool={team.colors} />
-      <View style={styles.bestName}>
-        <Text style={text(16, 600, colors.ink, 1.25)} numberOfLines={1}>{team.team_name}</Text>
-        <Text style={text(13, 400, colors.muted, 1.25)}>{title}</Text>
+    <Part>
+      <SectionTitle>Årets raketer</SectionTitle>
+      <View style={[styles.rockets, css('rockets')]}>
+        {teams.map((team, i) => (
+          <Wall key={team.team_id} of={team} href={teamPath(team.team_id)} style={[styles.rocket, css('rocket')]} testID={`climber-${i}`}>
+            <Shirt of={team.shirt} shadow label={spokenPlace(team)} style={[styles.rocketShirt, css('rocket-shirt')]} />
+            <View style={[styles.rocketText, css('rocket-text')]}>
+              <Text style={[heading(52, team.wall_text, 0.85), css('rocket-number')]}>+{team.last_rank! - team.rank}</Text>
+              <Text style={[text(17, 700, team.wall_text, 1.2), styles.rocketName, css('rocket-name')]}>{team.team_name}</Text>
+              <Text style={text(14, 500, team.wall_text)}>Från {team.last_rank} till {team.rank}</Text>
+            </View>
+          </Wall>
+        ))}
       </View>
-      <Text style={text(16, 700)}>{value(team)}</Text>
-    </Press>
+    </Part>
+  );
+}
+
+function Records({ stats, season }: { stats: Stats; season: number }) {
+  const records: [Team | null, (team: Team) => string, string][] = [
+    [stats.most_goals_team, (team) => `${team.goals_for}`, 'gjorda mål, flest av alla lag'],
+    [stats.best_defense_team, (team) => `${team.goals_against}`, 'insläppta mål, minst av alla lag'],
+    [stats.best_goal_diff_team, (team) => signed(team.goal_difference), 'i målskillnad, bäst av alla lag'],
+    [
+      stats.best_win_pct_team, (team) => `${Math.round((100 * team.wins) / team.matches_played)}\u00a0%`,
+      'av matcherna vunna, högst andel av alla',
+    ],
+  ];
+  const isOver = new Date() >= new Date(season, 11, 1); // The last matches are in November
+  const total = `${number(stats.total_teams)} lag`;
+  const matches = `${number(stats.total_matches)} matcher säsongen ${season}`;
+  const goals = `${number(stats.total_goals)} mål`;
+  return (
+    <View style={[styles.black, css('black on-dark')]}>
+      <Inner>
+        <Heading level={2} size={33} color={colors.white} style={css('section-title')}>Bäst {season}</Heading>
+        <View role="list" style={[styles.records, css('records')]}>
+          {records.map(([team, value, about]) => team && (
+            <View role="listitem" key={about} style={Platform.OS !== 'web' && styles.half}>
+              <Text style={[heading(76, colors.white, 0.82), css('record')]}>{value(team)}</Text>
+              <Text style={[text(15, 400, colors.onInk), styles.recordText, css('record-text balance')]}>{about}</Text>
+              <Press href={teamPath(team.team_id)} style={[styles.recordTeam, css('record-team')]}>
+                <Shirt of={team.shirt} size="row" label={spokenPlace(team)} style={[styles.recordShirt, css('record-shirt')]} />
+                <Text style={[text(16, 700, colors.white, 1.2), styles.recordName, css('record-name hover')]}>{team.team_name}</Text>
+              </Press>
+            </View>
+          ))}
+        </View>
+        <Text style={[text(17, 400, colors.white, 1.5), styles.recordSum, css('record-sum')]}>
+          {isOver
+            ? `${total} spelade tillsammans ${matches}. Det blev ${goals}.`
+            : `${total} har hittills spelat ${matches}. Det har blivit ${goals}.`}
+        </Text>
+      </Inner>
+    </View>
+  );
+}
+
+/** The team of the week, and two teams to compare */
+function TwoWalls({ weekly, derby }: { weekly: Team | null; derby: Team[] }) {
+  const [first, second] = derby;
+  if (!weekly && !first) return null;
+  return (
+    <Part>
+      <View style={[styles.pair, css('pair')]}>
+        {weekly && (
+          <Wall of={weekly} href={teamPath(weekly.team_id)} style={[styles.big, css('big-wall')]} testID="weekly-team">
+            <Shirt of={weekly.shirt} shadow label={spokenPlace(weekly)} style={[styles.bigShirt, css('big-shirt')]} />
+            <WallText of={weekly}>
+              <Heading level={2} size={40} color={weekly.wall_text} style={css('big-title')}>Veckans tröja</Heading>
+              <Text style={[text(16, 500, weekly.wall_text, 1.4), styles.bigText, css('big-text')]}>
+                {weekly.team_name} har nummer {weekly.rank} på ryggen, med {weekly.wins} vinster på {weekly.matches_played} matcher
+                i {seriesName(weekly)}. Varje måndag lottar vi fram en ny tröja.
+              </Text>
+              <ButtonLook title="Se laget" />
+            </WallText>
+          </Wall>
+        )}
+        {second && (
+          <Wall
+            of={DARK_WALL}
+            href={comparePath(first.team_id, second.team_id)}
+            style={[styles.big, styles.versus, css('big-wall')]}
+            testID="compare-teams-btn"
+          >
+            {derby.map((team, i) => (
+              <Wall key={team.team_id} of={team} style={[styles.halfWall, i ? styles.right : styles.left]}>
+                <Shirt of={team.shirt} shadow label={spokenPlace(team)} style={[styles.halfShirt, css('half-shirt')]} />
+              </Wall>
+            ))}
+            <WallText of={{ wall: colors.ink, wall_text: colors.white }}>
+              <Heading level={2} size={40} color={colors.white} style={css('big-title')}>{first.short_name} mot {second.short_name}</Heading>
+              <Text style={[text(16, 500, colors.white, 1.4), styles.bigText, css('big-text')]}>
+                {capital(places(Math.abs(first.rank - second.rank)))} skiljer lagen åt. Ställ vilka två lag du vill mot
+                varandra, även om de spelar i olika serier.
+              </Text>
+              <ButtonLook title="Jämför lagen" />
+            </WallText>
+          </Wall>
+        )}
+      </View>
+    </Part>
+  );
+}
+
+const capital = (words: string) => words[0].toUpperCase() + words.slice(1);
+
+function Counties({ teams }: { teams: Stats['county_winners'] }) {
+  const [isAll, setIsAll] = useState(false);
+  return (
+    <Part>
+      <SectionTitle>Bäst i varje län</SectionTitle>
+      <LockerRoom teams={teams} detail={(team) => countyName(team.county)} isWide isShort={!isAll} testID="county-winner" />
+      {!isAll && (
+        <Button
+          title={`Visa alla ${teams.length} län`}
+          kind="light"
+          onPress={() => setIsAll(true)}
+          style={[styles.more, css('narrow')]}
+          testID="all-counties-btn"
+        />
+      )}
+    </Part>
+  );
+}
+
+/** The latest post and the ads, if there are any */
+function BlogAndAds() {
+  const { data: blog } = useApi<BlogAnswer>('/blog');
+  const ads = useAds();
+  const post = blog?.posts[0];
+  if (!post && !ads.length) return null;
+  return (
+    <Part>
+      <Columns style={styles.columns}>
+        {post && (
+          <View>
+            <SectionTitle link={{ title: 'Alla inlägg', href: '/blogg' }}>Från bloggen</SectionTitle>
+            <PostCard post={post} teams={blog.teams} testID="home-blog" />
+          </View>
+        )}
+        {!!ads.length && <View style={styles.columns}><Ads ads={ads} /></View>}
+      </Columns>
+    </Part>
   );
 }
 
 const styles = StyleSheet.create({
-  hero: { gap: 16 },
-  rail: { flex: 1 },
-  rod: { height: 8, borderRadius: 4, backgroundColor: colors.ink },
-  scarves: { flexDirection: 'row', gap: 12, paddingHorizontal: 6 },
-  hanging: { flex: 1 },
-  under: { textAlign: 'center', marginTop: 8 },
-  first: { gap: 16, marginTop: -16 },
-  rows: { gap: 5 },
-  links: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 28 },
-  later: { gap: 40 },
-  climb: { marginTop: 6, maxWidth: 420 },
-  // As high as it is with three articles, so that nothing moves when they arrive
-  news: { minHeight: 280 },
-  weekly: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  best: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    minHeight: 54,
-    borderTopWidth: 1,
-    borderTopColor: colors.line,
+  about: { marginBottom: 10 },
+  more: { marginTop: 18 },
+  top: { marginTop: 14 },
+  empty: { paddingVertical: 34 },
+  rockets: { gap: 10, marginTop: 14 },
+  rocket: { height: 148, borderRadius: 18 },
+  rocketShirt: { position: 'absolute', width: 208, right: -8, top: -14 },
+  rocketText: { position: 'absolute', left: 18, right: 180, bottom: 16 },
+  rocketName: { marginTop: 8 },
+  black: { marginTop: 56, paddingTop: 44, paddingBottom: 46, backgroundColor: colors.ink },
+  records: {
+    marginTop: 22,
+    ...(Platform.OS !== 'web' && { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', rowGap: 30 }),
   },
-  bestName: { flex: 1, minWidth: 0 },
-  numbers: { gap: 8 },
-  totals: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 32, rowGap: 12 },
-  divisions: { marginTop: 8 },
-  division: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    minHeight: 44,
-    borderTopWidth: 1,
-    borderTopColor: colors.line,
-  },
-  post: { minHeight: 44, justifyContent: 'center' },
-  ad: { width: '100%', height: 120 },
+  half: { width: '47%' },
+  recordText: { marginTop: 10 },
+  recordTeam: { flexDirection: 'row', alignItems: 'center', gap: 9, minHeight: 48, marginTop: 6 },
+  recordShirt: { width: 38 },
+  recordName: { flexShrink: 1 },
+  recordSum: { marginTop: 30, paddingTop: 20, borderTopWidth: 1, borderTopColor: '#454a52' },
+  pair: { gap: 12 },
+  big: { minHeight: 535, borderRadius: 18 },
+  bigShirt: { position: 'absolute', left: '50%', top: 22, width: 320, transform: [{ translateX: '-50%' }] },
+  bigText: { marginTop: 8, marginBottom: 14, maxWidth: 420 },
+  versus: { minHeight: 450 },
+  halfWall: { position: 'absolute', top: 0, bottom: 0, width: '50%' },
+  left: { left: 0 },
+  right: { right: 0 },
+  halfShirt: { position: 'absolute', left: '50%', top: 34, width: 214, transform: [{ translateX: '-50%' }] },
+  columns: { gap: 34 },
 });

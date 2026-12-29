@@ -6,24 +6,30 @@ import type { IconName } from '../components/Icon';
 interface MenuItem {
   href: string;
   title: string;
-  /** For the menu at the bottom of a phone, where there is less room */
-  short?: string;
   icon?: IconName;
 }
 
-/** What does not have an icon is only in the menu at the top */
+/** What does not have an icon is only in the menu at the top. A phone has room for five in the one at the bottom. */
 export const MENU: MenuItem[] = [
-  { href: '/tabell', title: 'Tabell', icon: 'table' },
-  { href: '/skytteliga', title: 'Skytteliga', short: 'Skyttar', icon: 'ball' },
+  { href: '/', title: 'Tröjorna', icon: 'shirt' },
+  { href: '/tabell', title: 'Tabellen', icon: 'table' },
+  { href: '/skytteliga', title: 'Skytteligan', icon: 'ball' },
   { href: '/nyheter', title: 'Nyheter', icon: 'news' },
-  { href: '/jamfor', title: 'Jämför lag' },
-  { href: '/mitt-lag', title: 'Mitt lag', icon: 'heart' },
+  { href: '/jamfor', title: 'Jämför' },
+  { href: '/mitt-lag', title: 'Mitt lag', icon: 'star' },
 ];
 
+export const EMAIL = 'kontakt@fotbollsliv.com';
+
+export const CHANNELS = [
+  { title: 'Instagram', name: '@fotbollsliv.com_', href: 'https://www.instagram.com/fotbollsliv.com_/' },
+  { title: 'X', name: '@Fotbollslivcom', href: 'https://x.com/Fotbollslivcom' },
+  { title: 'Facebook', name: 'Fotbollsliv', href: 'https://www.facebook.com/profile.php?id=61588288235618' },
+];
+
+/** At the end of every page on the site, and on Mitt lag in the apps */
 export const MORE: MenuItem[] = [
-  { href: '/jamfor', title: 'Jämför lag' },
-  { href: '/blogg', title: 'Blogg' },
-  { href: '/om', title: 'Om Fotbollsliv' },
+  { href: '/om', title: 'Så räknar vi' },
   { href: '/kontakt', title: 'Kontakt' },
   { href: '/kontakt', title: 'Annonsera' },
 ];

@@ -9,7 +9,7 @@ export class ApiError extends Error {
 export function errorMessage(error: unknown): string {
   if (error instanceof ApiError) {
     if (error.detail) return error.detail;
-    if (!error.status) return 'Kunde inte nå servern. Kontrollera internetanslutningen och försök igen.';
+    if (!error.status) return 'Kontrollera att du har internet och försök igen.';
   }
   return 'Något gick fel. Försök igen om en stund.';
 }

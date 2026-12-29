@@ -1,189 +1,322 @@
-import React from 'react';
-import { StyleSheet, Text, View } from 'react-native';
-import { ErrorState, Loading } from '../components/ErrorState';
-import { Columns } from '../components/Layout';
+import React, { useState } from 'react';
+import { Platform, StyleSheet, Text, View } from 'react-native';
+import { ErrorState, Loading, Missing } from '../components/ErrorState';
+import { Icon } from '../components/Icon';
+import { Later } from '../components/Later';
+import { Inner, Part } from '../components/Layout';
+import { notify } from '../components/Notice';
 import { Page } from '../components/Page';
-import { Press, TextLink } from '../components/Press';
-import { MiniScarf, RowScarf, type Wool } from '../components/Scarf';
+import { Button, Press, RoundButton } from '../components/Press';
 import { TeamSearch } from '../components/Search';
-import { Intro, SectionTitle, Title } from '../components/Texts';
+import { Shirt } from '../components/Shirt';
+import { spokenPlace } from '../components/Teams';
+import { Heading, SectionTitle, Spoken } from '../components/Texts';
+import { Wall } from '../components/Wall';
 import { useApi } from '../lib/api';
-import { divisionName, number, points, signed } from '../lib/format';
-import { useChoice } from '../lib/navigation';
+import { errorStatus } from '../lib/errors';
+import { divisionInText, inWords, number, places, points, signed } from '../lib/format';
+import { useChoice, useWhenReady } from '../lib/navigation';
 import { useSeason } from '../lib/seasons';
-import { teamPath, type Team } from '../lib/teams';
-import { bleed, colors, text } from '../lib/theme';
+import { share } from '../lib/share';
+import { comparePath, type Team } from '../lib/teams';
+import { colors, css, heading, lightNumber, onWhite, text, vw } from '../lib/theme';
+
+type Side = 0 | 1;
 
 export default function CompareScreen() {
-  const { chosen, season } = useSeason();
   const [first, setFirst] = useChoice('lag1');
   const [second, setSecond] = useChoice('lag2');
-  const [before, setBefore] = useChoice('preselect'); // Links from before have this instead of lag1
-  const one = first ?? before;
+  const [before] = useChoice('preselect'); // Links from before have this instead of lag1
+  const [choosing, setChoosing] = useState<Side>();
+  const isReady = !!useWhenReady(true);
+  const { latest } = useSeason();
 
-  const isBoth = !!one && !!second;
-  const { data, error } = useApi<{ team1: Team; team2: Team }>(
-    '/compare-teams', { team1: one, team2: second, season: chosen }, { enabled: isBoth, keepPrevious: true }
+  // Until somebody has chosen there are two good teams from the same town, or else the first two in the table
+  const { data: stats } = useApi<{ derby: Team[]; total_teams: number }>('/stats');
+  const top = useApi<{ entries: Team[] }>('/marathon-table', { per_page: 10 }).data?.entries ?? [];
+  const example = stats?.derby.length ? stats.derby : top.slice(0, 2);
+  const chosen = [first ?? before, second];
+  const ids = chosen.map((id, i) => id ?? example.find((team) => team.team_id !== chosen[1 - i])?.team_id);
+  if (!chosen[0] && !chosen[1]) ids.splice(0, 2, ...example.map((team) => team.team_id));
+
+  const isExample = !chosen[0] && !chosen[1];
+  const { data, error } = useApi<{ team1: Team; team2: Team; season: number }>(
+    '/compare-teams', { team1: ids[0], team2: ids[1] }, { enabled: isReady && !!ids[0] && !!ids[1], keepPrevious: true }
   );
+  const teams: [Team, Team] | undefined = data ? [data.team1, data.team2] : isExample && example.length === 2 ? [example[0], example[1]] : undefined;
 
+  if (!teams) {
+    const isMissing = errorStatus(error) === 404;
+    return (
+      <Page title="Jämför två lag" description={ABOUT} isFull={isMissing} isHidden={isMissing}>
+        {isMissing ? (
+          <Missing
+            title="Lagen går inte att jämföra"
+            about="De har inte varit med i tabellen samma år. Sök efter ett lag att börja med i stället."
+            shirt="gone"
+            isPage
+          >
+            <TeamSearch
+              onPick={(team) => {
+                setFirst(team.team_id);
+                setSecond(undefined);
+              }}
+              style={styles.start}
+              testID="missing-search"
+            />
+          </Missing>
+        ) : error ? <ErrorState error={error} title="Lagen gick inte att jämföra" /> : <Loading title="Hämtar lagen." />}
+      </Page>
+    );
+  }
+
+  const change = (side: Side, team: Team) => {
+    if (team.team_id === teams[1 - side].team_id) return notify('Välj två olika lag.');
+    setChoosing(undefined);
+    // Both, since the one that is already there may not be in the address
+    setFirst(side ? teams[0].team_id : team.team_id);
+    setSecond(side ? team.team_id : teams[1].team_id);
+  };
+  const swap = () => {
+    setFirst(teams[1].team_id);
+    setSecond(teams[0].team_id);
+  };
+
+  const [one, other] = teams;
+  const title = `${one.short_name} mot ${other.short_name}`;
+  // Two teams meet in the latest season that both have been in, so it can be an old one for a team that has left the table
+  const year = data && latest && data.season !== latest ? data.season : undefined;
+  const total = stats ? ` bland ${number(stats.total_teams)} lag` : '';
   return (
-    <Page
-      title={data && isBoth ? `${data.team1.team_name} mot ${data.team2.team_name}` : 'Jämför två lag'}
-      description="Ställ två svenska herrlag mot varandra, även om de spelar i olika serier. Se vem som är bäst på poäng, vinster och mål."
-      withSeasons
-    >
-      <View style={styles.top}>
-        <Title>Jämför två lag</Title>
-        <Intro>De behöver inte spela i samma serie.</Intro>
+    <Page title={isExample ? 'Jämför två lag' : title} description={ABOUT} isFull>
+      <View role="region" aria-label="Lagen" style={[styles.versus, css('versus')]}>
+        {teams.map((team, i) => (
+          <Wall key={i} of={team} isTop={i ? 'right' : 'left'} style={styles.wall}>
+            <Shirt of={team.shirt} shadow isFirst label={spokenPlace(team)} style={[styles.shirt, css('versus-shirt')]} />
+            <View style={[styles.change, css('versus-button')]}>
+              <Press
+                style={[styles.button, css('white-button')]}
+                onPress={() => setChoosing(choosing === i ? undefined : (i as Side))}
+                aria-expanded={choosing === i}
+                testID={`team-${i + 1}-change`}
+              >
+                <Text style={[text(15, 700, colors.ink, 1.2), styles.name, css('versus-name')]} numberOfLines={1}>
+                  {team.short_name}<Spoken>, välj ett annat lag</Spoken>
+                </Text>
+                <Icon name="down" size={14} weight={3} />
+              </Press>
+            </View>
+          </Wall>
+        ))}
+        <RoundButton icon="swap" kind="dark" aria-label="Byt plats på lagen" onPress={swap} style={[styles.swap, css('swap')]} testID="swap-btn" />
       </View>
-      <Columns style={styles.pickers}>
-        <Picker
-          title="Första laget"
-          teamId={one}
-          season={chosen}
-          testID="team-1"
-          onChange={(teamId) => {
-            if (before) setBefore(undefined);
-            setFirst(teamId);
-          }}
+
+      <Inner style={[styles.duel, css('duel')]}>
+        {choosing !== undefined && (
+          <TeamSearch
+            key={choosing}
+            label={`Sök laget som ska ersätta ${teams[choosing].team_name}`}
+            placeholder={`Byt ut ${teams[choosing].short_name}`}
+            button="Välj"
+            season={year}
+            onPick={(team) => change(choosing, team)}
+            autoFocus
+            style={[styles.search, css('duel-search')]}
+            testID={`team-${choosing + 1}`}
+          />
+        )}
+        <Heading level={1} size={vw(11, 44)} style={css('duel-title')}>{title}</Heading>
+        <Verdict one={one} other={other} year={year} />
+        <Button
+          title="Dela jämförelsen"
+          icon="share"
+          onPress={async () => notify(await share(
+            `${one.team_name} ${year ? 'var' : 'är'} nummer ${one.rank} och ${other.team_name} nummer ${other.rank}${year ? ` i tabellen ${year}` : total}.`,
+            comparePath(one.team_id, other.team_id)
+          ))}
+          style={[styles.share, css('duel-share')]}
+          testID="share-btn"
         />
-        <Picker title="Andra laget" teamId={second} season={chosen} testID="team-2" onChange={setSecond} />
-      </Columns>
-      {isBoth && (error ? <ErrorState error={error} /> : data ? <Result {...data} season={chosen} /> : <Loading />)}
-      {!isBoth && <Text style={text(16, 400, colors.muted)}>Välj två lag, så visas säsongen {season} för båda.</Text>}
+        <Later>
+          <Numbers one={one} other={other} />
+          <Meetings one={one} />
+        </Later>
+      </Inner>
     </Page>
   );
 }
 
-function Picker({ title, teamId, season, onChange, testID }: {
-  title: string; teamId?: string; season?: number; onChange: (teamId?: string) => void; testID: string;
-}) {
-  const { data } = useApi<{ team: Team }>('/team', { name: teamId, season }, { enabled: !!teamId });
+const ABOUT =
+  'Ställ två svenska herrlag mot varandra, även om de spelar i olika serier. Se vem som är bäst på poäng, vinster och mål.';
+
+/** Who is before the other, and what it would have taken */
+function Verdict({ one, other, year }: { one: Team; other: Team; year?: number }) {
+  const [better, worse] = one.rank < other.rank ? [one, other] : [other, one];
+  const missing = Math.floor((better.weighted_points - worse.weighted_points) / worse.multiplier) + 1;
+  const isEqual = better.weighted_points === worse.weighted_points;
   return (
-    <View style={styles.picker}>
-      <SectionTitle>{title}</SectionTitle>
-      {!teamId ? (
-        <TeamSearch label="Sök lag" season={season} onPick={(team) => onChange(team.team_id)} testID={testID} />
-      ) : (
-        <View style={styles.picked}>
-          {data && <MiniScarf wool={data.team.colors} />}
-          <View style={styles.name}>
-            <Text style={text(17, 600, colors.ink, 1.25)}>{data?.team.team_name ?? teamId}</Text>
-            {data && <Text style={text(14, 400, colors.muted)}>{divisionName(data.team.division)}</Text>}
-          </View>
-          <Press style={styles.change} onPress={() => onChange(undefined)} aria-label={`Byt ut ${title.toLowerCase()}`} testID={`${testID}-change`}>
-            <Text style={[text(15, 600), styles.underlined]}>Byt</Text>
-          </Press>
-        </View>
-      )}
-    </View>
+    <>
+      <Text style={[text(21, 800, colors.ink, 1.25), styles.verdict, css('team-rank balance')]}>
+        {better.team_name} {year ? 'var' : 'är'} {places(worse.rank - better.rank)} före {worse.team_name}{year && ` ${year}`}.
+      </Text>
+      <Text style={[text(16, 400, colors.muted, 1.45), styles.about]}>
+        {isEqual
+          ? 'Lagen har lika många viktade poäng.'
+          : `Med ${inWords(missing)} poäng till i ${divisionInText(worse.division)} hade ${worse.short_name} gått om.`}
+        {one.division !== other.division && ` Lagen ${year ? 'spelade' : 'spelar'} i olika serier, så poängen vägs med seriens vikt.`}
+      </Text>
+    </>
   );
 }
 
-/** What to compare: what to show, and the number that says who is best. A lower number is better if there is a minus. */
-const STATS: [string, (team: Team) => string, (team: Team) => number][] = [
-  ['Viktade poäng', (t) => points(t.weighted_points), (t) => t.weighted_points],
-  ['Poäng i serien', (t) => `${t.points}`, (t) => t.points],
-  ['Seriens vikt', (t) => number(t.multiplier), () => 0],
-  ['Matcher', (t) => `${t.matches_played}`, () => 0],
-  ['Vinster', (t) => `${t.wins}`, (t) => t.wins],
-  ['Oavgjorda', (t) => `${t.draws}`, () => 0],
-  ['Förluster', (t) => `${t.losses}`, (t) => -t.losses],
-  ['Gjorda mål', (t) => `${t.goals_for}`, (t) => t.goals_for],
-  ['Insläppta mål', (t) => `${t.goals_against}`, (t) => -t.goals_against],
-  ['Målskillnad', (t) => signed(t.goal_difference), (t) => t.goal_difference],
+interface Stat {
+  title: string;
+  value: (team: Team) => number;
+  /** 1 if more is better, −1 if less is, and 0 if neither */
+  best: 1 | 0 | -1;
+  show?: (value: number) => string;
+}
+
+const perMatch = (team: Team, value: number) => (team.matches_played ? value / team.matches_played : 0);
+
+const STATS: Stat[] = [
+  { title: 'Viktade poäng', value: (team) => team.weighted_points, best: 1, show: points },
+  { title: 'Poäng i serien', value: (team) => team.points, best: 1 },
+  { title: 'Seriens vikt', value: (team) => team.multiplier, best: 1, show: points },
+  { title: 'Vinster', value: (team) => team.wins, best: 1 },
+  { title: 'Oavgjorda', value: (team) => team.draws, best: 0 },
+  { title: 'Förluster', value: (team) => team.losses, best: -1 },
+  { title: 'Gjorda mål', value: (team) => team.goals_for, best: 1 },
+  { title: 'Insläppta mål', value: (team) => team.goals_against, best: -1 },
+  { title: 'Målskillnad', value: (team) => team.goal_difference, best: 1, show: signed },
+  { title: 'Andel vinster', value: (team) => Math.round(100 * perMatch(team, team.wins)), best: 1, show: (value) => `${value}\u00a0%` },
+  { title: 'Mål per match', value: (team) => perMatch(team, team.goals_for), best: 1, show: (value) => value.toFixed(2).replace('.', ',') },
 ];
 
-function Result({ team1, team2, season }: { team1: Team; team2: Team; season?: number }) {
-  const share = (team: Team) => (team.matches_played ? Math.round((100 * team.wins) / team.matches_played) : 0);
+function Numbers({ one, other }: { one: Team; other: Team }) {
   return (
-    <View style={styles.result} testID="comparison-results">
-      <View style={[bleed, styles.scarves]}>
-        {[team1, team2].map((team, i) => (
-          <Press
-            key={i}
-            href={teamPath(team.team_id, season)}
-            aria-label={`${team.team_name}, plats ${team.rank} i Sverige, ${points(team.weighted_points)} viktade poäng`}
-          >
-            <RowScarf wool={team.colors} place={team.rank} name={team.team_name} value={points(team.weighted_points)} />
+    <View role="table" aria-label={`${one.team_name} jämfört med ${other.team_name}`} style={styles.numbers} testID="comparison-results">
+      <View role="row" style={styles.spoken}>
+        <Spoken><span role="columnheader">{one.team_name}</span><span role="columnheader">Vad</span><span role="columnheader">{other.team_name}</span></Spoken>
+      </View>
+      {STATS.map(({ title, value, best, show = String }) => {
+        const values = [value(one), value(other)];
+        const most = Math.max(...values, 0.001);
+        const cell = (team: Team, i: Side) => (
+          <View role="cell" style={styles.cell}>
+            <Text
+              style={[
+                (values[i] - values[1 - i]) * best > 0 ? heading(27, colors.ink, 1) : lightNumber(27),
+                i > 0 && styles.last,
+                css('duel-value'),
+              ]}
+            >
+              {show(values[i])}
+            </Text>
+          </View>
+        );
+        const bar = (team: Team, i: Side) => (
+          <View
+            style={[
+              styles.bar,
+              i ? styles.rightBar : styles.leftBar,
+              { width: `${(50 * Math.max(0, values[i])) / most}%`, backgroundColor: onWhite(team.wall) },
+              css('duel-bar'),
+            ]}
+          />
+        );
+        return (
+          <View role="row" key={title} style={[styles.row, css('duel-row')]}>
+            {cell(one, 0)}
+            <Text role="rowheader" style={[text(15, 650), css('duel-name')]}>{title}</Text>
+            {cell(other, 1)}
+            {bar(one, 0)}
+            {bar(other, 1)}
+          </View>
+        );
+      })}
+    </View>
+  );
+}
+
+/** Other teams to compare */
+function Meetings({ one }: { one: Team }) {
+  const { data: team } = useApi<{ neighbours: Team[]; nearby: Team[] }>(`/teams/${one.team_id}`);
+  const { data: table } = useApi<{ entries: Team[] }>('/marathon-table', { per_page: 10 });
+  const top = table?.entries ?? [];
+  const next = team?.neighbours.find(({ rank }) => rank === one.rank + (one.rank > 1 ? -1 : 1));
+  const third = top.filter(({ division }) => division === 'Allsvenskan')[2];
+  const meetings = ([
+    [one, team?.nearby[0], 'Närmast på kartan'],
+    [one, next, 'Närmast i tabellen'],
+    [top[0], top[1], 'Ettan mot tvåan'],
+    [top.find(({ division }) => division === 'Superettan'), third, 'Superettans bästa mot trean i Allsvenskan'],
+  ] as const).filter((meeting): meeting is [Team, Team, typeof meeting[2]] => !!meeting[0] && !!meeting[1]);
+  if (!meetings.length) return null;
+  return (
+    <Part>
+      <SectionTitle>Fler möten</SectionTitle>
+      <View style={css('meetings')}>
+        {meetings.map(([a, b, title]) => (
+          <Press key={title} href={comparePath(a.team_id, b.team_id)} style={styles.meeting}>
+            <Shirt of={a.shirt} size="row" style={styles.small} />
+            <Shirt of={b.shirt} size="row" style={styles.small} />
+            <View style={styles.meetingText}>
+              <Text style={[text(16, 700, colors.ink, 1.25), css('hover')]}>{a.short_name} mot {b.short_name}</Text>
+              <Text style={text(14, 400, colors.muted)}>{title}</Text>
+            </View>
+            <Icon name="next" size={18} weight={2.6} />
           </Press>
         ))}
       </View>
-
-      <View role="table" aria-label={`${team1.team_name} och ${team2.team_name}`}>
-        <View role="row" style={styles.row}>
-          <Text role={'columnheader' as 'cell'} style={[text(14, 600), styles.value]}>{team1.team_name}</Text>
-          <View role="cell" style={styles.stat} />
-          <Text role={'columnheader' as 'cell'} style={[text(14, 600), styles.value]}>{team2.team_name}</Text>
-        </View>
-        {STATS.map(([title, show, rate]) => (
-          <View role="row" key={title} style={[styles.row, styles.line]}>
-            <Value isBest={rate(team1) > rate(team2)}>{show(team1)}</Value>
-            <Text role={'rowheader' as 'cell'} style={[text(15, 400, colors.muted), styles.stat]}>{title}</Text>
-            <Value isBest={rate(team2) > rate(team1)}>{show(team2)}</Value>
-          </View>
-        ))}
-      </View>
-
-      <View style={styles.shares}>
-        <SectionTitle>Andel vinster</SectionTitle>
-        <Share team={team1} percent={share(team1)} wool={team1.colors} />
-        <Share team={team2} percent={share(team2)} wool={team2.colors} />
-      </View>
-      <TextLink title="Så räknar vi" href="/om" />
-    </View>
-  );
-}
-
-function Value({ isBest, children }: { isBest: boolean; children: string }) {
-  return (
-    <View role="cell" style={styles.value}>
-      <Text style={[text(18, isBest ? 700 : 400), styles.number, isBest && styles.best]}>{children}</Text>
-    </View>
-  );
-}
-
-function Share({ team, percent, wool }: { team: Team; percent: number; wool: Wool }) {
-  return (
-    <View style={styles.share}>
-      <View style={styles.shareTitle}>
-        <Text style={text(15)}>{team.team_name}</Text>
-        <Text style={text(15, 600)}>{percent} %</Text>
-      </View>
-      <View style={styles.bar}>
-        <View style={[styles.wins, { width: `${percent}%`, backgroundColor: wool[0] }]} />
-      </View>
-    </View>
+    </Part>
   );
 }
 
 const styles = StyleSheet.create({
-  top: { gap: 8 },
-  pickers: { gap: 24 },
-  picker: { gap: 4 },
-  picked: {
+  versus: { height: vw(104, 440), ...(Platform.OS !== 'web' && { flexDirection: 'row' }) },
+  wall: { flex: 1 },
+  shirt: { position: 'absolute', left: '50%', top: 72, width: vw(57, 250), transform: [{ translateX: '-50%' }] },
+  change: { position: 'absolute', left: 10, right: 10, bottom: 12 },
+  button: {
+    minHeight: 46,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
-    minHeight: 64,
-    paddingLeft: 16,
-    borderRadius: 20,
-    backgroundColor: colors.surface,
+    justifyContent: 'center',
+    gap: 8,
+    paddingHorizontal: 14,
+    borderRadius: 23,
+    backgroundColor: colors.white,
   },
-  name: { flex: 1, minWidth: 0 },
-  change: { minHeight: 48, paddingHorizontal: 18, justifyContent: 'center' },
-  underlined: { textDecorationLine: 'underline' },
-  result: { gap: 28 },
-  scarves: { gap: 5 },
-  row: { flexDirection: 'row', alignItems: 'center', minHeight: 48, gap: 8 },
-  line: { borderTopWidth: 1, borderTopColor: colors.line },
-  stat: { flex: 1.2, textAlign: 'center' },
-  value: { flex: 1, alignItems: 'center', textAlign: 'center' },
-  number: { minWidth: 72, paddingVertical: 3, textAlign: 'center', fontVariant: ['tabular-nums'], borderRadius: 16 },
-  best: { backgroundColor: colors.surface },
-  shares: { gap: 12 },
-  share: { gap: 4 },
-  shareTitle: { flexDirection: 'row', justifyContent: 'space-between' },
-  bar: { height: 14, borderRadius: 7, overflow: 'hidden', backgroundColor: colors.surface },
-  wins: { height: '100%', borderRadius: 7, borderWidth: 1, borderColor: colors.edge },
+  name: { flexShrink: 1 },
+  swap: {
+    position: 'absolute', left: '50%', bottom: 66, transform: [{ translateX: '-50%' }], boxShadow: '0 0 0 4px #ffffff',
+  },
+  duel: { paddingTop: 24 },
+  search: { marginBottom: 22 },
+  start: { alignSelf: 'stretch', width: '100%', maxWidth: 460, marginTop: 20, marginHorizontal: 'auto' },
+  verdict: { marginTop: 16 },
+  about: { marginTop: 3 },
+  share: { marginTop: 18 },
+  numbers: { marginTop: 22 },
+  spoken: { height: 0 },
+  row: {
+    flexDirection: 'row',
+    alignItems: 'baseline',
+    gap: 10,
+    paddingTop: 14,
+    paddingBottom: 29,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.line,
+  },
+  cell: { flex: 1 },
+  last: { textAlign: 'right' },
+  bar: { position: 'absolute', bottom: 14, height: 8, minWidth: 3 },
+  leftBar: { right: '50%', marginRight: 2, borderTopLeftRadius: 4, borderBottomLeftRadius: 4 },
+  rightBar: { left: '50%', marginLeft: 2, borderTopRightRadius: 4, borderBottomRightRadius: 4 },
+  meeting: {
+    flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 68, borderBottomWidth: 1, borderBottomColor: colors.line,
+  },
+  small: { width: 50 },
+  meetingText: { flex: 1, minWidth: 0 },
 });

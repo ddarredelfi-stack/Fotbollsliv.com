@@ -1,16 +1,15 @@
 import React from 'react';
 import { Platform, StyleSheet, Text, View } from 'react-native';
-import { Icon } from '../components/Icon';
+import { Columns, Part } from '../components/Layout';
 import { Page } from '../components/Page';
-import { Button, Press } from '../components/Press';
-import { Intro, SectionTitle, Title } from '../components/Texts';
-import { colors, css, text } from '../lib/theme';
+import { Press } from '../components/Press';
+import { Intro, Paragraph, SectionTitle, Title } from '../components/Texts';
+import { CHANNELS, EMAIL } from '../lib/navigation';
+import { colors, css, heading, text, vw } from '../lib/theme';
 
 const LINKS = [
-  ['Instagram', '@fotbollsliv.com_', 'https://www.instagram.com/fotbollsliv.com_/'],
-  ['Facebook', 'Fotbollsliv', 'https://www.facebook.com/profile.php?id=61588288235618'],
-  ['X', '@Fotbollslivcom', 'https://twitter.com/Fotbollslivcom'],
-  ...(Platform.OS === 'web' ? [] : [['Webben', 'www.fotbollsliv.com', 'https://www.fotbollsliv.com']]),
+  ...CHANNELS,
+  ...(Platform.OS === 'web' ? [] : [{ title: 'Webben', name: 'www.fotbollsliv.com', href: 'https://www.fotbollsliv.com' }]),
 ];
 
 export default function ContactScreen() {
@@ -18,37 +17,46 @@ export default function ContactScreen() {
     <Page
       title="Kontakta Fotbollsliv"
       description="Saknas ditt lag, har du hittat ett fel eller vill du annonsera? Så når du Fotbollsliv."
+      isStill
     >
-      <View style={[styles.top, css('text')]}>
-        <Title>Kontakt</Title>
-        <Intro>Saknas ditt lag, har du hittat ett fel eller vill du annonsera? Skriv till oss.</Intro>
-        <Button title="kontakt@fotbollsliv.com" filled href="mailto:kontakt@fotbollsliv.com" style={styles.mail} testID="email-btn" />
-      </View>
-      <View style={css('text')}>
-        <SectionTitle>Följ oss</SectionTitle>
-        {LINKS.map(([name, handle, url]) => (
-          <Press key={name} href={url} style={styles.row}>
-            <Text style={[text(16, 600), styles.name]}>{name}</Text>
-            <Text style={[text(16, 400, colors.muted), styles.handle, css('hover')]}>{handle}</Text>
-            <Icon name="external" size={18} color={colors.muted} />
-          </Press>
-        ))}
-      </View>
+      <Title>Kontakt</Title>
+      <Intro>Saknas ditt lag, har du hittat ett fel eller vill du annonsera? Skriv till oss.</Intro>
+      <Press href={`mailto:${EMAIL}`} style={styles.link} testID="email-btn">
+        <Text style={[heading(36, colors.ink, 1.1), styles.mail, css('mail')]}>{EMAIL}</Text>
+      </Press>
+      <Columns isEven>
+        <Part>
+          <SectionTitle>Följ oss</SectionTitle>
+          {LINKS.map(({ title, name, href }) => (
+            <Press key={title} href={href} style={styles.row}>
+              <Text style={text(16, 700)}>{title}</Text>
+              <Text style={[text(16, 400, colors.muted), css('hover')]}>{name}</Text>
+            </Press>
+          ))}
+        </Part>
+        <Part>
+          <View style={css('text')}>
+            <SectionTitle>Annonsera</SectionTitle>
+            <Paragraph>
+              Annonser märks alltid med ordet Annons. Berätta vad du vill visa och när, så svarar vi med plats och pris.
+            </Paragraph>
+          </View>
+        </Part>
+      </Columns>
     </Page>
   );
 }
 
 const styles = StyleSheet.create({
-  top: { gap: 10 },
-  mail: { alignSelf: 'flex-start', marginTop: 6 },
+  link: { alignSelf: 'flex-start', minHeight: 44, marginTop: 14, paddingVertical: 4 },
+  mail: { fontSize: vw(8.4, 36), textDecorationLine: 'underline' },
   row: {
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'space-between',
     gap: 12,
-    minHeight: 52,
-    borderTopWidth: 1,
-    borderTopColor: colors.line,
+    minHeight: 64,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.line,
   },
-  name: { width: 96 },
-  handle: { flex: 1 },
 });

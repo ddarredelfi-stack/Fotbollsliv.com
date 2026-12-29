@@ -2,13 +2,16 @@ import { Slot, usePathname } from 'expo-router';
 import React, { useEffect, useLayoutEffect, useRef } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { useAuth } from '../lib/auth';
-import { MENU, MORE } from '../lib/navigation';
+import { askAgain } from '../lib/consent';
+import { CHANNELS, MENU } from '../lib/navigation';
 import { colors, css, text } from '../lib/theme';
+import { Consent } from './Consent';
 import { Icon } from './Icon';
 import { Later } from './Later';
-import { Wide } from './Layout';
-import { Press } from './Press';
-import { SeasonPicker } from './SeasonPicker';
+import { Logo } from './Logo';
+import { Notice } from './Notice';
+import { Press, type PressProps } from './Press';
+import { Heading } from './Texts';
 
 const useBrowserEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect;
 
@@ -56,62 +59,78 @@ export function Frame() {
   const path = usePathname();
   const { user } = useAuth();
   useScrollPosition(path);
-
-  const isTeam = path.startsWith('/lag/');
-  const hasSeasons = ['/', '/tabell', '/skytteliga', '/jamfor'].includes(path); // A team has its years on its page
-  // The start page and the pages of the teams are parts of the table
-  const isIn = (href: string) => href === path || (href === '/tabell' && (path === '/' || isTeam));
   const current = (href: string) => ({ 'aria-current': href === path ? 'page' : undefined });
+  const account = user ? 'Ditt konto' : 'Logga in';
 
   return (
     <>
       <a className="skip" href="#main">Hoppa till innehållet</a>
+      <Consent />
 
-      {/* On a phone the scarf of a team is at the top of its page, instead of this. See .over in app/+html.tsx. */}
-      <View role="banner" style={[styles.header, css('page header')]}>
-        <Press href="/" aria-label="Fotbollsliv, till startsidan" style={styles.logo}>
-          <Text style={[text(22, 700), styles.logoText]}>fotbollsliv</Text>
+      {/* On a phone this is in front of the page, which can begin with a wall. See isTop in Wall.tsx. */}
+      <View role="banner" style={[styles.header, css('header')]}>
+        <Press href="/" aria-label="Fotbollsliv, till startsidan" style={[styles.logo, css('brand')]}>
+          <Logo color="currentColor" />
         </Press>
         <View role="navigation" aria-label="Huvudmeny" style={[styles.menuBox, css('wide')]}>
           <Later width="wide" style={styles.menu}>
-            {MENU.filter(({ href }) => href !== '/mitt-lag').map(({ href, title }) => (
-              <Press key={href} href={href} style={styles.item} {...current(href)}>
-                <Text style={text(16, isIn(href) ? 700 : 500)}>{title}</Text>
+            {MENU.map(({ href, title }) => (
+              <Press
+                key={href}
+                href={href}
+                style={[styles.item, href === path && styles.current, css('menu-item')]}
+                {...current(href)}
+              >
+                <Text style={text(16, 650, href === path ? colors.white : colors.ink)}>{title}</Text>
               </Press>
             ))}
           </Later>
         </View>
-        {hasSeasons && <SeasonPicker />}
-        <Wide>
-          <Press href="/mitt-lag" style={styles.button} {...current('/mitt-lag')}>
-            <Text style={text(16, 600, colors.white)}>Mitt lag</Text>
-          </Press>
-        </Wide>
+        <Press href="/login" style={[styles.account, css('account')]} {...current('/login')}>
+          <Icon name="person" size={25} color="currentColor" />
+          <Text style={[text(16, 650), css('account-text')]}>{account}</Text>
+        </Press>
       </View>
 
       <Slot />
 
-      <View role="contentinfo" style={[styles.footer, css('page footer')]}>
-        <View role="navigation" aria-label="Mer om Fotbollsliv">
-          <Later style={styles.links}>
-            {[...MORE, { href: '/login', title: user ? 'Min profil' : 'Logga in' }].map(({ href, title }) => (
-              <Press key={title} href={href} style={styles.item} {...current(href)}>
-                <Text style={text(15, 500)}>{title}</Text>
-              </Press>
-            ))}
-          </Later>
-        </View>
-        <Text style={text(14, 400, colors.muted)}>© Fotbollsliv.com. Alla rättigheter förbehållna.</Text>
+      <View role="contentinfo" style={[styles.footer, css('footer')]}>
+        <Later style={css('footer-in')}>
+          <View style={[styles.about, css('footer-about')]}>
+            <Press href="/" aria-label="Fotbollsliv, till startsidan" style={[styles.logo, styles.left]}>
+              <Logo color={colors.white} />
+            </Press>
+            <Text style={[text(16, 400, colors.onInk, 1.5), styles.explanation]}>
+              Numret på ryggen är lagets plats i tabellen. Vi räknar varje lags poäng gånger seriens vikt, så att
+              Allsvenskan och division 2 går att jämföra.
+            </Text>
+          </View>
+          <Links
+            title="Sajten"
+            links={[
+              ['Tabellen', { href: '/tabell' }], ['Skytteligan', { href: '/skytteliga' }], ['Nyheter', { href: '/nyheter' }],
+              ['Jämför två lag', { href: '/jamfor' }], ['Bloggen', { href: '/blogg' }],
+            ]}
+          />
+          <Links
+            title="Fotbollsliv"
+            links={[
+              ['Så räknar vi', { href: '/om' }], ['Kontakt', { href: '/kontakt' }], ['Annonsera', { href: '/kontakt' }],
+              ['Kakor', { onPress: askAgain, testID: 'cookies-btn' }], [account, { href: '/login' }],
+            ]}
+          />
+          <Links title="Följ oss" links={CHANNELS.map(({ title, href }): [string, PressProps] => [title, { href }])} />
+        </Later>
       </View>
+
+      <Notice />
 
       <View role="navigation" aria-label="Huvudmeny" style={[styles.bottom, css('bottom narrow')]}>
         <Later width="narrow" style={styles.tabs}>
-          {MENU.map(({ href, title, short, icon }) => icon && (
+          {MENU.map(({ href, title, icon }) => icon && (
             <Press key={href} href={href} style={styles.tab} {...current(href)}>
-              <Icon name={icon} size={22} color={isIn(href) ? colors.ink : colors.muted} />
-              <Text style={text(13, isIn(href) ? 700 : 500, isIn(href) ? colors.ink : colors.muted, 1.2)}>
-                {short ?? title}
-              </Text>
+              <Icon name={icon} size={23} color={href === path ? colors.ink : colors.muted} />
+              <Text style={href === path ? text(13, 800, colors.ink, 1.2) : text(13, 650, colors.muted, 1.2)}>{title}</Text>
             </Press>
           ))}
         </Later>
@@ -120,23 +139,36 @@ export function Frame() {
   );
 }
 
+function Links({ title, links }: { title: string; links: [string, PressProps][] }) {
+  return (
+    <View>
+      <Heading level={2} size={21} color={colors.white} style={[styles.linksTitle, css('footer-title')]}>{title}</Heading>
+      {links.map(([name, props]) => (
+        <Press key={name} style={styles.link} {...props}>
+          <Text style={[text(16, 400, colors.white), css('hover')]}>{name}</Text>
+        </Press>
+      ))}
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
-  header: { flexDirection: 'row', alignItems: 'center', gap: 24 },
-  logo: { minHeight: 44, justifyContent: 'center' },
-  logoText: { letterSpacing: -0.9 },
-  menuBox: { flexGrow: 1 },
-  menu: { flexDirection: 'row', alignItems: 'center', gap: 24 },
-  item: { minWidth: 44, minHeight: 44, justifyContent: 'center' },
-  button: {
-    minHeight: 44,
-    justifyContent: 'center',
-    paddingHorizontal: 22,
-    borderRadius: 22,
-    backgroundColor: colors.ink,
+  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  logo: { minHeight: 44, justifyContent: 'center', alignSelf: 'center' },
+  left: { alignSelf: 'flex-start' },
+  menuBox: { marginLeft: 'auto', marginRight: 12 },
+  menu: { flexDirection: 'row', gap: 2 },
+  item: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 15, borderRadius: 22 },
+  current: { backgroundColor: colors.ink },
+  account: {
+    width: 48, height: 48, borderRadius: 24, flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
   },
-  footer: { marginTop: 56, paddingTop: 20, gap: 8 },
-  links: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 22 },
-  bottom: { zIndex: 10, backgroundColor: colors.white, borderTopWidth: 1, borderTopColor: colors.line },
+  footer: { marginTop: 56, paddingTop: 34, paddingHorizontal: 20, backgroundColor: colors.ink },
+  about: { alignItems: 'flex-start' },
+  explanation: { marginTop: 8, maxWidth: 440 },
+  linksTitle: { marginBottom: 4 },
+  link: { alignSelf: 'flex-start', minWidth: 44, minHeight: 44, justifyContent: 'center' },
+  bottom: { zIndex: 20, padding: 4, backgroundColor: colors.white, borderTopWidth: 1, borderTopColor: colors.line },
   tabs: { flexDirection: 'row' },
-  tab: { flex: 1, height: 62, alignItems: 'center', justifyContent: 'center', gap: 3 },
+  tab: { flex: 1, minHeight: 54, alignItems: 'center', justifyContent: 'center', gap: 3 },
 });

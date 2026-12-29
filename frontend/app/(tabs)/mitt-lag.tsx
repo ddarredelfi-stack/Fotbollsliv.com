@@ -1,32 +1,56 @@
 import Constants from 'expo-constants';
 import React, { useState } from 'react';
-import { Platform, StyleSheet, Switch, Text, View } from 'react-native';
+import { Platform, StyleSheet, Text, View } from 'react-native';
 import { ErrorState, Loading } from '../../components/ErrorState';
+import { Icon } from '../../components/Icon';
+import { Columns, Part } from '../../components/Layout';
+import { NewsList, type NewsAnswer } from '../../components/News';
+import { notify } from '../../components/Notice';
 import { Page } from '../../components/Page';
 import { Button, Press, TextLink } from '../../components/Press';
-import { RowScarf } from '../../components/Scarf';
 import { TeamSearch } from '../../components/Search';
-import { Card, Intro, Paragraph, SectionTitle, Title } from '../../components/Texts';
+import { Shirt } from '../../components/Shirt';
+import { spokenPlace } from '../../components/Teams';
+import { Intro, SectionTitle, Spoken, Title } from '../../components/Texts';
+import { Toggle } from '../../components/Toggle';
 import { useApi } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { errorMessage } from '../../lib/errors';
-import { newsOfTheYear, points, seriesName } from '../../lib/format';
+import { newsOfTheYear } from '../../lib/format';
 import { MORE } from '../../lib/navigation';
 import { canNotify, useNotifications } from '../../lib/notifications';
 import { useSeason } from '../../lib/seasons';
 import { teamPath, type Team } from '../../lib/teams';
-import { bleed, colors, css, text } from '../../lib/theme';
+import { bleed, colors, css, heading, text, vw } from '../../lib/theme';
 import { checkForUpdates } from '../../lib/updates';
 
 const isWeb = Platform.OS === 'web';
 
 export default function MyTeamsScreen() {
-  const { user, followed, logout } = useAuth();
+  const { user, followed, follow, logout } = useAuth();
   const { latest } = useSeason();
+  const [isAdding, setIsAdding] = useState(false);
   const { data, error } = useApi<{ teams: (Team & { season: number })[] }>(
     '/teams', { ids: followed.join(',') }, { enabled: !!followed.length, keepPrevious: true }
   );
-  const teams = followed.length ? data?.teams : [];
+  const teams = followed.flatMap((id) => data?.teams.find(({ team_id }) => team_id === id) ?? []);
+
+  const change = async (team: { team_id: string; team_name: string }, isOn: boolean) => {
+    try {
+      await follow(team.team_id, isOn);
+      setIsAdding(false);
+      notify(isOn ? `Du följer ${team.team_name}.` : `Du följer inte ${team.team_name} längre.`);
+    } catch (problem) {
+      notify(errorMessage(problem));
+    }
+  };
+
+  const search = {
+    label: 'Sök laget du vill följa',
+    button: 'Följ',
+    onPick: (team: Team) => change(team, true),
+    testID: 'my-team-search',
+  };
 
   return (
     <Page
@@ -34,117 +58,195 @@ export default function MyTeamsScreen() {
       description="Följ ditt lag på Fotbollsliv och se vilken plats det har i Sverige. Du behöver inget konto."
       isTab
     >
-      <View style={[styles.top, css('text')]}>
-        <Title>{followed.length > 1 ? 'Mina lag' : 'Mitt lag'}</Title>
-        {!followed.length && (
-          <Intro>
-            Sök upp ditt lag och tryck på Följ laget, så hamnar det här. Du behöver inget konto. Laget sparas i{' '}
-            {isWeb ? 'den här webbläsaren' : 'telefonen'}.
-          </Intro>
-        )}
-      </View>
-
-      {!teams && (error ? <ErrorState error={error} /> : <Loading />)}
-      {!!teams?.length && (
-        <View style={[styles.teams, css('text')]} testID="followed-teams">
-          {teams.map((team) => (
-            <Press
-              key={team.team_id}
-              href={teamPath(team.team_id)}
-              style={styles.team}
-              aria-label={`${team.team_name}, plats ${team.rank} i Sverige, ${points(team.weighted_points)} viktade poäng`}
-            >
-              <View style={bleed}>
-                <RowScarf wool={team.colors} place={team.rank} name={team.team_name} value={points(team.weighted_points)} />
-              </View>
-              <Text style={text(15, 400, colors.muted)}>
-                {[seriesName(team), team.season === latest ? newsOfTheYear(team) : `Säsongen ${team.season}`]
-                  .filter(Boolean).join('. ')}
-              </Text>
-            </Press>
-          ))}
+      {!followed.length ? (
+        <View style={css('question free')}>
+          <Shirt of="question" isFirst style={[styles.question, css('question-shirt')]} />
+          <View>
+            <Title>Vilket är ditt lag?</Title>
+            <Intro>
+              Följ ett eller flera lag, så samlas {canNotify ? 'platsen, nyheterna och notiserna' : 'platsen och nyheterna'} här.
+              Du behöver inget konto.
+            </Intro>
+            <TeamSearch {...search} style={[styles.search, css('question-search')]} />
+          </View>
         </View>
+      ) : (
+        <>
+          <Title>{followed.length > 1 ? 'Mina lag' : 'Mitt lag'}</Title>
+          {!data ? (error ? <ErrorState error={error} title="Dina lag gick inte att hämta" /> : <Loading title="Hämtar dina lag." />) : (
+            <View role="list" style={[styles.lockers, bleed, css('lockers free')]} testID="followed-teams">
+              {teams.map((team) => (
+                <View role="listitem" key={team.team_id} style={styles.locker}>
+                  <Press href={teamPath(team.team_id)}>
+                    <Shirt of={team.shirt} label={spokenPlace(team)} style={styles.shirt} />
+                    <Text style={[heading(24, colors.ink, 1), styles.name, css('locker-name hover')]}>{team.short_name}</Text>
+                    <Text style={[text(15, 400, colors.onSurface), styles.news, css('locker-text')]}>
+                      {team.season === latest ? newsOfTheYear(team, team.season) : `Säsongen ${team.season}`}
+                    </Text>
+                  </Press>
+                  <Press onPress={() => change(team, false)} style={styles.stop} testID={`unfollow-${team.team_id}`}>
+                    <Text style={[text(15, 650, colors.onSurface), styles.underlined]}>
+                      Sluta följa<Spoken> {team.team_name}</Spoken>
+                    </Text>
+                  </Press>
+                </View>
+              ))}
+              <View role="listitem" style={styles.locker}>
+                <Press onPress={() => setIsAdding(!isAdding)} aria-expanded={isAdding} testID="add-team-btn">
+                  <View>
+                    <Shirt of="empty" style={styles.shirt} />
+                    <View style={styles.plus}><Icon name="add" size={28} color={colors.white} weight={2.6} /></View>
+                  </View>
+                  <Text style={[heading(24, colors.ink, 1), styles.name, css('locker-name hover')]}>Följ ett lag till</Text>
+                </Press>
+              </View>
+            </View>
+          )}
+          {isAdding && <TeamSearch {...search} autoFocus style={[styles.another, css('question-search')]} />}
+        </>
       )}
 
-      <View style={css('text')}>
-        {!!followed.length && <SectionTitle>Följ fler lag</SectionTitle>}
-        <TeamSearch testID="my-team-search" />
-      </View>
-
-      {!!followed.length && <Updates followed={followed} />}
-
-      <Card style={css('text')}>
-        <SectionTitle>{user ? 'Ditt konto' : 'Konto'}</SectionTitle>
-        <Paragraph>
-          {user
-            ? `Du är inloggad som ${user.name} (${user.email}).`
-            : 'Med ett konto kommer dina lag med när du byter telefon eller dator.'}
-        </Paragraph>
-        {user
-          ? <Button title="Logga ut" onPress={logout} style={styles.button} testID="logout-btn" />
-          : <Button title="Logga in" href="/login" style={styles.button} testID="login-btn" />}
-      </Card>
+      {/* On the site the way to the account is at the top too, so those who are new there only see the search */}
+      {(!isWeb || !!followed.length || !!user) && (
+        <Columns isEven>
+          {!!followed.length && <Latest followed={followed} names={teams.map((team) => team.team_name)} />}
+          {canNotify && !!followed.length && <Notifications />}
+          <Part>
+            <SectionTitle
+              about={user
+                ? `Du är inloggad som ${user.name} (${user.email}).`
+                : 'Med ett konto kommer dina lag med när du byter telefon eller dator.'}
+            >
+              Ditt konto
+            </SectionTitle>
+            <View style={[styles.buttons, css('actions')]}>
+              {user ? <Button title="Logga ut" kind="light" onPress={logout} testID="logout-btn" /> : (
+                <>
+                  <Button title="Skapa konto" href="/login?nytt=1" style={styles.grow} testID="register-btn" />
+                  <Button title="Logga in" kind="light" href="/login" style={styles.grow} testID="login-btn" />
+                </>
+              )}
+            </View>
+          </Part>
+        </Columns>
+      )}
 
       {!isWeb && (
-        <View>
-          <SectionTitle>Mer</SectionTitle>
+        <Part>
           {MORE.map(({ title, href }) => <TextLink key={title} title={title} href={href} />)}
           <Text style={text(14, 400, colors.muted)}>Version {Constants.expoConfig?.version}</Text>
-        </View>
+        </Part>
       )}
     </Page>
   );
 }
 
-/** Has something happened since last time? The apps can also tell by themselves. */
-function Updates({ followed }: { followed: string[] }) {
-  const { notificationsEnabled, toggleNotifications } = useNotifications();
-  const [message, setMessage] = useState('');
+/** What has been written about the teams, and what has happened to them since the last time somebody looked */
+function Latest({ followed, names }: { followed: string[]; names: string[] }) {
+  const { data } = useApi<NewsAnswer>('/news');
+  const [updates, setUpdates] = useState<string[]>([]);
   const [isWaiting, setIsWaiting] = useState(false);
+  const news = data?.items.filter((item) => item.teams.some((id) => followed.includes(id))).slice(0, 6) ?? [];
 
   const check = async () => {
     setIsWaiting(true);
     try {
-      setMessage((await checkForUpdates(followed)).join('\n') || 'Inget nytt sedan sist.');
+      const found = await checkForUpdates(followed);
+      setUpdates(found.length ? found : ['Inget nytt sedan sist.']);
     } catch (error) {
-      setMessage(errorMessage(error));
+      setUpdates([errorMessage(error)]);
     }
     setIsWaiting(false);
   };
 
   return (
-    <View style={[styles.updates, css('text')]}>
-      <SectionTitle>Har {followed.length > 1 ? 'lagen' : 'laget'} spelat?</SectionTitle>
-      {canNotify && (
-        <View style={styles.toggle}>
-          <Text style={[text(16), styles.grow]}>Skicka en notis när det har hänt något</Text>
-          <Switch
-            value={notificationsEnabled}
-            onValueChange={async () => setMessage((await toggleNotifications()) ?? '')}
-            trackColor={{ true: colors.ink }}
-            aria-label="Notiser"
-            testID="toggle-notifications-btn"
-          />
-        </View>
+    <Part>
+      <SectionTitle>Nytt om {followed.length > 1 ? 'dina lag' : 'ditt lag'}</SectionTitle>
+      {news.length ? <NewsList items={news} teams={data!.teams} testID="my-news" /> : (
+        <Text style={[text(16, 400, colors.muted), styles.empty]}>
+          {data ? `Inga nyheter om ${names.length === 1 ? names[0] : 'dina lag'} just nu.` : ' '}
+        </Text>
       )}
-      <Button
-        title="Se vad som är nytt"
+      <View aria-live="polite" testID="updates">
+        {updates.map((update) => <Text key={update} style={[text(16), styles.update]}>{update}</Text>)}
+      </View>
+      <TextLink
+        title={`Har ${followed.length > 1 ? 'lagen' : 'laget'} spelat sedan sist?`}
         onPress={check}
-        disabled={isWaiting}
-        style={styles.button}
+        isWaiting={isWaiting}
+        style={styles.check}
         testID="check-updates-btn"
       />
-      <Text style={text(16)} aria-live="polite" testID="updates">{message}</Text>
-    </View>
+    </Part>
+  );
+}
+
+/** Only in the apps, since a browser can not get our notifications */
+function Notifications() {
+  const { notificationsEnabled, toggleNotifications } = useNotifications();
+  return (
+    <Part>
+      <SectionTitle about="Vi skickar bara det du väljer här.">Notiser</SectionTitle>
+      <View style={styles.setting}>
+        <View style={styles.grow}>
+          <Text style={text(16, 700, colors.ink, 1.25)}>Nytt nummer</Text>
+          <Text style={text(14, 400, colors.muted)}>När laget har spelat och fått en ny plats i tabellen</Text>
+        </View>
+        <Toggle
+          label="Nytt nummer"
+          isOn={notificationsEnabled}
+          onChange={async () => notify(await toggleNotifications())}
+          testID="toggle-notifications-btn"
+        />
+      </View>
+    </Part>
   );
 }
 
 const styles = StyleSheet.create({
-  top: { gap: 8 },
-  teams: { gap: 20, marginTop: -16 },
-  team: { gap: 6 },
-  button: { alignSelf: 'flex-start' },
-  updates: { gap: 10 },
-  toggle: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 48 },
-  grow: { flex: 1 },
+  question: { width: vw(74, 460), alignSelf: 'center', marginTop: 6, marginBottom: 22 },
+  search: { marginTop: 18 },
+  another: { marginTop: 22 },
+  lockers: {
+    marginTop: 20,
+    paddingTop: 26,
+    paddingHorizontal: 14,
+    paddingBottom: 24,
+    backgroundColor: colors.surface,
+    ...(!isWeb && { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', rowGap: 26 }),
+  },
+  locker: { alignItems: 'stretch', ...(!isWeb && { width: '48%' }) },
+  shirt: { width: '100%', maxWidth: 380, alignSelf: 'center' },
+  name: { marginTop: 10, textAlign: 'center' },
+  news: { marginTop: 4, textAlign: 'center' },
+  stop: { minHeight: 44, paddingHorizontal: 12, alignItems: 'center', justifyContent: 'center' },
+  underlined: { textDecorationLine: 'underline' },
+  plus: {
+    position: 'absolute',
+    left: '50%',
+    top: '46%',
+    width: 64,
+    height: 64,
+    marginLeft: -32,
+    marginTop: -32,
+    borderRadius: 32,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.ink,
+  },
+  buttons: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginTop: 8 },
+  grow: { flexGrow: 1, flexShrink: 1 },
+  empty: { paddingVertical: 16 },
+  update: { marginTop: 12 },
+  check: { marginTop: 6 },
+  setting: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 16,
+    minHeight: 66,
+    paddingVertical: 9,
+    borderTopWidth: 1,
+    borderBottomWidth: 1,
+    borderColor: colors.line,
+  },
 });

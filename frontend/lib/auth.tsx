@@ -1,7 +1,7 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { api } from './api';
-import { errorStatus } from './errors';
+import { errorStatus, isRejected } from './errors';
 
 interface User {
   user_id: string;
@@ -72,13 +72,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const login = async (email: string, password: string) => {
     const session = await api<{ session_token: string; user: User }>('/auth/login', { body: { email, password } });
     await AsyncStorage.setItem(TOKEN_KEY, session.session_token);
-    // Teams that were followed without an account come along to the account
+    // Teams that were followed without an account come along to the account. One that the server cannot take now waits for
+    // the next time, and one that it does not know is forgotten.
     const teams = [...session.user.followed_teams];
+    const left: string[] = [];
     for (const teamId of savedTeams.filter((id) => !teams.includes(id))) {
-      await api('/user/follow-team', { body: { team_id: teamId }, token: session.session_token });
-      teams.push(teamId);
+      try {
+        await api('/user/follow-team', { body: { team_id: teamId }, token: session.session_token });
+        teams.push(teamId);
+      } catch (error) {
+        if (!isRejected(error)) left.push(teamId);
+      }
     }
-    await saveTeams([]);
+    await saveTeams(left);
     setToken(session.session_token);
     setUser({ ...session.user, followed_teams: teams });
   };

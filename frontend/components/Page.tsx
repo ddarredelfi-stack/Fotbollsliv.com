@@ -1,17 +1,17 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { router } from 'expo-router';
 import React, { useState } from 'react';
-import { RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { goBack } from '../lib/navigation';
-import { colors, PAGE_PADDING, text } from '../lib/theme';
+import { colors, PAGE_PADDING } from '../lib/theme';
 import { Icon } from './Icon';
+import { Logo } from './Logo';
 import type { PageProps } from './Page.web';
 import { Press } from './Press';
-import { SeasonPicker } from './SeasonPicker';
 
 /** A page in the apps. The site has Page.web.tsx. */
-export function Page({ children, withSeasons, isTab }: PageProps) {
+export function Page({ children, isFull, isTab }: PageProps) {
   const queryClient = useQueryClient();
   const [isRefreshing, setIsRefreshing] = useState(false);
 
@@ -26,17 +26,16 @@ export function Page({ children, withSeasons, isTab }: PageProps) {
       <View style={styles.bar}>
         {isTab ? (
           <Press onPress={() => router.navigate('/')} aria-label="Fotbollsliv, till startsidan">
-            <Text style={[text(22, 700), styles.logo]}>fotbollsliv</Text>
+            <Logo />
           </Press>
         ) : (
           <Press style={styles.back} onPress={goBack} aria-label="Tillbaka" testID="back-btn">
-            <Icon name="back" />
+            <Icon name="previous" />
           </Press>
         )}
-        {withSeasons && <SeasonPicker />}
       </View>
       <ScrollView
-        contentContainerStyle={styles.content}
+        contentContainerStyle={[styles.content, !isFull && styles.padded]}
         keyboardShouldPersistTaps="handled"
         refreshControl={<RefreshControl refreshing={isRefreshing} onRefresh={refresh} tintColor={colors.ink} />}
       >
@@ -48,14 +47,8 @@ export function Page({ children, withSeasons, isTab }: PageProps) {
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.white },
-  bar: {
-    minHeight: 56,
-    paddingHorizontal: PAGE_PADDING,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  logo: { letterSpacing: -0.9 },
+  bar: { minHeight: 56, paddingHorizontal: PAGE_PADDING, flexDirection: 'row', alignItems: 'center' },
   back: { width: 44, height: 44, marginLeft: -12, alignItems: 'center', justifyContent: 'center' },
-  content: { paddingHorizontal: PAGE_PADDING, paddingTop: 12, paddingBottom: 40, gap: 32 },
+  content: { paddingBottom: 40 },
+  padded: { paddingHorizontal: PAGE_PADDING, paddingTop: 12 },
 });

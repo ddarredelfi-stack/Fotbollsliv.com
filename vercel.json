@@ -8,7 +8,7 @@
       "routes": [
         { "handle": "filesystem" },
         { "src": "/(.+?)/?", "dest": "/$1.html", "check": true },
-        { "src": "/lag/[^/]+/?", "dest": "/lag/[slug].html", "check": true },
+        { "src": "/(lag|blogg)/[^/]+/?", "dest": "/$1/[slug].html", "check": true },
         { "src": "/.*", "dest": "/+not-found.html", "status": 404 }
       ]
     },
@@ -24,7 +24,6 @@
     { "source": "/mer", "destination": "/mitt-lag", "permanent": true },
     { "source": "/maratontabell", "destination": "/tabell", "permanent": true },
     { "source": "/spelare/(.*)", "destination": "/skytteliga", "permanent": true },
-    { "source": "/blogg/(.+)", "destination": "/blogg", "permanent": true },
     { "source": "/annonsera", "destination": "/kontakt", "permanent": true },
     { "source": "/(logga-in|registrera)", "destination": "/login", "permanent": true },
     { "source": "/lag/:team(.+?)-(superettan.*|div[1-7].*|division-[1-7].*)", "destination": "/lag/:team", "permanent": true }
@@ -35,6 +34,14 @@
     { "source": "/admin/(.*)", "destination": { "service": "backend" } },
     { "source": "/robots.txt", "destination": { "service": "backend" } },
     { "source": "/sitemap.xml", "destination": { "service": "backend" } },
+    {
+      "source": "/blogg/(.+)",
+      "has": [{
+        "type": "header", "key": "user-agent",
+        "value": ".*(facebookexternalhit|Facebot|Twitterbot|LinkedInBot|Slackbot|WhatsApp|Discordbot|TelegramBot).*"
+      }],
+      "destination": { "service": "backend" }
+    },
     { "source": "/(.*)", "destination": { "service": "frontend" } }
   ],
   "schedules": {
@@ -48,6 +55,10 @@
     {
       "source": "/fonts/(.*)",
       "headers": [{ "key": "Cache-Control", "value": "public, max-age=31536000, immutable" }]
+    },
+    {
+      "source": "/shirts/(.*)",
+      "headers": [{ "key": "Cache-Control", "value": "public, max-age=604800" }]
     },
     {
       "source": "/(.*)",

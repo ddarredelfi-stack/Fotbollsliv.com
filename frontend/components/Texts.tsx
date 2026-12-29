@@ -1,52 +1,64 @@
 import React from 'react';
-import { Dimensions, Platform, StyleSheet, Text, View, type StyleProp, type TextStyle, type ViewStyle } from 'react-native';
-import { colors, css, text } from '../lib/theme';
+import { Platform, StyleSheet, Text, View, type StyleProp, type TextStyle } from 'react-native';
+import { colors, css, heading, text, vw } from '../lib/theme';
+import { TextLink } from './Press';
+
+const isWeb = Platform.OS === 'web';
 
 type Content = { children: React.ReactNode; style?: StyleProp<TextStyle> };
 
-function Heading({ level, children, style }: Content & { level: number }) {
+/** A heading in any size. The level is for those who listen to the page: 1 is the page, and 3 is a part of a part. */
+export function Heading({ level, size, color, children, style }: Content & { level: number; size: number; color?: string }) {
   return (
-    <Text role="heading" {...{ 'aria-level': level }} style={[styles.heading, style]}>
+    <Text role="heading" {...{ 'aria-level': level }} style={[heading(size, color), css('balance'), style]}>
       {children}
     </Text>
   );
 }
 
-// Smaller on a narrow phone, so that there is room for the word "Supermaratontabellen". See .title in app/+html.tsx.
-const TITLE_SIZE = Platform.OS === 'web' ? 36 : Math.min(36, Math.floor(Dimensions.get('window').width * 0.088));
-
-/** The name of the page. There is one on every page. */
-export function Title({ style, ...props }: Content) {
-  return <Heading level={1} style={[text(TITLE_SIZE, 700, colors.ink, 1.08), css('title'), style]} {...props} />;
+/** The name of the page. There is one on every page. It is smaller on a narrow phone, so that a long word has room. */
+export function Title({ children, style }: Content) {
+  return <Heading level={1} size={vw(12.9, 51)} style={[css('title'), style]}>{children}</Heading>;
 }
 
-/** Above a part of the page, with something small to the right if there is a note */
-export function SectionTitle({ children, note }: { children: React.ReactNode; note?: string }) {
+/** Above a part of the page, with a link to more of the same, and a line about what it is */
+export function SectionTitle({ children, link, about }: {
+  children: React.ReactNode; link?: { title: string; href: string }; about?: string;
+}) {
   return (
-    <View style={styles.section}>
-      <Heading level={2} style={[text(22, 700, colors.ink, 1.2), styles.grow]}>{children}</Heading>
-      {note && <Text style={text(14, 400, colors.muted)}>{note}</Text>}
-    </View>
+    <>
+      <View style={styles.section}>
+        <Heading level={2} size={33} style={css('section-title')}>{children}</Heading>
+        {link && <TextLink {...link} style={styles.link} />}
+      </View>
+      {about && <Text style={[text(16, 400, colors.muted, 1.5), styles.about]}>{about}</Text>}
+    </>
   );
 }
 
 /** What the page is about, under its name */
 export function Intro({ children, style }: Content) {
-  return <Text style={[text(17, 400, colors.muted), style]}>{children}</Text>;
+  return <Text style={[text(17, 400, colors.muted, 1.5), styles.intro, css('intro'), style]}>{children}</Text>;
 }
 
 export function Paragraph({ children, style }: Content) {
-  return <Text role={'paragraph' as 'none'} style={[text(16, 400, colors.ink, 1.5), style]}>{children}</Text>;
+  return (
+    <Text role={'paragraph' as 'none'} style={[text(17, 400, colors.ink, 1.55), styles.paragraph, css('paragraph'), style]}>
+      {children}
+    </Text>
+  );
 }
 
-/** A grey box */
-export function Card({ children, style }: { children: React.ReactNode; style?: StyleProp<ViewStyle> }) {
-  return <View style={[styles.card, style]}>{children}</View>;
+/** Only for those who listen to the page. In the apps a whole row has one label instead. What `isLive` is read out loud as
+ * soon as it changes. */
+export function Spoken({ children, isLive }: { children?: React.ReactNode; isLive?: boolean }) {
+  return isWeb ? <span className="spoken" role={isLive ? 'status' : undefined}>{children}</span> : null;
 }
 
 const styles = StyleSheet.create({
-  heading: { letterSpacing: -0.4 },
-  section: { flexDirection: 'row', alignItems: 'baseline', gap: 12, marginBottom: 6 },
-  grow: { flex: 1 },
-  card: { backgroundColor: colors.surface, borderRadius: 20, padding: 18, gap: 8 },
+  section: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', gap: 16, marginBottom: 6 },
+  link: { marginVertical: -10, alignSelf: 'baseline' },
+  about: { marginTop: 4, marginBottom: 10, maxWidth: 580 },
+  intro: { marginTop: 12, maxWidth: 600 },
+  paragraph: { marginTop: 12 },
 });

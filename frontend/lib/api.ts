@@ -1,4 +1,4 @@
-import { keepPreviousData, useInfiniteQuery, useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { API_BASE } from './config';
 import { ApiError } from './errors';
 import { savedAnswer } from './pageData';
@@ -33,6 +33,7 @@ export async function api<T>(path: string, { body, token }: { body?: object; tok
 }
 
 interface Options {
+  /** Ask the server. What is saved in the page is used anyway. */
   enabled?: boolean;
   /** Show the last answer until the new one is here, for example while somebody is typing */
   keepPrevious?: boolean;
@@ -44,24 +45,9 @@ export function useApi<T>(path: string, params?: Params, { enabled, keepPrevious
   return useQuery<T>({
     queryKey: [url],
     queryFn: () => api<T>(url),
-    initialData: enabled === false ? undefined : savedAnswer<T>(url),
+    initialData: savedAnswer<T>(url, enabled !== false),
     initialDataUpdatedAt: 0,
     placeholderData: keepPrevious ? keepPreviousData : undefined,
     enabled,
-  });
-}
-
-/** For long lists that the server divides into pages */
-export function useApiPages<T extends { page: number; total_pages: number }>(path: string, params?: Params) {
-  const url = address(path, params);
-  const first = savedAnswer<T>(url);
-  return useInfiniteQuery({
-    queryKey: [url, 'pages'],
-    queryFn: ({ pageParam }) => api<T>(address(path, { ...params, page: pageParam })),
-    initialPageParam: 1,
-    getNextPageParam: (last) => (last.page < last.total_pages ? last.page + 1 : undefined),
-    initialData: first && { pages: [first], pageParams: [1] },
-    initialDataUpdatedAt: 0,
-    placeholderData: keepPreviousData,
   });
 }

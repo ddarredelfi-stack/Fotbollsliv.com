@@ -1,3 +1,9 @@
+# They only read the top of a page to know what to show with a link, and the backend has that for the blog
+map $http_user_agent $wants_a_preview {
+    default 0;
+    "~*(facebookexternalhit|Facebot|Twitterbot|LinkedInBot|Slackbot|WhatsApp|Discordbot|TelegramBot)" 1;
+}
+
 server {
     listen ${PORT};
     root /usr/share/nginx/html;
@@ -21,20 +27,33 @@ server {
         add_header Cache-Control "public, max-age=31536000, immutable";
     }
 
+    location ^~ /shirts/ {
+        add_header Cache-Control "public, max-age=604800";
+    }
+
     # Addresses from before. The same are in vercel.json.
     absolute_redirect off;
     rewrite ^/mer$ /mitt-lag permanent;
     rewrite ^/maratontabell$ /tabell permanent;
     rewrite ^/spelare/ /skytteliga permanent;
-    rewrite ^/blogg/ /blogg permanent;
     rewrite ^/annonsera$ /kontakt permanent;
     rewrite ^/(logga-in|registrera)$ /login permanent;
     rewrite "^/lag/(.+?)-(superettan|div[1-7]|division-[1-7])" /lag/$1 permanent;
 
-    # A team that is newer than this build has no file of its own
+    # A team that is newer than this build has no file of its own, and neither has a blog post
     location ~ ^/lag/[^/]+$ {
         try_files $uri $uri.html /lag/[slug].html;
         add_header Cache-Control no-cache;
+    }
+    location ~ ^/blogg/[^/]+$ {
+        error_page 418 = @preview;
+        if ($wants_a_preview) { return 418; }
+        try_files $uri $uri.html /blogg/[slug].html;
+        add_header Cache-Control no-cache;
+    }
+    location @preview {
+        proxy_pass $backend;
+        proxy_ssl_server_name on;
     }
 
     location / {

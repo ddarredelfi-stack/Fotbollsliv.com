@@ -1,46 +1,78 @@
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import { Chips } from '../../components/Chips';
-import { ErrorState, Loading } from '../../components/ErrorState';
-import { NewsList, type Article } from '../../components/News';
+import { Chip, Chips } from '../../components/Chips';
+import { ErrorState } from '../../components/ErrorState';
+import { NewsList, NewsPlaceholder, topAndRest, TopNews, type NewsAnswer } from '../../components/News';
 import { Page } from '../../components/Page';
+import { InlineLink } from '../../components/Press';
+import { Select } from '../../components/Select';
 import { Intro, Title } from '../../components/Texts';
 import { useApi } from '../../lib/api';
+import { useAuth } from '../../lib/auth';
 import { useChoice } from '../../lib/navigation';
-import { colors, text } from '../../lib/theme';
+import { colors, css, text } from '../../lib/theme';
+
+const BESIDE = 5; // Next to the largest on a computer
 
 export default function NewsScreen() {
   const [source, setSource] = useChoice('source');
-  const { data, error } = useApi<{ items: Article[]; sources: { name: string }[]; cached_at: string }>('/news');
-  const items = (data?.items ?? []).filter((item) => !source || item.source === source);
+  const [team, setTeam] = useChoice('lag');
+  const { followed } = useAuth();
+  const { data, error } = useApi<NewsAnswer>('/news');
+  const isMine = team === 'mina';
+
+  const items = (data?.items ?? []).filter((item) => (
+    (!source || item.source === source) && (!team || item.teams.some((id) => (isMine ? followed.includes(id) : id === team)))
+  ));
+  const [top, rest] = topAndRest(items);
+  const teams = Object.values(data?.teams ?? {}).map(({ team_id, team_name }): [string, string] => [team_id, team_name])
+    .sort(([, a], [, b]) => a.localeCompare(b, 'sv'));
 
   return (
     <Page
       title="Fotbollsnyheter från Sverige"
-      description="De senaste fotbollsnyheterna från flera svenska redaktioner, på ett ställe och uppdaterade hela dagen."
+      description="De senaste nyheterna om svenska herrlag från flera redaktioner, på ett ställe och uppdaterade hela dagen."
       isTab
     >
-      <View style={styles.top}>
-        <Title>Nyheter</Title>
-        <Intro>Det senaste från flera svenska redaktioner. Varje länk går till artikeln hos dem.</Intro>
-        {data && (
-          <Chips
-            label="Redaktion"
-            options={[[undefined, 'Alla'], ...data.sources.map(({ name }): [string, string] => [name, name])]}
-            value={source}
-            onChange={setSource}
+      <Title>Nyheter</Title>
+      <Intro>Rubriker om lagen i tabellen. Klicka på en rubrik, så läser du hela artikeln hos källan.</Intro>
+      <View style={styles.tools}>
+        <Chips label="Välj nyheter">
+          <Chip title="Alla nyheter" isOn={!isMine} onPress={() => setTeam(undefined)} testID="news-all" />
+          <Chip title="Mina lag" isOn={isMine} onPress={() => setTeam('mina')} testID="news-mine" />
+          <Select
+            label="Lag"
+            options={[['', 'Alla lag'], ...teams]}
+            value={(!isMine && team) || ''}
+            onChange={(id) => setTeam(id || undefined)}
+            testID="news-team"
+          />
+          <Select
+            label="Källa"
+            options={[['', 'Alla källor'], ...(data?.sources ?? []).map(({ name }): [string, string] => [name, name])]}
+            value={source ?? ''}
+            onChange={(name) => setSource(name || undefined)}
             testID="news-filter"
           />
-        )}
+        </Chips>
       </View>
-      {!data ? (error ? <ErrorState error={error} /> : <Loading />) : (
-        <View style={styles.list}>
-          <Text style={text(14, 400, colors.muted)} aria-live="polite">
-            {items.length === 1 ? '1 artikel, hämtad' : `${items.length} artiklar, hämtade`}{' '}
-            {new Date(data.cached_at).toLocaleTimeString('sv-SE', { hour: '2-digit', minute: '2-digit' })}
-          </Text>
-          <NewsList items={items} withSummary testID="news-item" />
-          {!items.length && <Text style={text(16, 400, colors.muted)}>Det finns inga nyheter att visa just nu.</Text>}
+      {!data ? (error ? <ErrorState error={error} title="Nyheterna gick inte att hämta" /> : <NewsPlaceholder rows={BESIDE} isWide />) : (
+        <View aria-live="polite">
+          {top ? (
+            <>
+              <View style={[styles.first, css('news-first')]}>
+                <TopNews item={top} teams={data.teams} level={2} testID="top-news" />
+                <NewsList items={rest.slice(0, BESIDE)} teams={data.teams} testID="news-item" />
+              </View>
+              <NewsList items={rest.slice(BESIDE)} teams={data.teams} isWide testID="more-news-item" />
+            </>
+          ) : isMine && !followed.length ? (
+            <Text style={[text(16, 400, colors.muted), styles.empty]}>
+              Du följer inga lag än. <InlineLink href="/mitt-lag">Välj ett lag</InlineLink>, så samlas nyheterna här.
+            </Text>
+          ) : (
+            <Text style={[text(16, 400, colors.muted), styles.empty]}>Inga nyheter just nu.</Text>
+          )}
         </View>
       )}
     </Page>
@@ -48,6 +80,7 @@ export default function NewsScreen() {
 }
 
 const styles = StyleSheet.create({
-  top: { gap: 14 },
-  list: { gap: 6, marginTop: -18 },
+  tools: { marginTop: 18 },
+  first: { marginTop: 14 },
+  empty: { paddingVertical: 34 },
 });

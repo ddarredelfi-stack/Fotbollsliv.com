@@ -1,12 +1,22 @@
-import type { Wool } from '../components/Scarf';
 import { address } from './api';
 
-/** A team in the ranking of a season */
-export interface Team {
+/** What it takes to show the shirt of a team */
+export interface TeamShirt {
   team_id: string;
   team_name: string;
-  colors: Wool;
+  /** What people call the team. It is on the back of the shirt. */
+  short_name: string;
   rank: number;
+  /** The end of the address of the picture, see components/Shirt.tsx */
+  shirt: string;
+  /** The wall behind the shirt, and the text on it */
+  wall: string;
+  wall_text: string;
+}
+
+/** A team in the ranking of a season */
+export interface Team extends TeamShirt {
+  town: string | null;
   /** A year ago. Null if the team is new, or if the two years can not be compared. */
   last_rank: number | null;
   is_new: boolean;
@@ -30,13 +40,21 @@ export interface Player {
   player_name: string;
   team_name: string;
   team_id: string | null;
-  colors: Wool;
+  shirt: string;
+  wall: string;
+  wall_text: string;
   division: string;
   goals: number;
   matches: number | null; // Null when the source does not say
+  multiplier: number;
   weighted_goals: number;
 }
 
-export function teamPath(teamId: string, season?: number): string {
-  return address(`/lag/${encodeURIComponent(teamId)}`, { season });
+/** The page of a team always shows its latest season */
+export function teamPath(teamId: string): string {
+  return `/lag/${encodeURIComponent(teamId)}`;
+}
+
+export function comparePath(first: string, second?: string): string {
+  return address('/jamfor', { lag1: first, lag2: second });
 }

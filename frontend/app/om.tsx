@@ -1,143 +1,186 @@
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import { Icon } from '../components/Icon';
 import { Later } from '../components/Later';
+import { Columns, Part } from '../components/Layout';
 import { Page } from '../components/Page';
-import { Button, Press } from '../components/Press';
-import { Card, Intro, Paragraph, SectionTitle, Title } from '../components/Texts';
+import { Button, InlineLink } from '../components/Press';
+import { Shirt } from '../components/Shirt';
+import { Sum } from '../components/Sum';
+import { spokenPlace } from '../components/Teams';
+import { Intro, Paragraph, SectionTitle, Title } from '../components/Texts';
+import { Wall } from '../components/Wall';
 import { useApi } from '../lib/api';
-import { divisionName, number } from '../lib/format';
+import { divisionName, number, points } from '../lib/format';
 import { useDivisions, useSeason } from '../lib/seasons';
+import type { Team } from '../lib/teams';
 import { colors, css, text } from '../lib/theme';
 
+interface Stats {
+  total_teams: number;
+  division_counts: Record<string, number>;
+  /** The addresses of what the results come from */
+  sources: string[];
+}
+
 export default function AboutScreen() {
-  const { season } = useSeason();
-  const { multipliers, divisions } = useDivisions();
-  const { data: stats } = useApi<{
-    total_teams: number; division_counts: Record<string, number>; sources: string[];
-  }>('/stats');
+  const { latest: season } = useSeason();
+  const { multipliers } = useDivisions();
+  const { data: stats } = useApi<Stats>('/stats');
+  const first = useApi<{ entries: Team[] }>('/marathon-table', { per_page: 10 }).data?.entries[0];
 
   return (
     <Page
-      title="Om Fotbollsliv: så räknar vi"
+      title="Så räknar vi"
       description="Så blir alla svenska herrlag jämförbara: poängen gånger seriens vikt. Här står vikterna, vilka serier som är med och varifrån resultaten kommer."
     >
-      <View style={[styles.top, css('text')]}>
-        <Title>Om Fotbollsliv</Title>
-        <Intro>Alla svenska herrlag i en gemensam tabell, vilken serie de än spelar i.</Intro>
-      </View>
+      <Title>Så räknar vi</Title>
+      <Intro>Alla svenska herrlag i en gemensam tabell, vilken serie de än spelar i.</Intro>
+      {first && stats && <Counting team={first} total={stats.total_teams} />}
 
-      <View style={[styles.part, css('text')]}>
-        <SectionTitle>Varför?</SectionTitle>
-        <Paragraph>
-          Alla klubbar förtjänar en plats på kartan, både storlagen i Allsvenskan och klubben där du bor. Fotboll är mer än
-          toppen av pyramiden. I en gemensam tabell syns också laget som vinner nästan allt i division 2.
-        </Paragraph>
-      </View>
+      <Later>
+        <Columns isEven>
+          <Part>
+            <View style={css('text')}>
+              <SectionTitle>Seriens vikt</SectionTitle>
+              <Paragraph>
+                Ett lag får poäng som i en vanlig serie: tre för en vinst och en för oavgjort. Sedan multiplicerar vi med
+                seriens vikt, eftersom motståndet är tuffare högre upp.
+              </Paragraph>
+              <Paragraph>
+                Skillnaderna är måttliga. Ett lag som dominerar i Ettan kan gå förbi ett lag i mitten av Allsvenskan.
+              </Paragraph>
+            </View>
+          </Part>
+          <Part><Weights weights={multipliers} counts={stats?.division_counts ?? {}} /></Part>
+        </Columns>
 
-      <Later style={styles.later}>
-        <View style={[styles.part, css('text')]}>
-          <SectionTitle>Så räknar vi</SectionTitle>
-          <Paragraph>
-            Ett lag får poäng som i en vanlig serie: tre för en vinst och en för oavgjort. Sedan multiplicerar vi med seriens
-            vikt, eftersom motståndet är tuffare högre upp. Skillnaderna är måttliga, så ett lag som dominerar i Ettan kan gå
-            förbi ett lag i mitten av Allsvenskan.
-          </Paragraph>
-          <Card style={styles.formula}>
-            <Text style={text(17, 600)}>Viktade poäng = (vinster × 3 + oavgjorda × 1) × seriens vikt</Text>
-          </Card>
-          <View role="table" aria-label="Seriernas vikter">
-            <Row isHeader cells={['Nivå', 'Serie', 'Vikt', 'Vinst', 'Oavgjort']} />
-            {Object.entries(multipliers).map(([division, weight], i) => (
-              <Row
-                key={division}
-                isMuted={!!divisions.length && !divisions.includes(division)}
-                cells={[`${i + 1}`, divisionName(division), number(weight), number(3 * weight), number(weight)]}
-              />
-            ))}
+        <Columns isEven>
+          <Part>
+            <View style={css('text')}>
+              <SectionTitle>Varför?</SectionTitle>
+              <Paragraph>
+                Alla klubbar förtjänar en plats på kartan, både storlagen i Allsvenskan och klubben där du bor. Fotboll är mer
+                än toppen av pyramiden. I en gemensam tabell syns också laget som vinner nästan allt i division 2.
+              </Paragraph>
+            </View>
+          </Part>
+          <Part>
+            <View style={css('text')}>
+              <SectionTitle>Källor</SectionTitle>
+              {!!stats?.sources.length && (
+                <Paragraph>
+                  Resultaten {season} kommer från svenska Wikipedia:{' '}
+                  {stats.sources.map((url, i) => (
+                    <React.Fragment key={url}>
+                      {i > 0 && (i < stats.sources.length - 1 ? ', ' : ' och ')}
+                      <InlineLink href={url}>{decodeURIComponent(url.split('/').pop()!).replace(/_/g, ' ')}</InlineLink>
+                    </React.Fragment>
+                  ))}
+                  . Tröjornas färger kommer oftast från Wikipedias artiklar om klubbarna, och annars från deras matchtröjor.
+                  Texterna har licensen CC BY-SA 4.0.
+                </Paragraph>
+              )}
+              <Paragraph>
+                Tröjorna har vi ritat själva. De har lagens färger, men de är inte klubbarnas riktiga matchtröjor.
+              </Paragraph>
+              <Paragraph>
+                Var lagen finns på kartan kommer från Wikipedia
+                och <InlineLink href="https://www.geonames.org/">GeoNames</InlineLink>, med licensen CC BY 4.0.
+              </Paragraph>
+              <Paragraph>
+                Serierna längre ner saknas än så länge. Vi lägger till dem när vi har en källa som vi får använda.
+              </Paragraph>
+            </View>
+          </Part>
+        </Columns>
+
+        <Part>
+          <View style={css('text')}>
+            <SectionTitle>Saknas ditt lag, eller är något fel?</SectionTitle>
+            <Paragraph>Skriv till oss, så rättar vi det.</Paragraph>
+            <View style={[styles.buttons, css('actions')]}>
+              <Button title="Kontakta oss" href="/kontakt" style={styles.button} testID="om-contact-btn" />
+              <Button title="Se tabellen" kind="light" href="/tabell" style={styles.button} testID="om-table-btn" />
+            </View>
           </View>
-          <Paragraph>
-            En vinst i Allsvenskan ger alltså {number(3 * multipliers.Allsvenskan)} viktade poäng, och en vinst i division 3
-            ger {number(3 * multipliers['Division 3'])}. Serierna i grått är inte med än.
-          </Paragraph>
-        </View>
-
-        <View style={[styles.part, css('text')]}>
-          <SectionTitle>Lagen {season}</SectionTitle>
-          <View role="table" aria-label={`Antal lag ${season}`}>
-            {stats && divisions.map((division) => (
-              <Row key={division} cells={[divisionName(division), `${stats.division_counts[division]} lag`]} />
-            ))}
-            {stats && <Row isBold cells={['Totalt', `${number(stats.total_teams)} lag`]} />}
-          </View>
-          <Paragraph>
-            Serierna längre ner saknas än så länge. Vi lägger till dem när vi har en källa som vi får använda.
-          </Paragraph>
-        </View>
-
-        <View style={[styles.part, css('text')]}>
-          <SectionTitle>Källor</SectionTitle>
-          <Paragraph>
-            Resultaten {season} kommer från artiklarna här under, på svenska Wikipedia. Halsdukarnas färger kommer oftast från
-            klubbarnas egna artiklar där, och annars från deras matchtröjor. Texterna på Wikipedia har licensen CC BY-SA 4.0.
-          </Paragraph>
-          <View>
-            {stats?.sources.map((url) => (
-              <Press key={url} href={url} style={[styles.row, styles.line]} testID="om-source">
-                <Text style={[text(16, 500), styles.first, css('hover')]}>
-                  {decodeURIComponent(url.split('/').pop()!).replace(/_/g, ' ')}
-                </Text>
-                <Icon name="external" size={18} color={colors.muted} />
-              </Press>
-            ))}
-          </View>
-        </View>
-
-        <Card style={css('text')}>
-          <SectionTitle>Saknas ditt lag, eller är något fel?</SectionTitle>
-          <Paragraph>Skriv till oss, så rättar vi det.</Paragraph>
-          <View style={styles.buttons}>
-            <Button title="Kontakta oss" filled href="/kontakt" testID="om-contact-btn" />
-            <Button title="Se tabellen" href="/tabell" testID="om-table-btn" />
-          </View>
-        </Card>
+        </Part>
       </Later>
     </Page>
   );
 }
 
-/** The second cell is the widest, or the first if there are only two */
-function Row({ cells, isHeader, isBold, isMuted }: {
-  cells: string[]; isHeader?: boolean; isBold?: boolean; isMuted?: boolean;
-}) {
-  const widest = cells.length > 2 ? 1 : 0;
+/** How the first team in the table got its place */
+function Counting({ team, total }: { team: Team; total: number }) {
+  const deducted = 3 * team.wins + team.draws - team.points; // Now and then a team loses points for something it has done
+  const look = { color: team.wall_text, about: team.wall_text };
   return (
-    <View role="row" style={[styles.row, !isHeader && styles.line]}>
-      {cells.map((cell, i) => (
-        <Text
-          key={i}
-          role={(isHeader ? 'columnheader' : 'cell') as 'cell'}
-          style={[
-            text(isHeader ? 13 : 16, isBold || (i === widest && !isHeader) ? 600 : 400, isHeader || isMuted ? colors.muted : colors.ink),
-            i === widest ? styles.first : i < widest ? styles.level : styles.number,
+    <Wall of={team} style={[styles.counting, css('counting')]}>
+      <Shirt of={team.shirt} shadow isFirst label={spokenPlace(team)} style={[styles.shirt, css('counting-shirt')]} />
+      <View>
+        <Sum
+          parts={[
+            [`${team.wins} × 3`, 'vinster'], '+', [`${team.draws}`, 'oavgjorda'],
+            ...(deducted ? ['−', [`${deducted}`, 'poängs avdrag'] as [string, string]] : []), '=', [`${team.points}`, 'poäng'],
           ]}
-        >
-          {cell}
+          {...look}
+          style={styles.sum}
+        />
+        <Sum
+          parts={[
+            [`${team.points}`, 'poäng'], '×', [points(team.multiplier), divisionName(team.division)], '=',
+            [points(team.weighted_points), 'viktade poäng'],
+          ]}
+          {...look}
+          style={[styles.sum, styles.second, { borderTopColor: team.wall_text === colors.white ? 'rgba(255, 255, 255, 0.4)' : 'rgba(0, 0, 0, 0.3)' }]}
+        />
+        <Text style={[text(17, 650, team.wall_text, 1.5), styles.result, css('counting-text')]}>
+          Det är mest av alla {number(total)} lag, så {team.short_name} har nummer 1 på ryggen.
         </Text>
-      ))}
+      </View>
+    </Wall>
+  );
+}
+
+function Weights({ weights, counts }: { weights: Record<string, number>; counts: Record<string, number> }) {
+  const most = Math.max(...Object.values(weights));
+  return (
+    <View role="table" aria-label="Seriernas vikter">
+      <View role="row" style={[styles.row, styles.header]}>
+        <Text role="columnheader" style={[text(14, 650, colors.muted), styles.division]}>Serie</Text>
+        <Text role="columnheader" style={[text(14, 650, colors.muted), styles.number]}>Vikt</Text>
+      </View>
+      {Object.entries(weights).map(([division, weight]) => {
+        const count = counts[division];
+        return (
+          <View role="row" key={division} style={styles.row}>
+            <View role="rowheader" style={styles.division}>
+              <Text style={text(16, count ? 700 : 400, count ? colors.ink : colors.muted, 1.25)}>{divisionName(division)}</Text>
+              <Text style={text(14, 400, colors.muted, 1.2)}>{count ? `${count} lag` : 'Inte med än'}</Text>
+            </View>
+            <View style={styles.bars} aria-hidden>
+              <View style={[styles.bar, !count && styles.later, { width: `${(100 * weight) / most}%` }]} />
+            </View>
+            <Text role="cell" style={[text(16, 800, count ? colors.ink : colors.muted), styles.number]}>{points(weight)}</Text>
+          </View>
+        );
+      })}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  top: { gap: 8 },
-  later: { gap: 40 },
-  part: { gap: 12 },
-  formula: { paddingVertical: 20 },
-  row: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 44 },
-  line: { borderTopWidth: 1, borderTopColor: colors.line },
-  level: { width: 36 },
-  first: { flex: 1 },
-  number: { width: 64, textAlign: 'right', fontVariant: ['tabular-nums'] },
-  buttons: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginTop: 6 },
+  counting: { marginTop: 24, paddingTop: 22, paddingHorizontal: 20, paddingBottom: 26, borderRadius: 18 },
+  shirt: { width: 260, alignSelf: 'center', marginBottom: 6 },
+  sum: { columnGap: 12, rowGap: 6, marginTop: 16 },
+  second: { marginTop: 18, paddingTop: 18, borderTopWidth: 1 },
+  result: { marginTop: 18 },
+  row: { flexDirection: 'row', alignItems: 'center', minHeight: 58, borderBottomWidth: 1, borderBottomColor: colors.line },
+  header: { minHeight: 36, borderBottomWidth: 2, borderBottomColor: colors.ink },
+  division: { flex: 1, minWidth: 100 },
+  bars: { width: '58%', paddingLeft: 14 },
+  bar: { height: 22, borderRadius: 5, backgroundColor: colors.ink },
+  later: { borderWidth: 2, borderColor: '#8d939b', backgroundColor: 'transparent' },
+  number: { width: 52, textAlign: 'right' },
+  buttons: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginTop: 18 },
+  button: { flexGrow: 1 },
 });

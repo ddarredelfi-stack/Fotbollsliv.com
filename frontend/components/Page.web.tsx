@@ -16,15 +16,20 @@ export interface PageProps {
   isHidden?: boolean;
   /** What the page is about, in the words of schema.org */
   facts?: object;
-  /** In the apps: is there something to choose a season for, and is it one of the tabs at the bottom? */
-  withSeasons?: boolean;
+  /** All the way out to the edges, for a page that begins with a wall. The rest of it is in an Inner, see Layout.tsx. */
+  isFull?: boolean;
+  /** Nothing on the page is on its way from the server, so the end of it can be on the screen from the start */
+  isStill?: boolean;
+  /** In the apps: is it one of the tabs at the bottom? */
   isTab?: boolean;
   children: React.ReactNode;
 }
 
 /** A page on the site. The menus around it are in Frame.web.tsx. */
-export function Page({ title, description, image = '/api/share.png', isHidden, facts, children }: PageProps) {
-  const url = SITE_URL + usePathname();
+export function Page({ title, description, image = '/api/share.jpg', isHidden, facts, isFull, isStill, children }: PageProps) {
+  const path = usePathname();
+  // The page for "[slug]" does not have an address of its own until somebody has opened it
+  const url = !isHidden && !path.includes('[') && SITE_URL && SITE_URL + path;
   useEndOfFirstPage();
   return (
     <>
@@ -34,8 +39,8 @@ export function Page({ title, description, image = '/api/share.png', isHidden, f
         <meta property="og:title" content={title} />
         <meta property="og:description" content={description} />
         {!!SITE_URL && <meta property="og:image" content={SITE_URL + image} />}
-        {!!SITE_URL && !isHidden && <meta property="og:url" content={url} />}
-        {!!SITE_URL && !isHidden && <link rel="canonical" href={url} />}
+        {url && <meta property="og:url" content={url} />}
+        {url && <link rel="canonical" href={url} />}
         {isHidden && <meta name="robots" content="noindex" />}
         {facts && (
           <script type="application/ld+json">
@@ -43,7 +48,7 @@ export function Page({ title, description, image = '/api/share.png', isHidden, f
           </script>
         )}
       </Head>
-      <View role="main" id="main" style={[styles.page, css('page main')]}>
+      <View role="main" id="main" style={[styles.page, css(`main${isFull ? '' : ' page padded'}${isStill ? ' still' : ''}`)]}>
         {children}
       </View>
     </>
@@ -51,5 +56,5 @@ export function Page({ title, description, image = '/api/share.png', isHidden, f
 }
 
 const styles = StyleSheet.create({
-  page: { flexGrow: 1, gap: 40 },
+  page: { flexGrow: 1 },
 });

@@ -1,65 +1,34 @@
-import React, { useState } from 'react';
+import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
+import { Ads, PostCard, useAds, type BlogAnswer } from '../components/Blog';
 import { ErrorState, Loading } from '../components/ErrorState';
+import { Columns } from '../components/Layout';
 import { Page } from '../components/Page';
-import { Press } from '../components/Press';
-import { Intro, Paragraph, Title } from '../components/Texts';
+import { Intro, Title } from '../components/Texts';
 import { useApi } from '../lib/api';
-import { colors, css, text } from '../lib/theme';
-
-interface Post {
-  id: string;
-  title: string;
-  excerpt: string;
-  content: string;
-  category: string;
-  published_at: string | null;
-  created_at: string;
-}
+import { colors, text } from '../lib/theme';
 
 export default function BlogScreen() {
-  const [open, setOpen] = useState<string>();
-  const { data, error } = useApi<{ posts: Post[] }>('/blog');
+  const { data, error } = useApi<BlogAnswer>('/blog');
+  const ads = useAds();
+  const posts = data?.posts ?? [];
 
   return (
     <Page title="Bloggen" description="Krönikor och texter från Fotbollsliv om svensk herrfotboll, från Allsvenskan och nedåt.">
-      <View style={[styles.top, css('text')]}>
-        <Title>Bloggen</Title>
-        <Intro>Texter från oss på Fotbollsliv.</Intro>
-      </View>
-      {!data ? (error ? <ErrorState error={error} /> : <Loading />) : (
-        <View style={css('text')}>
-          {data.posts.map((post) => {
-            const isOpen = open === post.id;
-            const date = new Date(post.published_at ?? post.created_at);
-            return (
-              <View key={post.id} style={styles.post}>
-                <Text style={text(14, 400, colors.muted)}>
-                  {[post.category, date.toLocaleDateString('sv-SE', { day: 'numeric', month: 'long', year: 'numeric' })]
-                    .filter(Boolean).join(', ')}
-                </Text>
-                <View role="heading" aria-level={2}>
-                  <Press
-                    onPress={() => setOpen(isOpen ? undefined : post.id)}
-                    aria-expanded={isOpen}
-                    style={styles.title}
-                    testID={`blog-post-${post.id}`}
-                  >
-                    <Text style={text(20, 700, colors.ink, 1.25)}>{post.title}</Text>
-                  </Press>
-                </View>
-                {(isOpen ? post.content : post.excerpt).split(/\n+/).map((paragraph, i) => (
-                  <Paragraph key={i}>{paragraph}</Paragraph>
-                ))}
-                {!isOpen && (
-                  <Press onPress={() => setOpen(post.id)} style={styles.title} aria-label={`Läs hela ${post.title}`}>
-                    <Text style={[text(16, 600), styles.underlined]}>Läs mer</Text>
-                  </Press>
-                )}
-              </View>
-            );
-          })}
-          {!data.posts.length && <Paragraph>Det finns inga inlägg än.</Paragraph>}
+      <Title>Bloggen</Title>
+      <Intro>Texter från oss på Fotbollsliv.</Intro>
+      {!data ? (error ? <ErrorState error={error} title="Bloggen gick inte att hämta" /> : <Loading title="Hämtar bloggen." />) : (
+        <View style={styles.posts}>
+          {posts.length ? (
+            <Columns style={styles.columns} isEven>
+              {posts.map((post, i) => (
+                <React.Fragment key={post.id}>
+                  <PostCard post={post} teams={data.teams} level={2} testID={`blog-post-${post.id}`} />
+                  {!i && !!ads.length && <View style={styles.columns}><Ads ads={ads} /></View>}
+                </React.Fragment>
+              ))}
+            </Columns>
+          ) : <Text style={text(16, 400, colors.muted)}>Det finns inga inlägg än.</Text>}
         </View>
       )}
     </Page>
@@ -67,8 +36,6 @@ export default function BlogScreen() {
 }
 
 const styles = StyleSheet.create({
-  top: { gap: 8 },
-  post: { gap: 8, paddingVertical: 20, borderTopWidth: 1, borderTopColor: colors.line },
-  title: { minHeight: 44, justifyContent: 'center', alignSelf: 'flex-start' },
-  underlined: { textDecorationLine: 'underline' },
+  posts: { paddingTop: 34 },
+  columns: { gap: 44 },
 });

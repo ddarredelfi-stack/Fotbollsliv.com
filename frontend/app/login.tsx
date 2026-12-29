@@ -1,119 +1,155 @@
 import React, { useState } from 'react';
 import { StyleSheet, Text, TextInput, View, type TextInputProps } from 'react-native';
+import { LiveShirt, type ShirtLook } from '../components/LiveShirt';
+import { notify } from '../components/Notice';
 import { Page } from '../components/Page';
-import { Button, Press, TextLink } from '../components/Press';
-import { Intro, Title } from '../components/Texts';
+import { Button, TextLink } from '../components/Press';
+import { Heading, Intro, Title } from '../components/Texts';
+import { GREY_WALL, Wall } from '../components/Wall';
+import { useApi } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { errorMessage } from '../lib/errors';
-import { goBack } from '../lib/navigation';
+import { goBack, useChoice } from '../lib/navigation';
+import type { Team } from '../lib/teams';
 import { colors, css, text } from '../lib/theme';
+
+const LONGEST_NAME = 40;
+
+/** The last of the names goes on the back of the shirt */
+const lastName = (name: string) => name.trim().split(/\s+/).pop();
 
 export default function LoginScreen() {
   const { user, followed, login, register, logout } = useAuth();
-  const [isNew, setIsNew] = useState(false);
+  const [isNewChosen, setIsNew] = useChoice('nytt');
+  const isNew = !!isNewChosen;
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [name, setName] = useState('');
   const [isWaiting, setIsWaiting] = useState(false);
-  const [message, setMessage] = useState<{ text: string; isError?: boolean }>();
+  const [problem, setProblem] = useState('');
+  // The shirt is in the colours of the team that the visitor follows
+  const team = useApi<{ teams: (Team & { look: ShirtLook })[] }>(
+    '/teams', { ids: followed.join(',') }, { enabled: !!followed.length }
+  ).data?.teams[0];
 
   if (user) {
     return (
       <Page title="Min profil" description="Ditt konto på Fotbollsliv." isHidden>
-        <View style={[styles.top, css('text')]}>
-          <Title>{user.name}</Title>
-          <Intro>{user.email}</Intro>
-          <TextLink title={`Du följer ${followed.length} lag`} href="/mitt-lag" />
-          <Button title="Logga ut" onPress={logout} style={styles.button} testID="logout-btn" />
-        </View>
+        <Title>{user.name}</Title>
+        <Intro>{user.email}</Intro>
+        <TextLink title={`Du följer ${followed.length} lag`} href="/mitt-lag" style={styles.teams} />
+        <Button title="Logga ut" kind="light" onPress={logout} style={styles.logout} testID="logout-btn" />
       </Page>
     );
   }
 
   const submit = async () => {
-    if (!email || !password || (isNew && !name)) return setMessage({ text: 'Fyll i alla fält.', isError: true });
+    if (!email || !password || (isNew && !name.trim())) return setProblem('Fyll i alla fält.');
     setIsWaiting(true);
-    setMessage(undefined);
+    setProblem('');
     try {
       if (isNew) {
-        await register(email, password, name);
-        setMessage({ text: 'Kontot är skapat. Nu kan du logga in.' });
-        setIsNew(false);
+        await register(email, password, name.trim());
+        notify('Kontot är skapat. Nu kan du logga in.');
+        setIsNew(undefined);
         setPassword('');
       } else {
         await login(email, password);
         goBack();
       }
     } catch (error) {
-      setMessage({ text: errorMessage(error), isError: true });
+      setProblem(errorMessage(error));
     }
     setIsWaiting(false);
   };
 
   return (
-    <Page title={isNew ? 'Skapa konto' : 'Logga in'} description="Logga in på Fotbollsliv, så kommer dina lag med dig." isHidden>
-      <View style={[styles.top, css('text form')]}>
-        <Title>{isNew ? 'Skapa konto' : 'Logga in'}</Title>
-        <Intro>Med ett konto kommer dina lag med när du byter telefon eller dator.</Intro>
-        <View style={styles.switch}>
-          {[false, true].map((option) => (
-            <Press
-              key={`${option}`}
-              style={[styles.half, option === isNew && styles.chosen]}
+    <Page title={isNew ? 'Nytt konto' : 'Logga in'} description="Logga in på Fotbollsliv, så kommer dina lag med dig." isFull isStill isHidden>
+      <View style={css('login')}>
+        <Wall of={team ?? GREY_WALL} isTop style={[styles.wall, css('login-wall')]}>
+          <LiveShirt
+            key={isNew ? 'yours' : 'own'}
+            look={team?.look}
+            name={isNew ? lastName(name) || 'Ditt namn' : 'Fotbollsliv'}
+            standIn={isNew ? 'yours' : 'own'}
+            label={isNew ? 'Tröja med ditt namn och nummer 12' : 'Tröja med Fotbollsliv och nummer 12 på ryggen'}
+            style={[styles.shirt, css('login-shirt')]}
+          />
+        </Wall>
+        <View style={[styles.form, css('login-form')]}>
+          <Heading level={1} size={44} style={css('login-title')}>{isNew ? 'Nytt konto' : 'Logga in'}</Heading>
+          <Intro>
+            {isNew
+              ? 'Skriv ditt namn, så får du en egen tröja. Nummer 12 är publikens.'
+              : 'Med ett konto kommer dina lag med när du byter telefon eller dator.'}
+          </Intro>
+          {isNew && (
+            <Field label="Namn" value={name} onChangeText={setName} autoComplete="name" maxLength={LONGEST_NAME} testID="name-input" />
+          )}
+          <Field
+            label="E-post"
+            value={email}
+            onChangeText={setEmail}
+            autoComplete="email"
+            inputMode="email"
+            autoCapitalize="none"
+            testID="email-input"
+          />
+          <Field
+            label="Lösenord"
+            hint={isNew ? 'Minst åtta tecken.' : undefined}
+            value={password}
+            onChangeText={setPassword}
+            autoComplete={isNew ? 'new-password' : 'current-password'}
+            secureTextEntry
+            onSubmitEditing={submit}
+            testID="password-input"
+          />
+          <Text role="alert" style={[text(16, 650, colors.down), !!problem && styles.problem]} testID="login-message">{problem}</Text>
+          <View style={[styles.buttons, css('actions')]}>
+            <Button
+              title={isNew ? 'Skapa konto' : 'Logga in'}
+              onPress={submit}
+              isWaiting={isWaiting}
+              style={styles.grow}
+              testID="submit-btn"
+            />
+            <Button
+              title={isNew ? 'Jag har redan ett konto' : 'Nytt konto'}
+              kind="light"
               onPress={() => {
-                setIsNew(option);
-                setMessage(undefined);
+                setIsNew(isNew ? undefined : '1');
+                setProblem('');
               }}
-              isOn={option === isNew}
-              testID={option ? 'register-tab' : 'login-tab'}
-            >
-              <Text style={text(15, option === isNew ? 600 : 400)}>{option ? 'Nytt konto' : 'Logga in'}</Text>
-            </Press>
-          ))}
+              style={styles.grow}
+              testID={isNew ? 'login-tab' : 'register-tab'}
+            />
+          </View>
         </View>
-        {isNew && <Field label="Namn" value={name} onChangeText={setName} autoComplete="name" testID="name-input" />}
-        <Field
-          label="E-post"
-          value={email}
-          onChangeText={setEmail}
-          autoComplete="email"
-          inputMode="email"
-          autoCapitalize="none"
-          testID="email-input"
-        />
-        <Field
-          label="Lösenord"
-          value={password}
-          onChangeText={setPassword}
-          autoComplete={isNew ? 'new-password' : 'current-password'}
-          secureTextEntry
-          onSubmitEditing={submit}
-          testID="password-input"
-        />
-        <Text style={text(16, 500, message?.isError ? colors.down : colors.up)} aria-live="polite" testID="login-message">
-          {message?.text}
-        </Text>
-        <Button title={isNew ? 'Skapa konto' : 'Logga in'} filled onPress={submit} disabled={isWaiting} testID="submit-btn" />
       </View>
     </Page>
   );
 }
 
-function Field({ label, ...props }: TextInputProps & { label: string }) {
+function Field({ label, hint, ...props }: TextInputProps & { label: string; hint?: string }) {
   return (
     <View style={styles.field}>
-      <Text style={text(15, 600)}>{label}</Text>
-      <TextInput style={[text(17), styles.input, css('field')]} aria-label={label} {...props} />
+      <Text style={text(16, 650)} aria-hidden>{label}</Text>
+      <TextInput style={[text(17), styles.input, css('form-field')]} aria-label={hint ? `${label}. ${hint}` : label} {...props} />
+      {hint && <Text style={text(14, 400, colors.muted)} aria-hidden>{hint}</Text>}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  top: { gap: 12 },
-  button: { alignSelf: 'flex-start' },
-  switch: { flexDirection: 'row', borderRadius: 12, padding: 3, backgroundColor: colors.surface },
-  half: { flex: 1, minHeight: 44, alignItems: 'center', justifyContent: 'center', borderRadius: 10 },
-  chosen: { backgroundColor: colors.white },
-  field: { gap: 6 },
-  input: { height: 52, paddingHorizontal: 16, borderWidth: 2, borderColor: colors.ink, borderRadius: 14 },
+  teams: { marginTop: 8 },
+  logout: { alignSelf: 'flex-start', marginTop: 8 },
+  wall: { height: 330 },
+  shirt: { position: 'absolute', left: '50%', top: 62, width: 300, transform: [{ translateX: '-50%' }] },
+  form: { paddingTop: 26, paddingHorizontal: 20 },
+  field: { gap: 6, marginTop: 16 },
+  input: { height: 52, paddingHorizontal: 16, borderWidth: 2, borderColor: colors.edge, borderRadius: 14 },
+  problem: { marginTop: 14 },
+  buttons: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginTop: 18 },
+  grow: { flexGrow: 1 },
 });

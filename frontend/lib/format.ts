@@ -1,14 +1,13 @@
 import type { Team } from './teams';
 
-export function timeAgo(dateStr: string): string {
-  const minutes = Math.floor((Date.now() - new Date(dateStr).getTime()) / 60000);
-  if (Number.isNaN(minutes)) return '';
-  if (minutes < 1) return 'Nyss';
-  if (minutes < 60) return `${minutes} min sedan`;
-  const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `${hours} tim sedan`;
-  const days = Math.floor(hours / 24);
-  return `${days} dag${days > 1 ? 'ar' : ''} sedan`;
+const MONTHS = ['jan', 'feb', 'mars', 'april', 'maj', 'juni', 'juli', 'aug', 'sep', 'okt', 'nov', 'dec'];
+
+/** "28 dec 15.50" */
+export function dayAndTime(dateStr: string): string {
+  const date = new Date(dateStr);
+  if (Number.isNaN(date.getTime())) return '';
+  const minutes = `${date.getMinutes()}`.padStart(2, '0');
+  return `${date.getDate()} ${MONTHS[date.getMonth()]} ${`${date.getHours()}`.padStart(2, '0')}.${minutes}`;
 }
 
 /** "+7", "0" or "−7", with a real minus sign */
@@ -27,10 +26,15 @@ export function number(n: number): string {
   return whole.replace(/\B(?=(\d{3})+$)/g, '\u00a0') + (decimals ? `,${decimals}` : '');
 }
 
-/** 33 → "33:a" (trettiotrea) and 14 → "14:e" (fjortonde). The server does the same, in sharing.py. */
+/** 1 → "1:a", 3 → "3:e", 11 → "11:e" and 31 → "31:a". The server does the same, in sharing.py. */
 export function place(rank: number): string {
-  const isTeen = rank % 100 >= 10 && rank % 100 < 20;
-  return `${rank}:${(rank % 10 && !isTeen) || [10, 11, 12].includes(rank) ? 'a' : 'e'}`;
+  const isFirstOrSecond = [1, 2].includes(rank % 10) && ![11, 12].includes(rank % 100);
+  return `${rank}:${isFirstOrSecond ? 'a' : 'e'}`;
+}
+
+/** "Etta av 148 lag" or "31:a av 148 lag" */
+export function placeAmong(rank: number, total: number): string {
+  return `${rank === 1 ? 'Etta' : place(rank)} av ${number(total)} lag`;
 }
 
 const WORDS = ['noll', 'ett', 'två', 'tre', 'fyra', 'fem', 'sex', 'sju', 'åtta', 'nio', 'tio', 'elva', 'tolv'];
@@ -39,9 +43,19 @@ export function inWords(n: number): string {
   return WORDS[n] ?? number(n);
 }
 
+/** "en plats" or "sju platser" */
+export function places(n: number): string {
+  return n === 1 ? 'en plats' : `${inWords(n)} platser`;
+}
+
 /** What people call it: nobody says "Division 1" any more */
 export function divisionName(division: string): string {
   return division === 'Division 1' ? 'Ettan' : division;
+}
+
+/** The same in the middle of a sentence: "division 2" is not a name */
+export function divisionInText(division: string): string {
+  return divisionName(division).replace(/^Division/, 'division');
 }
 
 /** "Ettan Norra" and "Division 2 Norra Svealand" */
@@ -49,22 +63,25 @@ export function seriesName({ division, league_group }: Pick<Team, 'division' | '
   return division === 'Division 2' ? `${division} ${league_group}` : league_group;
 }
 
-/** "Upp 81 platser på ett år", or nothing if there is no last year to compare with */
-export function newsOfTheYear({ rank, last_rank, is_new }: Team): string {
-  if (!last_rank) return is_new ? 'Ny i tabellen' : '';
+// The others have a name of their own, like Skåne
+const COUNTIES: Record<string, string> = {
+  Jönköping: 'Jönköpings län', Kalmar: 'Kalmar län', Stockholm: 'Stockholms län', Uppsala: 'Uppsala län', Örebro: 'Örebro län',
+};
+
+export function countyName(county: string): string {
+  return COUNTIES[county] ?? county;
+}
+
+/** "Upp 81 platser sedan 2025", or nothing if there is no last year to compare with. "season" is the year that it is about. */
+export function newsOfTheYear({ rank, last_rank, is_new }: Pick<Team, 'rank' | 'last_rank' | 'is_new'>, season: number): string {
+  if (!last_rank) return is_new ? `Ny i tabellen ${season}` : '';
   const change = last_rank - rank;
-  if (!change) return 'Samma plats som i fjol';
+  if (!change) return `Samma plats som ${season - 1}`;
   const steps = Math.abs(change);
-  return `${change > 0 ? 'Upp' : 'Ner'} ${steps} ${steps === 1 ? 'plats' : 'platser'} på ett år`;
+  return `${change > 0 ? 'Upp' : 'Ner'} ${steps === 1 ? 'en plats' : `${steps} platser`} sedan ${season - 1}`;
 }
 
-/** Does the name contain the text? An "ö" can be stored as one or two characters, so make them compare equal. */
-export function matches(name: string, search: string): boolean {
-  return name.normalize('NFC').toLowerCase().includes(search.trim().normalize('NFC').toLowerCase());
-}
-
-/** Does a word in the name start like that? */
-export function startsWord(name: string, search: string): boolean {
-  const start = search.trim().normalize('NFC').toLowerCase();
-  return name.toLowerCase().split(/[\s-]/).some((word) => word.startsWith(start));
+/** Easy to compare: small letters and no dots, so that "Orebro" finds Örebro */
+export function plain(text: string): string {
+  return text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
 }
