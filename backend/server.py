@@ -16,6 +16,7 @@ from starlette.middleware.cors import CORSMiddleware
 import accounts
 import admin
 import admin_content
+import admin_teams
 import automation
 import content
 import news
@@ -135,6 +136,12 @@ async def get_image(image_id: str, db=Depends(get_db)):
     return Response(image["data"], media_type=image["type"], headers=headers)
 
 
+@api_router.get("/measuring", dependencies=[Depends(cache_in_cdn)])
+async def get_measuring():
+    """May the site ask to count the visits, and what counts them?"""
+    return content.current.measuring
+
+
 @api_router.get("/seasons", dependencies=[Depends(cache_in_cdn)])
 async def get_seasons():
     return {"seasons": sorted(content.current.seasons, reverse=True), "default_season": default_season()}
@@ -145,7 +152,7 @@ async def get_divisions(season: int = Depends(season_param)):
     return {
         "divisions": divisions_of(get_entries("teams", season)),
         "scorer_divisions": divisions_of(get_entries("players", season)),
-        "multipliers": content.current.multipliers,
+        "multipliers": content.current.multipliers_for(season),
     }
 
 
@@ -161,13 +168,12 @@ async def get_news(db=Depends(find_db)):
 
 @api_router.get("/blog", dependencies=[Depends(cache_in_cdn)])
 async def get_blog():
-    posts = [
-        {"id": post["_id"], **{key: post[key] for key in ("title", "excerpt", "content", "category")},
+    found = content.with_teams(content.published_posts(), content.text_of_post)
+    return {"teams": found["teams"], "posts": [
+        {"id": post["_id"], **{key: post[key] for key in ("title", "excerpt", "content", "category", "teams")},
          "published_at": post["published_at"].astimezone(STOCKHOLM)}  # The app shows the date
-        for post in sorted(content.published_posts(), key=lambda post: post["published_at"], reverse=True)
-    ]
-    found = content.with_teams(posts, content.text_of_post)
-    return {"posts": found["items"], "teams": found["teams"]}
+        for post in sorted(found["items"], key=lambda post: post["published_at"], reverse=True)
+    ]}
 
 
 def position_of(team: dict) -> Optional[List[float]]:
@@ -177,7 +183,7 @@ def position_of(team: dict) -> Optional[List[float]]:
 def find_derby(teams: List[dict]) -> List[dict]:
     """Two neighbours with as few places as possible between them"""
     pairs = [(other["rank"] - team["rank"], team, other) for team, other in combinations(filter(position_of, teams), 2)
-             if distance(position_of(team), position_of(other)) < 15]
+             if distance(position_of(team), position_of(other)) < 15 and not content.is_same_club(team, other)]
     _, *derby = min(pairs, key=lambda pair: (pair[0], pair[1]["rank"]), default=(0,))
     return derby
 
@@ -248,7 +254,7 @@ async def search_teams(
 def find_team(entries: List[dict], name: str) -> dict:
     """"name" can also be the id of the team"""
     for e in entries:
-        if e["team_id"] == make_team_id(name):
+        if e["team_id"] == make_team_id(name) or plain(e["team_name"]) == plain(name):
             return e
     raise HTTPException(404, f"Lag '{name}' hittades inte")
 
@@ -327,7 +333,7 @@ async def compare_teams(team1: str = Query(...), team2: str = Query(...), season
 
 for router in (
     api_router, accounts.router, notifications.router, automation.router, sharing.router, shirts.router,
-    admin.router, admin_content.router,
+    admin.router, admin_teams.router, admin_content.router,
 ):
     app.include_router(router)
 app.mount("/admin/static", admin.static_files)

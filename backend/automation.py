@@ -3,14 +3,15 @@ What the site does by itself. Vercel calls /api/cron/tick every ten minutes (see
 automations whose time has come. In the admin panel they can be turned off, get another schedule and be run at once.
 """
 import asyncio
+import gzip
 import hashlib
 import json
 import logging
 import secrets
 import time
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta, timezone
-from typing import Awaitable, Callable, List, Optional
+from datetime import date, datetime, timedelta, timezone
+from typing import Awaitable, Callable, Dict, List, Optional
 
 import httpx
 from fastapi import APIRouter, Depends, Header, HTTPException
@@ -21,17 +22,19 @@ import news
 from config import CRON_SECRET, STOCKHOLM
 from database import find_db, log_change, now_utc
 from notifications import PushError, send_push_notifications
+from swedish import MONTHS, number
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api")
 
-MAX_SECONDS = 70  # For each of the four jobs, since Vercel stops everything after 300
+MAX_SECONDS = 45  # For each of the six jobs, since Vercel stops everything after 300
 LOCK = timedelta(minutes=10)  # A run that has not ended after this never will, for example because the server stopped
 SLACK = timedelta(minutes=2)  # So that a job every half hour does not have to wait for the next tick
 RETRY = timedelta(hours=1)
 RETRIES = 3
 KEEP_VERSIONS = 10  # Of each season
+KEEP_BACKUPS = 7
 FEW = 3  # Matches. In a team or a division that is new, nobody has played more than this.
 
 
@@ -56,10 +59,6 @@ class Job:
     can_ask: bool = False  # Can wait for an approval every time
 
 
-def number(count: int, one: str, many: str) -> str:
-    return f"{count} {one if count == 1 else many}"
-
-
 def next_time(schedule: dict, after: datetime) -> datetime:
     """The times in a schedule are in Swedish time, also when the clocks change"""
     if "every" in schedule:
@@ -82,7 +81,8 @@ async def ask(db, results: dict, reasons: List[str]):
         return
     await db["approvals"].delete_many({"season": results["season"], "status": "waiting"})
     await db["approvals"].insert_one(
-        {"_id": secrets.token_hex(8), **same, "results": results, "reasons": reasons, "created_at": now_utc()}
+        {"_id": secrets.token_hex(8), **same, "title": f"Stämmer de nya tabellerna för {results['season']}?",
+         "results": results, "reasons": reasons, "created_at": now_utc()}
     )
 
 
@@ -106,8 +106,8 @@ async def undo(db, version_id: str, by: str) -> Optional[dict]:
         now, replaced = now_utc(), only_results(content.current.results[version["season"]])
         await db["approvals"].insert_one({
             "_id": secrets.token_hex(8), "season": version["season"], "status": "no", "results": replaced,
-            "fingerprint": fingerprint(replaced), "reasons": ["Ångrad i efterhand"],
-            "created_at": now, "decided_at": now, "decided_by": by,
+            "fingerprint": fingerprint(replaced), "is_undone": True, "created_at": now, "decided_at": now,
+            "decided_by": by,
         })
         await publish_season(db, correct(version["results"]), by, "en äldre version är tillbaka")
     return version
@@ -124,8 +124,8 @@ def only_results(season: dict) -> dict:
     return {key: season[key] for key in ("season", "source", "teams", "scorers")}
 
 
-async def save_season(db, results: dict, by: str):
-    season = {"_id": results["season"], **only_results(results), "updated_at": now_utc(), "updated_by": by}
+async def save_season(db, results: dict, by: str, what: str):
+    season = {"_id": results["season"], **only_results(results), "updated_at": now_utc(), "updated_by": by, "what": what}
     await db["seasons"].replace_one({"_id": season["_id"]}, season, upsert=True)
     await content.content_changed(db)
 
@@ -134,14 +134,15 @@ async def publish_season(db, results: dict, by: str, what: str):
     """Show these results, and keep the old ones so that it can be undone. "what" is for the list of changes."""
     season = results["season"]
     if season in content.current.results:
+        old = content.current.results[season]
         await db["season_versions"].insert_one({
-            "_id": secrets.token_hex(8), "season": season, "results": only_results(content.current.results[season]),
-            "replaced_at": now_utc(), "replaced_by": by, "what": what,
+            "_id": secrets.token_hex(8), "season": season, "results": only_results(old), "replaced_at": now_utc(),
+            **{key: old.get(key) for key in ("updated_at", "updated_by", "what")},  # How this version was made
         })
         versions = db["season_versions"].find({"season": season}, {"_id": 1}).sort("replaced_at", -1)
         too_many = [version["_id"] for version in (await versions.to_list())[KEEP_VERSIONS:]]
         await db["season_versions"].delete_many({"_id": {"$in": too_many}})
-    await save_season(db, results, by)
+    await save_season(db, results, by, what)
     await log_change(db, by, f"Tabellerna för {season}: {what}")
 
 
@@ -209,18 +210,24 @@ def describe_change(old: Optional[dict], new: dict) -> str:
     return " ".join(sentences) or "Några siffror är rättade, men ingen ny match är spelad."
 
 
+def names_in(results: dict) -> set[str]:
+    """Every team that is written there, also the ones that only have a player in the list of top scorers"""
+    return {team["team_name"] for team in results["teams"]} | {
+        name for player in results["scorers"] for name in player["team_name"].split("/")
+    }
+
+
+def names_of_spellings() -> Dict[str, str]:
+    return {each["spelling"]: each["name"] for each in content.current.settings.get("spellings", [])}
+
+
 def correct(results: dict) -> dict:
-    """A team keeps the name and the county that it was given in the panel, whatever Wikipedia says"""
-    ours = {team["wikipedia"]: team for team in content.current.settings.get("teams", [])}
-
-    def our_name(name: str) -> str:
-        return ours[name]["name"] if name in ours else name
-
+    """The sources do not always write a team in the same way. Here they get the name that somebody has chosen."""
+    ours = names_of_spellings()
     return {
         **results,
-        "teams": [{**team, "team_name": our_name(team["team_name"]),
-                   "county": ours.get(team["team_name"], team)["county"]} for team in results["teams"]],
-        "scorers": [{**player, "team_name": "/".join(map(our_name, player["team_name"].split("/")))}
+        "teams": [{**team, "team_name": ours.get(team["team_name"], team["team_name"])} for team in results["teams"]],
+        "scorers": [{**player, "team_name": "/".join(ours.get(name, name) for name in player["team_name"].split("/"))}
                     for player in results["scorers"]],
     }
 
@@ -235,29 +242,54 @@ async def move_followers(db, old_id: str, new_id: str):
         await db[collection].update_many(followers, {"$pull": {field: old_id}})
 
 
-async def edit_team(db, season: int, old_name: str, name: str, county: str, by: str):
-    """Correct a team in this season, and remember it for the next time the tables are fetched"""
-    teams = content.current.settings.get("teams", [])
-    spellings = [team["wikipedia"] for team in teams if team["name"] == old_name]  # More than one if teams were merged
-    if not spellings or old_name not in {team["wikipedia"] for team in teams}:
-        spellings.append(old_name)
-    corrected = [{"wikipedia": spelling, "name": name, "county": county} for spelling in spellings]
-    others = [team for team in teams if team["wikipedia"] not in spellings]
-    await db["settings"].update_one({"_id": "site"}, {"$set": {"teams": others + corrected}}, upsert=True)
-    await content.refresh(db)
-    await move_followers(db, content.make_team_id(old_name), content.make_team_id(name))
+def seasons_with_both(one: str, other: str) -> List[int]:
+    """Two names in the same table are two teams"""
+    return [season for season, results in content.current.results.items() if {one, other} <= set(by_name(results))]
 
-    def new_name(clubs: str) -> str:  # A player can have two
-        return "/".join(name if club == old_name else club for club in clubs.split("/"))
 
-    results = content.current.results[season]
-    await save_season(db, {
-        **results,
-        "teams": [{**team, "team_name": name, "county": county} if team["team_name"] == old_name else team
-                  for team in results["teams"]],
-        "scorers": [{**player, "team_name": new_name(player["team_name"])} for player in results["scorers"]],
-    }, by)
-    await log_change(db, by, f"{old_name} i tabellerna för {season}: heter {name}, {county}")
+async def same_team(db, spelling: str, name: str, by: str):
+    """"spelling" is another way to write "name". It is changed in every season, and the next time the tables are
+    fetched. Both are names in the results. What the team is called on the site is one of the facts about it."""
+    saved = content.current.settings.get("spellings", [])
+    others = [{**each, "name": name if each["name"] == spelling else each["name"]}
+              for each in saved if each["spelling"] not in (spelling, name)]
+    old_id, new_id = content.make_team_id(spelling), content.make_team_id(name)
+    changes = {"$set": {"spellings": [*others, {"spelling": spelling, "name": name}]}}
+    if old_id != new_id:
+        changes["$unset"] = {f"facts.{old_id}": ""}
+    await db["settings"].update_one({"_id": "site"}, changes, upsert=True)
+    await content.content_changed(db)
+    for season, results in sorted(content.current.results.items()):
+        if spelling in names_in(results):
+            await publish_season(db, correct(results), by, f"{spelling} räknas som {name}")
+    await move_followers(db, old_id, new_id)
+
+
+async def forget_spelling(db, spelling: str, by: str):
+    """What is already in the tables stays there"""
+    await db["settings"].update_one({"_id": "site"}, {"$pull": {"spellings": {"spelling": spelling}}})
+    await content.content_changed(db)
+    await log_change(db, by, f"Namnet {spelling} hör inte längre till ett annat lag")
+
+
+async def add_result(db, day: date, home: str, away: str, home_goals: int, away_goals: int, by: str):
+    """A match that no source has. It is added to what the two teams have already. "home" and "away" are ids."""
+    goals = {home: (home_goals, away_goals), away: (away_goals, home_goals)}
+
+    def after(team: dict) -> dict:
+        team_id = content.make_team_id(team["team_name"])
+        if team_id not in goals:
+            return team
+        scored, conceded = goals[team_id]
+        outcome = "wins" if scored > conceded else "losses" if scored < conceded else "draws"
+        return {**team, outcome: team[outcome] + 1, "goals_for": team["goals_for"] + scored,
+                "goals_against": team["goals_against"] + conceded}
+
+    results = content.current.results[day.year]
+    names = {team["team_id"]: team["team_name"] for team in content.get_entries("teams", day.year)}
+    await publish_season(db, {**results, "teams": [after(team) for team in results["teams"]]}, by,
+                         f"{names[home]} mot {names[away]} den {day.day} {MONTHS[day.month - 1]}, "
+                         f"{home_goals}–{away_goals}, är inskrivet för hand")
 
 
 async def update_tables(db, state: dict) -> Result:
@@ -296,6 +328,7 @@ async def update_tables(db, state: dict) -> Result:
         raise JobError(" ".join([f"Säsongen {season} går inte att läsa.", *problems]))
 
     counties = import_season.known_counties([content.current.results[year] for year in sorted(content.current.results)])
+    counties |= {spelling: counties.get(name, "") for spelling, name in names_of_spellings().items()}
     new = correct(import_season.build_season(season, divisions, counties))
     result = await save_tables(db, old, new, state["ask"])
     if problems:
@@ -360,6 +393,27 @@ async def notify_followers(db, state: dict) -> Result:
                   f"{number(sent['devices'], 'telefon', 'telefoner')}.")
 
 
+async def write_backup(db) -> bytes:
+    """What nobody can fetch again. The files in data/seasons are included, so that everything is in one place."""
+    settings = await db["settings"].find_one({"_id": "site"}) or {}
+    settings.pop("used_setup_codes", None)
+    text = json.dumps({
+        "saved_at": now_utc(), "posts": content.current.posts, "ads": content.current.ads, "settings": settings,
+        "automations": await db["automations"].find({}).to_list(),
+        "seasons": [content.current.results[season] for season in sorted(content.current.results)],
+    }, ensure_ascii=False, indent=1, default=str)
+    return text.encode()
+
+
+async def save_backup(db, state: dict) -> Result:
+    await db["backups"].insert_one(
+        {"_id": secrets.token_hex(8), "saved_at": now_utc(), "data": gzip.compress(await write_backup(db))}
+    )
+    saved = await db["backups"].find({}, {"_id": 1}).sort("saved_at", -1).to_list()
+    await db["backups"].delete_many({"_id": {"$in": [backup["_id"] for backup in saved[KEEP_BACKUPS:]]}})
+    return Result("Kopian är sparad.")
+
+
 async def clean_up(db, state: dict) -> Result:
     now = now_utc()
     too_old = {
@@ -376,8 +430,8 @@ async def clean_up(db, state: dict) -> Result:
 
 JOBS = {job.key: job for job in (
     Job("tabeller", "Tabeller och skytteliga",
-        "Hämtar resultaten från Wikipedia, kontrollerar att de går ihop och räknar om rankingen. Lägger upp en ny "
-        "säsong när den börjar. Frågar dig om något ser konstigt ut.",
+        "Hämtar resultaten, kontrollerar att de går ihop och räknar om platserna. Lägger upp en ny säsong när den "
+        "börjar. Frågar dig om något ser konstigt ut.",
         update_tables, {"at": "05:30"}, can_ask=True),
     Job("nyheter", "Nyheter",
         "Samlar artiklar från nyhetskällorna och säger till om en källa har tystnat.",
@@ -385,6 +439,9 @@ JOBS = {job.key: job for job in (
     Job("notiser", "Notiser till följare",
         "Berättar för dem som följer ett lag att det har spelat, och var i tabellen det ligger nu.",
         notify_followers, {"at": "09:00"}),
+    Job("kopia", "Säkerhetskopia",
+        "Sparar en kopia av tabeller, texter och inställningar varje natt.",
+        save_backup, {"at": "03:30"}),
     Job("stadning", "Städning",
         "Tar bort gamla artiklar, körningar och inloggningar, så att databasen aldrig blir full.",
         clean_up, {"at": "04:00"}),

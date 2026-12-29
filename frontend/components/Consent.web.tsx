@@ -1,24 +1,29 @@
 import React, { useEffect, useRef } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import { answer, follow, useConsent } from '../lib/consent';
+import { answer, follow, useConsent, useMeasuring } from '../lib/consent';
 import { colors, css, text } from '../lib/theme';
 import { notify } from './Notice';
 import { Button } from './Press';
 import { Heading } from './Texts';
 
-/** May we count the visits? The question comes on the first visit, and "Kakor" at the end of the page brings it back. */
+/**
+ * May we count the visits? The question comes on the first visit if there is something that counts them, and "Kakor" at
+ * the end of the page brings it back.
+ */
 export function Consent() {
   const consent = useConsent();
+  const measuring = useMeasuring(consent);
   const box = useRef<View>(null);
   const isAsked = consent === 'asking';
+  const isFirstTime = consent === 'unknown' && !!measuring?.ask && !!(measuring.google || measuring.meta);
 
-  useEffect(() => follow(consent), [consent]);
+  useEffect(() => follow(consent, measuring), [consent, measuring]);
   useEffect(() => {
     // Not on the first visit: then somebody may already be reading or writing
     if (isAsked) box.current?.focus();
   }, [isAsked]);
 
-  if (consent !== 'unknown' && !isAsked) return null;
+  if (!isFirstTime && !isAsked) return null;
 
   const say = (isYes: boolean) => {
     answer(isYes);
@@ -36,8 +41,9 @@ export function Consent() {
     >
       <Heading level={2} size={28}>Får vi räkna besöken?</Heading>
       <Text style={text(16, 400, colors.ink, 1.5)}>
-        Vi vill veta vilka lag och sidor som läses mest. Då sparas en kaka i din webbläsare. Säger du nej fungerar sajten
-        precis som vanligt.
+        Vi vill veta vilka lag och sidor som läses mest. Då sparas en kaka i din webbläsare.
+        {measuring?.meta ? ' Meta får också veta att du har varit här, så att vi ser om våra annonser fungerar.' : ''} Säger
+        du nej fungerar sajten precis som vanligt.
       </Text>
       <View style={styles.buttons}>
         <Button title="Nej tack" onPress={() => say(false)} style={styles.button} testID="consent-no" />

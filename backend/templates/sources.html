@@ -1,0 +1,36 @@
+{% extends "page.html" %}
+{% from "macros.html" import status, field %}
+{% block main %}
+<p class="lead">Automatiken frågar källorna i tur och ordning. Svarar inte den första tar nästa vid. Svarar ingen ligger den senaste godkända tabellen kvar.</p>
+<div class="with-side">
+  <section class="section">
+    <ol class="chain">
+      <li><div><b>Everysport</b> {{ status(("Inte kopplad än", "warn", "clock")) }}<p>Alla serier och skytteligor. Väntar på pris och avtal.</p></div></li>
+      <li><div><b>Highlightly</b> {{ status(("Inte kopplad än", "warn", "clock")) }}<p>Allsvenskan och Superettan säkert. Ettan och division 2 ska provas. Gratis upp till 100 frågor om dagen.</p></div></li>
+      <li><div><b>Wikipedia</b> {{ status(("Används tills vidare", "warn", "clock") if is_on else ("Avstängd", "", "pause")) }}<p>Härifrån kom säsongen 2026. Den tas bort när en av källorna ovanför är kopplad. Du får en fråga när siffrorna ser konstiga ut.</p></div></li>
+      <li><div><b>Du själv</b> {{ status(("Klar att använda", "ok", "check")) }}<p>Skriv in ett resultat när ingen källa har det.</p></div></li>
+      <li><div><b>Senaste godkända tabellen</b> {{ status(("Kontrollerad %s"|format(checked|when), "ok", "check") if checked else ("Sparad", "ok", "check")) }}<p>Sajten visar den tills nya siffror är godkända.</p></div></li>
+    </ol>
+    <p class="help">En ny källa kopplas i koden. Säg till Claude när avtalet eller kontot är klart.</p>
+  </section>
+  <form id="resultat" method="post" action="/admin/kallor/resultat">
+    <h2>Skriv in ett resultat</h2>
+    <p class="help">Matchen läggs till i tabellen för {{ season }}. Blir det fel går du tillbaka under <a href="/admin/tabeller/{{ season }}">Tabeller</a>.</p>
+    <label class="field" id="valj-serie" hidden>Serie<select>{% for name in series %}<option{% if name == chosen %} selected{% endif %}>{{ name }}</option>{% endfor %}</select></label>
+    {{ team_select("Hemmalag", "home") }}
+    {{ team_select("Bortalag", "away") }}
+    <div class="two">
+      {{ field("Mål, hemmalaget", "home_goals", type="number", min="0", max="30", inputmode="numeric", required="") }}
+      {{ field("Mål, bortalaget", "away_goals", type="number", min="0", max="30", inputmode="numeric", required="") }}
+    </div>
+    {{ field("Datum", "day", last_day, type="date", min=first_day, max=last_day, required="") }}
+    <div class="buttons"><button class="button" data-busy="Sparar…">Spara resultatet</button></div>
+  </form>
+</div>
+{% endblock %}
+{% macro team_select(label, name) %}
+<label class="field">{{ label }}<select name="{{ name }}" required>
+  <option value="">Välj lag</option>
+  {% for group in series %}<optgroup label="{{ group }}">{% for team in teams[group] %}<option value="{{ team.team_id }}">{{ team.team_name }}</option>{% endfor %}</optgroup>{% endfor %}
+</select></label>
+{% endmacro %}

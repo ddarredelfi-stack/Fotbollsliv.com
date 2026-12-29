@@ -1,34 +1,47 @@
 {% extends "page.html" %}
+{% from "macros.html" import field, select, pattern as drawing, live_shirt %}
+{% block scripts %}<script src="/admin/static/shirt.js?v={{ VERSION }}" defer></script>{% endblock %}
 {% block main %}
-<p class="back"><a href="/admin/tabeller/{{ season }}">Säsongen {{ season }}</a></p>
-<h1>{{ team.team_name }}</h1>
-<p class="lead">{{ team.league_group }}. Det du ändrar här gäller även nästa gång tabellerna hämtas.</p>
-{% if similar %}
-<section class="card alert">
-  <h2>Är det ett lag vi redan har?</h2>
-  <p>{{ team.team_name }} finns inte i någon tidigare säsong, men det gör {{ similar|join(", ") }}. Är det samma lag, välj det gamla
-    namnet nedan. Då behåller laget sina följare.</p>
-</section>
-{% endif %}
-<section class="card narrow">
-  <form method="post" action="/admin/tabeller/{{ season }}/lag/{{ team.team_id }}">
-    <label>Namn på sajten<input name="name" value="{{ team.team_name }}" list="kanda" maxlength="60" required></label>
-    <datalist id="kanda">{% for name in other_names %}<option value="{{ name }}">{% endfor %}</datalist>
-    <label>Län<select name="county" required>
-      <option value="">Välj län</option>
-      {% for county in counties %}<option{% if county == team.county %} selected{% endif %}>{{ county }}</option>{% endfor %}
-    </select></label>
-    <label>På ryggen<input name="short_name" value="{{ team.short_name }}" maxlength="20"></label>
-    <label>Ort<input name="town" value="{{ team.town or "" }}" maxlength="40"></label>
-    <label>Mönster<select name="pattern">
-      {% for key, label in patterns.items() %}<option value="{{ key }}"{% if key == pattern %} selected{% endif %}>{{ label }}</option>{% endfor %}
-    </select></label>
-    <div class="pair">
-      {% for part, label, color in parts %}<label>{{ label }}<input type="color" name="{{ part }}" value="{{ color }}"></label>{% endfor %}
+<p class="lead">{{ lead }}</p>
+<form class="workshop" id="laget" method="post" action="/admin/lag/{{ team.team_id }}"{% if not is_known %} data-is-new{% endif %}>
+  <div class="wall" data-wall="{{ team.wall }}" data-on-wall="{{ team.wall_text }}">{{ live_shirt(team.shirt, shirt, team.rank, team.short_name, "%s, tröja nummer %d"|format(team.team_name, team.rank)) }}</div>
+  <div>
+    <h2>Tröjan</h2>
+    <fieldset class="patterns"><legend class="spoken">Mönster</legend>
+      {% for key, text in patterns.items() %}<label><input type="radio" name="pattern" value="{{ key }}"{% if key == pattern %} checked{% endif %}>{{ drawing(key) }}{{ text }}</label>{% endfor %}
+    </fieldset>
+    <div class="colors">
+      {% for part, text, color in parts %}<label class="color">{{ text }}<input type="color" name="{{ part }}" value="{{ color }}"></label>{% endfor %}
     </div>
-    <button data-busy="Sparar…">Spara</button>
-  </form>
-</section>
-<p class="muted">Resultaten hämtas från Wikipedia och går inte att ändra här. Är en siffra fel, rätta den på Wikipedia. Då är den rätt på
-  sajten nästa morgon.</p>
+    <h2>Namn och plats</h2>
+    <div class="two">
+      {{ field("Namn på sajten", "name", team.team_name, maxlength="40", required="") }}
+      {{ field("På ryggen", "short_name", short, maxlength="16", required="") }}
+      <label class="field">Län<select name="county" required>
+        {% if team.county not in counties %}<option value="">Välj ett län</option>{% endif %}
+        {% for county in counties %}<option value="{{ county }}"{% if county == team.county %} selected{% endif %}>{{ county|county }}</option>{% endfor %}
+      </select></label>
+      {{ field("Ort", "town", team.town, maxlength="40") }}
+    </div>
+    <h2 id="namn">Samma lag i källorna</h2>
+    <p class="help">Källorna skriver namnen olika. Alla namn här räknas som {{ team.team_name }}, även bakåt i tiden.</p>
+    <ul class="names">
+      <li>{{ name }}</li>
+      {% for spelling in spellings %}<li>{{ spelling }}<button class="link" form="bort-{{ loop.index }}" data-confirm="Ska {{ spelling }} inte längre räknas som {{ team.team_name }}?">Ta bort<span class="spoken"> {{ spelling }}</span></button></li>{% endfor %}
+    </ul>
+    <label class="field">Ett namn till<input name="spelling" form="ett-namn-till" maxlength="60" autocomplete="off" required></label>
+    <div class="buttons"><button class="button light" form="ett-namn-till">Lägg till namnet</button></div>
+    {% if others %}
+    {% if similar %}<p class="help">Liknar {% for other in similar %}{% if not loop.first %} och {% endif %}<b>{{ other.name }}</b>, som var med {{ other.season }}{% endfor %}. Är det samma lag väljer du det här nedanför.</p>{% endif %}
+    <label class="field">Är det ett lag vi redan har?<select name="same_as">
+      <option value="">Nej, det är ett eget lag</option>
+      {% for other in others %}<option value="{{ other.team_id }}">{{ other.name }}, {{ other.season }}</option>{% endfor %}
+    </select><small>Välj laget, så flyttas siffrorna dit.</small></label>
+    {% endif %}
+    <div class="save-bar"><button class="button" data-busy="Sparar…">Spara</button>{% if following %}<a class="button light" href="/admin/lag/{{ following }}">Hoppa till nästa</a>{% endif %}</div>
+  </div>
+</form>
+<form id="ett-namn-till" method="post" action="/admin/lag/{{ team.team_id }}/namn"></form>
+{% for spelling in spellings %}<form id="bort-{{ loop.index }}" method="post" action="/admin/lag/{{ team.team_id }}/namn/ta-bort"><input type="hidden" name="spelling" value="{{ spelling }}"></form>
+{% endfor %}
 {% endblock %}

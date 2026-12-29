@@ -1,19 +1,19 @@
 {% extends "page.html" %}
+{% from "macros.html" import icon, status %}
 {% block main %}
-<h1>Tabeller</h1>
-<p class="lead">Tabellerna och skytteligan hämtas från Wikipedia {{ state.schedule|schedule|lower }}. Klicka på en säsong för att rätta ett
-  lag eller gå tillbaka till en äldre version.</p>
-<section class="card">
-  <ul class="rows">
-    {% for row in seasons %}
-    <li><a href="/admin/tabeller/{{ row.season }}">
-      <div><p class="row-title">Säsongen {{ row.season }}</p>
-        <p>{{ number(row.teams, "lag", "lag") }} och {{ row.matches|thousands }} spelade matcher</p>
-        <p class="muted">{% if row.updated_at %}Ändrad {{ row.updated_at|when }} av {{ row.updated_by }}{% else %}Från grunden{% endif %}</p></div>
-      {% if row.season == shown %}{{ status(("Visas först", "ok")) }}{% elif not row.matches %}{{ status(("Inte börjat", "muted")) }}{% endif %}
-      {{ icon("arrow") }}</a></li>
-    {% endfor %}
-  </ul>
-</section>
-<form method="post" action="/admin/automationer/tabeller/kor"><button class="quiet" data-busy="Hämtar… det kan ta en halv minut">Hämta nya siffror nu</button></form>
+<p class="lead">Tabellerna hämtas varje morgon. Här rättar du ett lag, eller går tillbaka om något har blivit fel.</p>
+<div class="rows">
+  {% if next_season %}
+  <div class="season"><span class="year">{{ next_season }}</span><span><b>Inte börjat</b><small>Visas på sajten när den första matchen är spelad.</small></span></div>
+  {% endif %}
+  {% for row in seasons %}
+  <a class="season" href="/admin/tabeller/{{ row.season }}"><span class="year">{{ row.season }}</span><span><b>{{ row.title }}</b><small>{{ row.text }}</small></span>{{ icon("next", 2.2) }}</a>
+  {% endfor %}
+</div>
+<form class="buttons" method="post" action="/admin/automationer/tabeller/kor">
+  <input type="hidden" name="back" value="/admin/tabeller">
+  <button class="button" data-busy="Hämtar…">Hämta nya siffror nu</button>
+  <a class="button light" href="/admin/kallor#resultat">Skriv in ett resultat själv</a>
+</form>
+{% if state.last_run %}<p class="help">Senast {{ state.last_run.started_at|when }}: {{ state.last_run.summary }}</p>{% endif %}
 {% endblock %}

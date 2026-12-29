@@ -153,7 +153,7 @@ class TestNotificationCheckUpdates:
         results = automation.only_results(content.current.results[NEW_SEASON])
         teams = [team | {"wins": 1, "goals_for": 1} if team["team_name"] == "AIK" else team for team in results["teams"]]
         old = content.current
-        call(automation.save_season, db, {**results, "teams": teams}, "Automatiken")
+        call(automation.save_season, db, {**results, "teams": teams}, "Automatiken", "ett test")
         content.current, content._checked_at = old, 0.0
         assert [update["team_name"] for update in self.check(api_client, "phone", ["aik"])] == ["AIK"]
 

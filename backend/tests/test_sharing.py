@@ -15,7 +15,7 @@ import colors
 import content
 import sharing
 import shirts
-from admin_content import PATTERNS
+from admin_teams import PATTERNS
 from conftest import PLAYED_SEASON
 
 SHIRTS = {team_id: facts["shirt"] for team_id, facts in clubs.FACTS.items() if "shirt" in facts}

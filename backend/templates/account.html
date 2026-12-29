@@ -1,13 +1,14 @@
 {% extends "page.html" %}
+{% from "macros.html" import field %}
+{% block under %}<p class="lead">{{ user.name }}, {{ user._id }}. Du är {{ ROLES[user.role]|lower }}.</p>{% endblock %}
 {% block main %}
-<h1>Ditt konto</h1>
-<p class="lead">{{ user.name }}, {{ user._id }}. Du är {{ ROLES[user.role]|lower }}.</p>
-<section class="card narrow">
-  <h2>Byt lösenord</h2>
+<div class="narrow">
   <form method="post" action="/admin/konto">
-    <label>Nuvarande lösenord<input type="password" name="old" autocomplete="current-password" maxlength="200" required></label>
-    <label>Nytt lösenord<input type="password" name="new" autocomplete="new-password" minlength="{{ min_length }}" maxlength="200" required><small>Minst {{ min_length }} tecken. Du loggas ut överallt utom här.</small></label>
-    <button data-busy="Sparar…">Byt lösenord</button>
+    <h2>Byt lösenord</h2>
+    {{ field("Lösenordet du har nu", "old", type="password", autocomplete="current-password", maxlength="200", required="") }}
+    {{ field("Nytt lösenord", "new", help="Minst %d tecken. Du loggas ut överallt utom här."|format(min_length), type="password", autocomplete="new-password", minlength=min_length, maxlength="200", required="") }}
+    <div class="buttons"><button class="button" data-busy="Sparar…">Byt lösenord</button><button class="button light" form="ut">Logga ut</button></div>
   </form>
-</section>
+  <form id="ut" method="post" action="/admin/logga-ut"></form>
+</div>
 {% endblock %}

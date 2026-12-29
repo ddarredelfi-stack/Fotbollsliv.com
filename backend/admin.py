@@ -1,11 +1,12 @@
 """
-The admin panel: log in, see what is going on and control the automations. What visitors read is in admin_content.py.
+The admin panel: log in, see what is going on, answer questions and control the automations. The teams are in
+admin_teams.py, and the rest of what visitors read is in admin_content.py.
 
 The pages are made here on the server and work without JavaScript. An owner can do everything, an editor everything but
 settings and people.
 """
+import gzip
 import hashlib
-import json
 import re
 import secrets
 import time
@@ -24,10 +25,13 @@ import automation
 import content
 import news
 from accounts import check_login, create_user, make_session_id, new_password, start_session
-from automation import JOBS, RETRIES, by_name, get_state, next_time, number, played
+from automation import JOBS, RETRIES, by_name, get_state, next_time, played
 from config import ADMIN_SETUP_CODE, CRON_SECRET, ROOT_DIR, STOCKHOLM
 from content import normalize_name
 from database import find_db, log_change, now_utc
+from questions import Question, about_tables, find_questions
+from swedish import (WEEKDAYS, capital, clock, county_name, date_of, day_of, decimal, in_words, listed, local, number,
+                     thousands, weekday, when)
 
 COOKIE = "admin_session"
 MESSAGE_COOKIE = "admin_message"
@@ -39,22 +43,29 @@ STOPPED = timedelta(hours=1)  # Without a call from the schedule
 
 HEADERS = {
     "Cache-Control": "no-store",
-    "Content-Security-Policy": "default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self' https:; "
-                               "form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
+    "Content-Security-Policy": "default-src 'none'; style-src 'self'; script-src 'self'; font-src 'self'; "
+                               "connect-src 'self'; img-src 'self' data: https:; form-action 'self'; "
+                               "frame-ancestors 'none'; base-uri 'none'",
     "Referrer-Policy": "same-origin",
     "X-Content-Type-Options": "nosniff",
     "X-Robots-Tag": "noindex",
 }
 
-MENU = [  # Name, address and icon. Only owners see the last two groups in full.
-    ("Hem", [("Översikt", "/admin", "home"), ("Godkännanden", "/admin/godkannanden", "check")]),
-    ("Innehåll", [("Tabeller", "/admin/tabeller", "table"), ("Nyheter", "/admin/nyheter", "news"),
-                  ("Blogg", "/admin/blogg", "pen"), ("Annonser", "/admin/annonser", "ad")]),
-    ("Automatik", [("Automationer", "/admin/automationer", "bolt")]),
+MENU = [  # Name, address and icon. Only owners see the last group in full.
+    ("", [("Översikt", "/admin", "home"), ("Godkänn", "/admin/godkann", "check")]),
+    ("Innehåll", [("Tabeller", "/admin/tabeller", "table"), ("Lag och tröjor", "/admin/lag", "shirt"),
+                  ("Nyheter", "/admin/nyheter", "news"), ("Blogg", "/admin/blogg", "pen"),
+                  ("Annonser", "/admin/annonser", "ad")]),
+    ("Automatik", [("Automationer", "/admin/automationer", "bolt"), ("Källor", "/admin/kallor", "chain")]),
     ("Styrning", [("Användare", "/admin/anvandare", "people"), ("Inställningar", "/admin/installningar", "settings"),
                   ("Ändringslogg", "/admin/logg", "log")]),
 ]
 ONLY_FOR_OWNERS = {"Användare", "Inställningar"}
+BOTTOM = [  # At the bottom of a phone: what it is called there, address, icon and name in the menu
+    ("Hem", "/admin", "home", "Översikt"), ("Godkänn", "/admin/godkann", "check", "Godkänn"),
+    ("Tabeller", "/admin/tabeller", "table", "Tabeller"), ("Automatik", "/admin/automationer", "bolt", "Automationer"),
+    ("Mer", "/admin/mer", "more", "Mer"),
+]
 
 
 class PanelError(Exception):
@@ -94,40 +105,15 @@ static_files = PublicFiles(directory=ROOT_DIR / "static")
 
 # --- Swedish texts ---
 
-MONTHS = ["januari", "februari", "mars", "april", "maj", "juni", "juli", "augusti", "september", "oktober", "november",
-          "december"]
-SHORT_MONTHS = ["jan", "feb", "mars", "apr", "maj", "juni", "juli", "aug", "sep", "okt", "nov", "dec"]
-WEEKDAYS = ["måndag", "tisdag", "onsdag", "torsdag", "fredag", "lördag", "söndag"]
-
 SCHEDULES = {  # The choices in the panel
     "10": "Var tionde minut", "30": "Varje halvtimme", "60": "Varje timme", "180": "Var tredje timme",
     "360": "Var sjätte timme", "day": "Varje dag", **{f"day-{n}": f"Varje {day}" for n, day in enumerate(WEEKDAYS)},
 }
 
 
-def when(moment: datetime) -> str:
-    """"i dag 05:30" or "3 jan 05:30" """
-    moment, today = moment.astimezone(STOCKHOLM), now_utc().astimezone(STOCKHOLM).date()
-    day = {-1: "i går", 0: "i dag", 1: "i morgon"}.get((moment.date() - today).days)
-    if not day:
-        year = f" {moment.year}" if moment.year != today.year else ""
-        day = f"{moment.day} {SHORT_MONTHS[moment.month - 1]}{year}"
-    return f"{day} {moment:%H:%M}"
-
-
-def long_date(moment: datetime) -> str:
-    """"Söndag 27 december · vecka 52" """
-    day = moment.astimezone(STOCKHOLM)
-    return f"{WEEKDAYS[day.weekday()].capitalize()} {day.day} {MONTHS[day.month - 1]} · vecka {day.isocalendar().week}"
-
-
 def for_input(moment: Optional[datetime]) -> str:
     """The way a date field wants it"""
     return f"{moment.astimezone(STOCKHOLM):%Y-%m-%dT%H:%M}" if moment else ""
-
-
-def thousands(count: float) -> str:
-    return f"{count:,}".replace(",", "\N{NO-BREAK SPACE}")
 
 
 def schedule_choice(schedule: dict) -> str:
@@ -139,7 +125,7 @@ def schedule_choice(schedule: dict) -> str:
 
 def describe_schedule(schedule: dict) -> str:
     text = SCHEDULES.get(schedule_choice(schedule)) or f"Var {schedule['every']}:e minut"
-    return f"{text} {schedule['at']}" if "at" in schedule else text
+    return f"{text} kl. {schedule['at'].replace(':', '.')}" if "at" in schedule else text
 
 
 def describe_team(team: Optional[dict]) -> str:
@@ -155,12 +141,13 @@ templates = Environment(
     loader=FileSystemLoader(ROOT_DIR / "templates"), autoescape=True, undefined=StrictUndefined,
     trim_blocks=True, lstrip_blocks=True,
 )
-templates.filters.update(
-    when=when, for_input=for_input, thousands=thousands, schedule=describe_schedule, urldecode=unquote
-)
+templates.filters.update(when=when, day=day_of, date=date_of, clock=clock, for_input=for_input, thousands=thousands,
+                         decimal=decimal, schedule=describe_schedule, capital=capital, in_words=in_words,
+                         county=county_name, urldecode=unquote)
 # In the addresses of the files, so that the browser fetches them again when they have changed
-version = hashlib.sha256(b"".join((ROOT_DIR / "static" / name).read_bytes() for name in ("admin.css", "admin.js")))
-templates.globals.update(number=number, ROLES=ROLES, VERSION=version.hexdigest()[:10])
+version = hashlib.sha256(b"".join(path.read_bytes() for path in sorted((ROOT_DIR / "static").iterdir())))
+templates.globals.update(number=number, ROLES=ROLES, VERSION=version.hexdigest()[:10],
+                         season_now=content.default_season)
 
 
 def render(template: str, status_code: int = 200, **context) -> HTMLResponse:
@@ -176,58 +163,82 @@ class Todo:
     title: str
     area: str  # A name in the menu
     url: str
+    text: str = ""  # The rest is for the start page
+    button: str = "Titta"
+    button_url: str = ""
+    shirt: Optional[str] = None  # The picture
+    question: Optional[Question] = None  # That can be answered at once
+    count: int = 1  # In the menu
+
+
+def find_stop(settings: dict) -> List[Todo]:
+    """Why nothing happens by itself, if that is so"""
+    area, url = "Automationer", "/admin/automationer"
+    if settings.get("paused"):
+        return [Todo("Nödstoppet är på", area, url)]
+    if not CRON_SECRET:
+        return [Todo("Automatiken är inte påslagen", area, url,
+                     "CRON_SECRET saknas på servern. Be Claude lägga in den.")]
+    if "last_tick_at" not in settings:
+        return [Todo("Automatiken har inte startat än", area, url,
+                     "Den brukar komma igång inom tio minuter. Gör den inte det, be Claude titta på schemat hos Vercel.")]
+    if now_utc() - settings["last_tick_at"] > STOPPED:
+        return [Todo("Automatiken har stannat", area, url,
+                     f"Den hördes av senast {when(settings['last_tick_at'])}. Be Claude titta på schemat hos Vercel.")]
+    return []
 
 
 async def find_todos(db) -> List[Todo]:
-    todos, settings, now = [], content.current.settings, now_utc()
-
-    if settings.get("paused"):
-        todos.append(Todo("Nödstoppet är på. Inget uppdateras av sig självt.", "Automationer", "/admin/automationer"))
-    elif not CRON_SECRET:
-        todos.append(Todo("Automatiken är inte påslagen. CRON_SECRET saknas på servern.", "Automationer",
-                          "/admin/automationer"))
-    elif "last_tick_at" not in settings:
-        todos.append(Todo("Automatiken har inte startat än.", "Automationer", "/admin/automationer"))
-    elif now - settings["last_tick_at"] > STOPPED:
-        todos.append(Todo(f"Automatiken har stannat. Den hördes av senast {when(settings['last_tick_at'])}.",
-                          "Automationer", "/admin/automationer"))
-
-    waiting = db["approvals"].find({"status": "waiting"}, {"results": 0})
-    for question in await waiting.sort("created_at", 1).to_list():
-        todos.append(Todo(f"Säsongen {question['season']}: {question['reasons'][0]}", "Godkännanden",
-                          f"/admin/godkannanden/{question['_id']}"))
+    settings, now = content.current.settings, now_utc()
+    todos = find_stop(settings)
+    for question in await find_questions(db):
+        todos.append(Todo(question.todo, "Godkänn", f"/admin/godkann#{quote(question.key)}", shirt=question.shirt,
+                          question=question))
 
     states = {job.key: await get_state(db, job) for job in JOBS.values()}
     for key, state in states.items():
         if state["on"] and state["failures"] > RETRIES:
-            todos.append(Todo(f"{JOBS[key].name} fungerar inte sedan {when(state['failing_since'])}", "Automationer",
-                              f"/admin/automationer/{key}"))
+            todos.append(Todo(f"{JOBS[key].name} fungerar inte", "Automationer", f"/admin/automationer/{key}",
+                              f"Sedan {when(state['failing_since'])}. {state['last_run']['summary']}"))
 
     sources = {source["name"] for source in news.get_sources() if source["on"]}
     for source in states["nyheter"]["sources"]:
         if source["name"] in sources and source["silent_since"] and now - source["silent_since"] > SILENT:
             todos.append(Todo(f"{source['name']} har inte svarat sedan {when(source['silent_since'])}", "Nyheter",
-                              "/admin/nyheter"))
+                              "/admin/nyheter", "Kontrollera adressen till flödet, eller stäng av källan."))
 
-    season = max(content.current.results)
-    for what, names in find_missing(season).items():
-        if names:
-            text = ", ".join(names[:3]) + (f" och {len(names) - 3} till" if len(names) > 3 else "")
-            todos.append(Todo(f"{what} saknas för {text}", "Tabeller", f"/admin/tabeller/{season}"))
+    for what, which, teams in (("färger", "farger", teams_without_colors()), ("län", "lan", teams_without_county())):
+        if teams:
+            todos.append(Todo(
+                f"{capital(in_words(len(teams), 'ett'))} lag saknar {what}", "Lag och tröjor",
+                f"/admin/lag?visa={which}", f"{listed([team['team_name'] for team in teams], 5)}.", f"Välj {what}",
+                f"/admin/lag/{teams[0]['team_id']}", teams[0]["shirt"], count=len(teams),
+            ))
     return todos
 
 
-def find_missing(season: int) -> dict[str, List[str]]:
-    """The names of the teams that somebody has to choose something for"""
-    teams = content.current.results[season]["teams"]
-    return {
-        "Län": [team["team_name"] for team in teams if not team["county"]],
-        "Färger": [team["team_name"] for team in teams
-                   if "shirt" not in content.current.facts.get(content.make_team_id(team["team_name"]), {})],
-    }
+def latest_teams() -> List[dict]:
+    """In the latest table, also if the season has not started"""
+    return content.get_entries("teams", max(content.current.seasons))
+
+
+def teams_without_colors() -> List[dict]:
+    return [team for team in latest_teams() if "shirt" not in content.current.facts.get(team["team_id"], {})]
+
+
+def teams_without_county() -> List[dict]:
+    return [team for team in latest_teams() if not team["county"]]
 
 
 # --- Who is using the panel ---
+
+def go_to(path: str, message: str = "") -> RedirectResponse:
+    """Show another page after a change, with a message"""
+    response = RedirectResponse(path, 303, HEADERS)
+    if message:
+        response.set_cookie(MESSAGE_COOKIE, quote(message), 60, path="/admin", httponly=True, samesite="lax")
+    return response
+
 
 @dataclass
 class Panel:
@@ -239,27 +250,29 @@ class Panel:
     def is_owner(self) -> bool:
         return self.user["role"] == "owner"
 
-    async def page(self, template: str, area: str, title: str = "", status_code: int = 200, **context) -> HTMLResponse:
-        """"area" is the name in the menu"""
-        todos = await find_todos(self.db)
+    async def page(self, template: str, area: str, title: str = "", status_code: int = 200, *,
+                   back: Optional[tuple[str, str]] = None, todos: Optional[List[Todo]] = None, **context) -> HTMLResponse:
+        """"area" is the name in the menu, and "back" the name and the address of the page above this one"""
+        todos = await find_todos(self.db) if todos is None else todos
+        counts = Counter()
+        for todo in todos:
+            counts[todo.area] += todo.count
         message = self.request.cookies.get(MESSAGE_COOKIE)
         response = render(
-            template, status_code, area=area, title=title or area, user=self.user, is_owner=self.is_owner, todos=todos,
-            menu=[(heading, [item for item in items if self.is_owner or item[0] not in ONLY_FOR_OWNERS])
-                  for heading, items in MENU],
-            counts=Counter(todo.area for todo in todos), message=unquote(message or ""),
+            template, status_code, area=area, title=title or area, back=back, user=self.user, is_owner=self.is_owner,
+            todos=todos, counts=counts, menu=self.menu(), bottom=BOTTOM, message=unquote(message or ""),
             paused=content.current.settings.get("paused", False), **context,
         )
         if message:
             response.delete_cookie(MESSAGE_COOKIE, path="/admin")
         return response
 
+    def menu(self) -> List[tuple]:
+        return [(heading, [item for item in items if self.is_owner or item[0] not in ONLY_FOR_OWNERS])
+                for heading, items in MENU]
+
     def go(self, path: str, message: str = "") -> RedirectResponse:
-        """Show another page after a change, with a message on top"""
-        response = RedirectResponse(path, 303, HEADERS)
-        if message:
-            response.set_cookie(MESSAGE_COOKIE, quote(message), 60, path="/admin", httponly=True, samesite="lax")
-        return response
+        return go_to(path, message)
 
     async def log(self, text: str):
         await log_change(self.db, self.user["name"], text)
@@ -288,9 +301,9 @@ async def get_owner(panel: Panel = Depends(get_panel)) -> Panel:
     return panel
 
 
-async def let_in(request: Request, db, user: dict) -> RedirectResponse:
+async def let_in(request: Request, db, user: dict, path: str = "/admin", message: str = "") -> RedirectResponse:
     token = await start_session(db, user, SESSION_SECONDS, admin=True)
-    response = RedirectResponse("/admin", 303, HEADERS)
+    response = go_to(path, message)
     secure = request.headers.get("x-forwarded-proto", request.url.scheme) == "https"
     response.set_cookie(COOKIE, token, SESSION_SECONDS, path="/admin", secure=secure, httponly=True, samesite="lax")
     return response
@@ -374,88 +387,125 @@ async def create_owner(request: Request, code: str = Form("", max_length=200), n
 
 # --- The start page ---
 
-def job_status(job: automation.Job, state: dict) -> tuple[str, str]:
-    """A word, and the colour of it"""
+def job_status(job: automation.Job, state: dict) -> tuple[str, str, str]:
+    """A text, the colour of it and an icon"""
     last = state["last_run"]
     if (state.get("running_until") or now_utc()) > now_utc():
-        return "Kör nu", "neutral"
+        return "Kör nu", "", "clock"
     if not state["on"]:
-        return "Avstängd", "muted"
+        return "Avstängd", "", "pause"
     if content.current.settings.get("paused"):
-        return "Stoppad", "warn"
+        return "Stoppad", "danger", "pause"
+    if state["failures"] > RETRIES:
+        return "Fungerar inte", "danger", "warning"
     if state["failures"]:
-        return ("Fungerar inte", "danger") if state["failures"] > RETRIES else ("Försöker igen", "warn")
+        return "Försöker igen", "warn", "clock"
     if not last:
-        return "Inte körd än", "muted"
-    return ("Väntar på ditt ja", "warn") if last["status"] == "waiting" else ("Igång", "ok")
+        return "Inte körd än", "", "clock"
+    if last["status"] == "waiting":
+        return "Väntar på ditt ja", "warn", "clock"
+    return f"Klart {when(last['started_at'])}", "ok", "check"
 
 
 async def job_rows(db) -> List[dict]:
-    states = [(job, await get_state(db, job)) for job in JOBS.values()]
-    return [{"job": job, "state": state, "status": job_status(job, state)} for job, state in states]
+    rows = []
+    for job in JOBS.values():
+        state = await get_state(db, job)
+        is_going = state["on"] and not content.current.settings.get("paused")
+        next_time = f"Nästa gång {when(state['next_run_at'])}" if state["next_run_at"] else "Körs snart"
+        rows.append({"job": job, "state": state, "status": job_status(job, state),
+                     "next": next_time if is_going else "Går inte nu"})
+    return rows
+
+
+def how_it_runs(jobs: List[dict], stop: List[Todo]) -> str:
+    if stop:
+        return "Automatiken är stoppad." if content.current.settings.get("paused") else f"{stop[0].title}."
+    going = [row for row in jobs if row["state"]["on"] and row["state"]["failures"] <= RETRIES]
+    if len(going) == len(jobs):
+        return f"Alla {in_words(len(jobs))} automationer går."
+    return f"{capital(in_words(len(going), 'en'))} av {in_words(len(jobs))} automationer går."
 
 
 @router.get("")
 async def overview(panel: Panel = Depends(get_panel)):
     season, day_ago = content.default_season(), now_utc() - timedelta(days=1)
-    teams = content.get_entries("teams", season)
-    jobs = await job_rows(panel.db)
+    teams, jobs = content.get_entries("teams", season), await job_rows(panel.db)
+    todos = await find_todos(panel.db)
+    paused = content.current.settings.get("paused", False)
+    waiting = todos[1:] if paused else todos  # The stop has a box of its own on the page
+    accounts = await panel.db["users"].count_documents({"role": {"$exists": False}})
+    phones = await panel.db["push_tokens"].count_documents({"enabled": True})
     return await panel.page(
-        "overview.html", "Översikt", today=long_date(now_utc()), season=season, jobs=jobs,
-        running=sum(row["state"]["on"] and row["state"]["failures"] <= RETRIES for row in jobs),
-        teams=len(teams), matches=sum(team["matches_played"] for team in teams) // 2,
-        goals=sum(team["goals_for"] for team in teams),
-        new_articles=await panel.db["news"].count_documents({"found_at": {"$gt": day_ago}}),
-        sources=sum(source["on"] for source in news.get_sources()),
-        accounts=await panel.db["users"].count_documents({}),
-        devices=await panel.db["push_tokens"].count_documents({"enabled": True}),
+        "overview.html", "Översikt", weekday(now_utc()), todos=todos, waiting=waiting, jobs=jobs,
+        week=local(now_utc()).isocalendar().week, running=how_it_runs(jobs, find_stop(content.current.settings)),
+        heading=f"{capital(in_words(len(waiting)))} {'sak' if len(waiting) == 1 else 'saker'} väntar på dig" if waiting
+        else "Inget väntar på dig",
+        figures=[
+            ("lag i tabellen", len(teams)),
+            (f"matcher {season}", sum(team["matches_played"] for team in teams) // 2),
+            (f"mål {season}", sum(team["goals_for"] for team in teams)),
+            ("nyheter det senaste dygnet", await panel.db["news"].count_documents({"found_at": {"$gt": day_ago}})),
+            *[(name, count) for name, count in (("besökare med konto", accounts), ("telefoner med notiser", phones))
+              if count],
+        ],
         changes=await panel.db["changes"].find({}).sort("at", -1).limit(6).to_list(),
     )
 
 
-# --- Approvals ---
+@router.get("/mer")
+async def more(panel: Panel = Depends(get_panel)):
+    """The rest of the menu, for a phone"""
+    in_bottom = {where for *_, where in BOTTOM}
+    rest = [item for _, items in panel.menu() for item in items if item[0] not in in_bottom]
+    return await panel.page("more.html", "Mer", rest=[*rest, ("Ditt konto", "/admin/konto", "person")])
 
-@router.get("/godkannanden")
-async def approvals(panel: Panel = Depends(get_panel)):
-    found = await panel.db["approvals"].find({}, {"results": 0}).sort("created_at", -1).limit(100).to_list()
-    return await panel.page(
-        "approvals.html", "Godkännanden", waiting=[doc for doc in found if doc["status"] == "waiting"],
-        done=[doc for doc in found if doc["status"] != "waiting"],
-    )
+
+# --- Questions ---
+
+@router.get("/godkann")
+async def approvals(visa: str = "", panel: Panel = Depends(get_panel)):
+    answered = panel.db["approvals"].find({"decided_at": {"$exists": True}, "is_undone": {"$exists": False}}, {"results": 0})
+    return await panel.page("approvals.html", "Godkänn", done=visa == "klara", questions=await find_questions(panel.db),
+                            answers=await answered.sort("decided_at", -1).limit(100).to_list())
+
+
+@router.post("/godkann")
+async def answer_question(key: str = Form(), answer: str = Form(), back: str = Form(""),
+                          panel: Panel = Depends(get_panel)):
+    question = next((each for each in await find_questions(panel.db) if each.key == key), None)
+    done = question and await question.answer(panel.db, answer == "yes", panel.user["name"])
+    return panel.go("/admin" if back == "/admin" else "/admin/godkann",
+                    done or "Frågan är redan besvarad, eller ersatt av en nyare.")
 
 
 def compare(old: Optional[dict], new: dict) -> List[dict]:
     """The teams that differ, the strange ones first"""
     before, after = by_name(old), by_name(new)
-    rows = [{"name": name, "division": (after.get(name) or before[name])["division"],
+    rows = [{"name": name, "series": content.series_name(after.get(name) or before[name]),
              "before": describe_team(before.get(name)), "after": describe_team(after.get(name))}
             for name in before | after]
     return sorted((row for row in rows if row["before"] != row["after"]), key=lambda row: "–" not in row.values())
 
 
-@router.get("/godkannanden/{approval_id}")
+@router.get("/godkann/{approval_id}")
 async def approval(approval_id: str, panel: Panel = Depends(get_panel)):
-    question = await panel.db["approvals"].find_one({"_id": approval_id})
-    if not question:
-        return panel.go("/admin/godkannanden", "Frågan finns inte längre. Tabellerna har ändrats sedan dess.")
-    new, old = question["results"], content.current.results.get(question["season"])
+    found = await panel.db["approvals"].find_one({"_id": approval_id, "results": {"$exists": True}})
+    if not found:
+        return panel.go("/admin/godkann", "Frågan finns inte längre. Tabellerna har ändrats sedan dess.")
+    new, old = found["results"], content.current.results.get(found["season"])
+    question = about_tables(found) if found["status"] == "waiting" else None
+    if question:
+        question.links = question.links[1:]  # The first one leads here
     before = {(p["player_name"], p["team_name"]): p["goals"] for p in (old or {"scorers": []})["scorers"]}
     after = {(p["player_name"], p["team_name"]): p["goals"] for p in new["scorers"]}
     return await panel.page(
-        "approval.html", "Godkännanden", f"Säsongen {question['season']}", question=question, teams=compare(old, new),
+        "approval.html", "Godkänn", f"Stämmer de nya tabellerna för {found['season']}?",
+        back=("Godkänn", "/admin/godkann"), approval=found,
+        question=question, teams=compare(old, new),
         players=[{"name": key[0], "team": key[1], "before": before.get(key, "–"), "after": after.get(key, "–")}
                  for key in before | after if before.get(key) != after.get(key)],
     )
-
-
-@router.post("/godkannanden/{approval_id}")
-async def decide(approval_id: str, answer: str = Form(), panel: Panel = Depends(get_panel)):
-    question = await automation.decide(panel.db, approval_id, answer == "yes", panel.user["name"])
-    if not question:
-        return panel.go("/admin/godkannanden", "Frågan är redan besvarad, eller ersatt av en nyare.")
-    if answer == "yes":
-        return panel.go("/admin/godkannanden", f"Klart. Tabellerna för {question['season']} är publicerade.")
-    return panel.go("/admin/godkannanden", "Klart. De gamla tabellerna ligger kvar tills Wikipedia ändras igen.")
 
 
 # --- Automations ---
@@ -466,12 +516,18 @@ def find_job(key: str) -> automation.Job:
     return JOBS[key]
 
 
+def is_on(state: str) -> bool:
+    """The end of the address of a switch"""
+    if state not in ("pa", "av"):
+        raise PanelError(404, "Sidan finns inte", "Kontrollera adressen, eller gå till översikten.")
+    return state == "pa"
+
+
 @router.get("/automationer")
 async def automations(panel: Panel = Depends(get_panel)):
     return await panel.page(
-        "automations.html", "Automationer", jobs=await job_rows(panel.db),
-        runs=await panel.db["runs"].find({}).sort("started_at", -1).limit(15).to_list(), names=JOBS,
-        last_tick=content.current.settings.get("last_tick_at"),
+        "automations.html", "Automationer", jobs=await job_rows(panel.db), names=JOBS,
+        runs=await panel.db["runs"].find({}).sort("started_at", -1).limit(15).to_list(),
     )
 
 
@@ -480,8 +536,9 @@ async def automation_page(key: str, panel: Panel = Depends(get_panel)):
     job = find_job(key)
     state = await get_state(panel.db, job)
     return await panel.page(
-        "automation.html", "Automationer", job.name, job=job, state=state, status_now=job_status(job, state),
-        schedules=SCHEDULES, choice=schedule_choice(state["schedule"]), stuck=state["failures"] > RETRIES,
+        "automation.html", "Automationer", job.name, back=("Automationer", "/admin/automationer"), job=job, state=state,
+        status_now=job_status(job, state), schedules=SCHEDULES, choice_now=schedule_choice(state["schedule"]),
+        stuck=state["failures"] > RETRIES,
         runs=await panel.db["runs"].find({"job": key}).sort("started_at", -1).limit(20).to_list(),
     )
 
@@ -500,15 +557,28 @@ async def save_automation(key: str, on: bool = Form(False), wait_for_yes: bool =
     ask = wait_for_yes and job.can_ask
     fields = {"on": on, "ask": ask, "schedule": schedule, "next_run_at": next_time(schedule, now_utc())}
     await panel.db["automations"].update_one({"_id": key}, {"$set": fields}, upsert=True)
-    await panel.log(f"{job.name}: {'på' if on else 'av'}, {describe_schedule(schedule).lower()}"
-                    + (", frågar alltid först" if ask else ""))
+    text = describe_schedule(schedule)
+    await panel.log(f"{job.name} är {'på' if on else 'av'}, {text[0].lower()}{text[1:]}" + (", frågar alltid först" if ask else ""))
     return panel.go(f"/admin/automationer/{key}", "Sparat.")
 
 
 @router.post("/automationer/{key}/kor")
-async def run_now(key: str, panel: Panel = Depends(get_panel)):
+async def run_now(key: str, back: str = Form(""), panel: Panel = Depends(get_panel)):
     run = await automation.run_job(panel.db, find_job(key), panel.user["name"])
-    return panel.go(f"/admin/automationer/{key}", run["summary"] if run else "Den kör redan. Titta igen om en stund.")
+    return panel.go("/admin/tabeller" if back == "/admin/tabeller" else f"/admin/automationer/{key}",
+                    run["summary"] if run else "Den kör redan. Titta igen om en stund.")
+
+
+@router.post("/automationer/{key}/{state}")
+async def switch_automation(key: str, state: str, panel: Panel = Depends(get_panel)):
+    job, on = find_job(key), is_on(state)
+    fields = {"on": on}
+    if on:
+        fields["next_run_at"] = next_time((await get_state(panel.db, job))["schedule"], now_utc())
+    await panel.db["automations"].update_one({"_id": key}, {"$set": fields}, upsert=True)
+    what = f"{job.name} är {'på' if on else 'av'}"
+    await panel.log(what)
+    return panel.go("/admin/automationer", f"{what}.")
 
 
 @router.post("/nodstopp")
@@ -521,31 +591,58 @@ async def emergency_stop(stop: bool = Form(), panel: Panel = Depends(get_panel))
 
 # --- People ---
 
-@router.get("/anvandare")
-async def people(q: str = "", panel: Panel = Depends(get_owner)):
+LETTERS = "abcdefghjkmnpqrstuvwxyz23456789"  # Without those that look like each other
+
+
+def make_password() -> str:
+    """"k7mf-p3xw-9ahr-tq2d" """
+    return "-".join("".join(secrets.choice(LETTERS) for _ in range(4)) for _ in range(4))
+
+
+async def people_page(panel: Panel, q: str = "", made: Optional[dict] = None) -> HTMLResponse:
+    """"made" is a new password and who it is for. It is only shown here and now."""
     fields = {"name": 1, "role": 1, "created_at": 1}
-    query = {"_id": {"$regex": re.escape(normalize_name(q.strip()))}}
+    query = {"_id": {"$regex": re.escape(normalize_name(q.strip()))}, "role": {"$exists": False}}
     return await panel.page(
-        "people.html", "Användare", min_length=PASSWORD_MIN_LENGTH, q=q,
+        "people.html", "Användare", q=q, made=made,
         team=await panel.db["users"].find({"role": {"$in": list(ROLES)}}, fields).sort("name", 1).to_list(),
         found=await panel.db["users"].find(query, fields).sort("_id", 1).limit(20).to_list() if q.strip() else [],
-        accounts=await panel.db["users"].count_documents({}),
+        accounts=await panel.db["users"].count_documents({"role": {"$exists": False}}),
     )
 
 
+@router.get("/anvandare")
+async def people(q: str = "", panel: Panel = Depends(get_owner)):
+    return await people_page(panel, q)
+
+
 @router.post("/anvandare")
-async def add_person(name: str = Form("", max_length=100), email: str = Form("", max_length=254),
-                     password: str = Form("", max_length=200), role: str = Form(), panel: Panel = Depends(get_owner)):
+async def add_person(name: str = Form("", max_length=100), email: str = Form("", max_length=254), role: str = Form(),
+                     panel: Panel = Depends(get_owner)):
+    """Also for somebody who is there already, and gets another role"""
+    password = make_password()
     try:
         if role not in ROLES:
             raise HTTPException(400, "Välj en roll")
         if normalize_name(email.strip()) == panel.user["_id"]:
-            raise HTTPException(400, "Ditt eget lösenord byter du under ditt namn i menyn")
+            raise HTTPException(400, "Ditt eget lösenord byter du under Ditt konto")
         user = await set_panel_user(panel.db, name, email, password, role)
     except HTTPException as e:
         return panel.go("/admin/anvandare", f"{e.detail}.")
     await panel.log(f"{user['name']} har tillgång till panelen som {ROLES[role].lower()}")
-    return panel.go("/admin/anvandare", f"{user['name']} kan logga in med det nya lösenordet.")
+    return await people_page(panel, made={"name": user["name"], "email": user["_id"], "password": password})
+
+
+@router.post("/anvandare/losenord")
+async def give_new_password(email: str = Form(), panel: Panel = Depends(get_owner)):
+    user = await panel.db["users"].find_one({"_id": email, "role": {"$in": list(ROLES)}})
+    if not user or email == panel.user["_id"]:
+        return panel.go("/admin/anvandare", "Ditt eget lösenord byter du under Ditt konto." if user
+                        else "Personen har inte längre tillgång till panelen.")
+    password = make_password()
+    await set_panel_user(panel.db, user["name"], email, password, user["role"])
+    await panel.log(f"{user['name']} har fått ett nytt lösenord till panelen")
+    return await people_page(panel, made={"name": user["name"], "email": email, "password": password})
 
 
 @router.post("/anvandare/ta-bort")
@@ -571,7 +668,7 @@ async def remove_person(email: str = Form(), account: bool = Form(False), panel:
 
 @router.get("/konto")
 async def account_page(panel: Panel = Depends(get_panel)):
-    return await panel.page("account.html", "", "Ditt konto", min_length=PASSWORD_MIN_LENGTH)
+    return await panel.page("account.html", "Ditt konto", min_length=PASSWORD_MIN_LENGTH)
 
 
 @router.post("/konto")
@@ -583,60 +680,123 @@ async def change_password(old: str = Form("", max_length=200), new: str = Form("
     except HTTPException as e:
         text = "Det nuvarande lösenordet stämmer inte" if e.status_code == 401 else e.detail
         return panel.go("/admin/konto", f"{text}.")
-    return await let_in(panel.request, panel.db, user)  # Everybody else with the old password is logged out
+    # Everybody else with the old password is logged out
+    return await let_in(panel.request, panel.db, user, "/admin/konto", "Lösenordet är bytt.")
 
 
 # --- Settings ---
 
+async def save_setting(panel: Panel, **fields):
+    await panel.db["settings"].update_one({"_id": "site"}, {"$set": fields}, upsert=True)
+
+
 @router.get("/installningar")
 async def settings_page(panel: Panel = Depends(get_owner)):
-    return await panel.page("settings.html", "Inställningar", weights=content.current.multipliers,
-                            standard=content.MULTIPLIERS,
-                            accounts_open=content.current.settings.get("accounts_open", False))
-
-
-@router.post("/installningar/konton")
-async def open_accounts(allow: bool = Form(), panel: Panel = Depends(get_owner)):
-    await panel.db["settings"].update_one({"_id": "site"}, {"$set": {"accounts_open": allow}}, upsert=True)
-    await panel.log("Besökare kan skapa konto" if allow else "Besökare kan inte längre skapa konto")
-    return panel.go("/admin/installningar", "Nu kan besökare skapa konto." if allow
-                    else "Nu kan ingen skapa konto. De som redan har ett kan logga in.")
+    season = content.default_season()
+    teams, weights = content.get_entries("teams", season), content.current.multipliers_for(season + 1)
+    counts = Counter(team["division"] for team in teams)
+    return await panel.page(
+        "settings.html", "Inställningar", season=season, total=len(teams),
+        divisions=[{"key": division, "name": content.division_name(division), "teams": counts[division],
+                    "weight": weight} for division, weight in weights.items()],
+        is_new_next_year=weights != content.current.multipliers_for(season),
+        # What it takes to work out the ranking again in the browser
+        table=[[team["short_name"], content.division_name(team["division"]), team["division"], team["points"],
+                team["goal_difference"], team["goals_for"], team["team_name"], team["shirt"]] for team in teams],
+        accounts_open=content.current.settings.get("accounts_open", False), measuring=content.current.measuring,
+        backups=await panel.db["backups"].find({}, {"saved_at": 1}).sort("saved_at", -1).to_list(),
+    )
 
 
 @router.post("/installningar/vikter")
 async def save_weights(request: Request, panel: Panel = Depends(get_owner)):
-    form = await request.form()
+    form, first = await request.form(), content.default_season() + 1
     try:
-        weights = {division: float(str(form[division]).replace(",", ".")) for division in content.MULTIPLIERS}
+        weights = {division: round(float(str(form[division]).replace(",", ".")), 1) for division in content.MULTIPLIERS}
     except (KeyError, ValueError):
         weights = {}
     if not weights or not all(0 <= weight <= 10 for weight in weights.values()):
         return panel.go("/admin/installningar", "Vikterna måste vara tal mellan 0 och 10. Inget är ändrat.")
     if list(weights.values()) != sorted(weights.values(), reverse=True):
-        return panel.go("/admin/installningar", "En lägre division kan inte väga mer än en högre. Inget är ändrat.")
-    changed = [f"{division} {weight:g}" for division, weight in weights.items()
-               if weight != content.current.multipliers[division]]
-    if not changed:
+        return panel.go("/admin/installningar", "En lägre serie kan inte väga mer än en högre. Inget är ändrat.")
+
+    is_for_all = form.get("from") == "all"
+    before = [content.current.multipliers_for(season) for season in (first - 1, first)]
+    if all(weights == old for old in before) or not is_for_all and weights == before[1]:
         return panel.go("/admin/installningar", "Vikterna är som förut.")
-    await panel.db["settings"].update_one({"_id": "site"}, {"$set": {"multipliers": weights}}, upsert=True)
+    changed = [f"{content.division_name(division)} {decimal(weight)}" for division, weight in weights.items()
+               if weight != before[1][division] or is_for_all and weight != before[0][division]]
+    if is_for_all:
+        await save_setting(panel, multipliers=weights, multipliers_from={})
+    else:
+        await save_setting(panel, **{f"multipliers_from.{first}": weights})
     await content.content_changed(panel.db)
-    await panel.log(f"Nya vikter: {', '.join(changed)}")
-    return panel.go("/admin/installningar", "Sparat. Rankingen är omräknad för alla säsonger.")
+    await panel.log(f"Nya vikter {'för alla säsonger' if is_for_all else f'från {first}'}: {listed(changed)}")
+    return panel.go("/admin/installningar", "Sparat. Tabellerna är omräknade för alla säsonger." if is_for_all
+                    else f"Sparat. De nya vikterna gäller från säsongen {first}.")
+
+
+@router.post("/installningar/konton/{state}")
+async def open_accounts(state: str, panel: Panel = Depends(get_owner)):
+    allow = is_on(state)
+    await save_setting(panel, accounts_open=allow)
+    await panel.log("Besökare kan skapa konto" if allow else "Besökare kan inte längre skapa konto")
+    return panel.go("/admin/installningar", "Nu kan besökare skapa konto." if allow
+                    else "Nu kan ingen skapa konto. De som redan har ett kan logga in.")
+
+
+@router.post("/installningar/kakor/{state}")
+async def ask_about_cookies(state: str, panel: Panel = Depends(get_owner)):
+    ask = is_on(state)
+    await save_setting(panel, **{"measuring.ask": ask})
+    await panel.log("Besökare får frågan om kakor" if ask else "Ingen får frågan om kakor, och inget mäts")
+    return panel.go("/admin/installningar", "Nu får besökarna frågan om kakor." if ask
+                    else "Nu får ingen frågan, och inga besök räknas.")
+
+
+@router.post("/installningar/matning")
+async def save_measuring(google: str = Form("", max_length=30), meta: str = Form("", max_length=30),
+                         panel: Panel = Depends(get_owner)):
+    google, meta = google.strip().upper(), meta.strip()
+    if google and not re.fullmatch(r"G-[A-Z0-9]{4,20}", google):
+        return panel.go("/admin/installningar#matning", "Mät-id:t från Google börjar med G-. Inget är ändrat.")
+    if meta and not re.fullmatch(r"\d{5,20}", meta):
+        return panel.go("/admin/installningar#matning", "Pixel-id:t från Meta är bara siffror. Inget är ändrat.")
+    await save_setting(panel, **{"measuring.google": google, "measuring.meta": meta})
+    await panel.log(f"Mätning: Google {google or 'av'}, Meta {meta or 'av'}")
+    return panel.go("/admin/installningar#matning", "Sparat.")
+
+
+def as_file(text: bytes, day: datetime) -> Response:
+    name = f"fotbollsliv-{local(day):%Y-%m-%d}.json"
+    return Response(text, media_type="application/json",
+                    headers={**HEADERS, "Content-Disposition": f'attachment; filename="{name}"'})
 
 
 @router.get("/installningar/sakerhetskopia")
 async def backup(panel: Panel = Depends(get_owner)):
     """Everything that is needed to build up the content again. No accounts."""
-    names = ("posts", "ads", "settings", "automations")
-    data = {name: await panel.db[name].find({}, {"used_setup_codes": 0}).to_list() for name in names}
-    data["seasons"] = [content.current.results[season] for season in sorted(content.current.results)]
-    text = json.dumps(data, ensure_ascii=False, indent=1, default=str)
-    name = f"fotbollsliv-{now_utc().astimezone(STOCKHOLM):%Y-%m-%d}.json"
-    return Response(text, media_type="application/json",
-                    headers={**HEADERS, "Content-Disposition": f'attachment; filename="{name}"'})
+    return as_file(await automation.write_backup(panel.db), now_utc())
+
+
+@router.get("/installningar/sakerhetskopia/{backup_id}")
+async def backup_from_a_night(backup_id: str, panel: Panel = Depends(get_owner)):
+    saved = await panel.db["backups"].find_one({"_id": backup_id})
+    if not saved:
+        return panel.go("/admin/installningar", "Kopian finns inte längre. De sju senaste sparas.")
+    return as_file(gzip.decompress(saved["data"]), saved["saved_at"])
+
+
+# --- What has been changed ---
+
+WHOSE = {"": ("Alla", {}), "automatiken": ("Automatiken", {"by": "Automatiken"}),
+         "personer": ("Ägare och redaktörer", {"by": {"$ne": "Automatiken"}})}
 
 
 @router.get("/logg")
-async def change_log(panel: Panel = Depends(get_panel)):
-    return await panel.page("log.html", "Ändringslogg",
-                            changes=await panel.db["changes"].find({}).sort("at", -1).limit(200).to_list())
+async def change_log(visa: str = "", panel: Panel = Depends(get_panel)):
+    chosen = visa if visa in WHOSE else ""
+    return await panel.page(
+        "log.html", "Ändringslogg", chosen=chosen, choices=[(key, name) for key, (name, _) in WHOSE.items()],
+        changes=await panel.db["changes"].find(WHOSE[chosen][1]).sort("at", -1).limit(200).to_list(),
+    )

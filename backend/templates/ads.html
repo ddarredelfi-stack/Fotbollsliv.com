@@ -1,15 +1,35 @@
 {% extends "page.html" %}
+{% from "macros.html" import status, field, choice, switch %}
 {% block main %}
-<div class="title-row"><h1>Annonser</h1><a class="button" href="/admin/annonser/ny">Ny annons</a></div>
-<p class="lead">Annonserna visas på startsidan, märkta med ordet annons.</p>
-<section class="card">
-  <ul class="rows">
-    {% for ad in ads %}
-    <li><a href="/admin/annonser/{{ ad._id }}"><img src="{{ ad.image_url }}" alt="" class="thumbnail"><div><p class="row-title">{{ ad.name }}</p>
-      <p class="muted">{{ ad.link_url }}</p>{% if ad.starts_on or ad.ends_on %}<p class="muted">{{ ad.starts_on or "Nu" }} – {{ ad.ends_on or "tills vidare" }}</p>{% endif %}</div>{{ status(ad.status) }}</a></li>
+<p class="lead">En annons syns på startsidan och i bloggen, och märks alltid med ordet Annons.</p>
+{% if error %}<p class="problem" role="alert">{{ error }}</p>{% endif %}
+<div class="with-side">
+  <form method="post" action="/admin/annonser/{{ ad._id or "ny" }}" enctype="multipart/form-data">
+    <h2>{{ ad.name if ad._id else "Ny annons" }}</h2>
+    {{ field("Vem annonserar?", "name", ad.name, maxlength="60", autocomplete="off", required="") }}
+    {{ field("Länk", "link_url", ad.link_url, type="url", placeholder="https://", maxlength="500", required="") }}
+    {% if ad.image_url %}<img class="ad" src="{{ ad.image_url }}" alt="Bilden i annonsen">{% endif %}
+    <label class="field">{{ "Byt bild" if ad.image_url else "Bild" }}<span class="file"><span class="button light">Välj en bild</span><span>Ingen bild vald</span></span><input class="spoken" type="file" name="image" accept="image/png,image/jpeg,image/gif,image/webp"{% if not ad.image_url %} required{% endif %}><small>Minst 1 200 bildpunkter bred och högst 2 MB.</small></label>
+    <div class="two">
+      {{ field("Första dagen", "starts_on", ad.starts_on, type="date") }}
+      {{ field("Sista dagen", "ends_on", ad.ends_on, type="date") }}
+    </div>
+    {{ choice("Påslagen", "on", ad.on) }}
+    <div class="buttons"><button class="button" data-busy="Sparar…">Spara annonsen</button>{% if ad._id %}<a class="button light" href="/admin/annonser">Ny annons</a>{% endif %}</div>
+    {% if ad._id %}<button class="link" form="bort" data-confirm="Ska annonsen tas bort? Det går inte att ångra.">Ta bort annonsen</button>{% endif %}
+  </form>
+  {% if ad._id %}<form id="bort" method="post" action="/admin/annonser/{{ ad._id }}/ta-bort" hidden></form>{% endif %}
+  <section class="section">
+    <h2>Annonser nu</h2>
+    {% if ads %}
+    <ul class="rows">
+      {% for each in ads %}
+      <li class="row{% if not each.on %} off{% endif %}"><a class="text" href="/admin/annonser/{{ each._id }}"><b>{{ each.name }}</b><small>{% if each.starts_on or each.ends_on %}{{ each.starts_on|date if each.starts_on else "Från början" }} till {{ each.ends_on|date if each.ends_on else "vidare" }}{% else %}Tills vidare{% endif %}</small></a><span class="right">{{ status(each.status) }}</span>{{ switch("/admin/annonser/" + each._id, each.on, each.name + " är på") }}</li>
+      {% endfor %}
+    </ul>
     {% else %}
-    <li class="muted">Det finns inga annonser.</li>
-    {% endfor %}
-  </ul>
-</section>
+    <p class="empty">Inga annonser än. De du sparar hamnar här, med datum och en knapp för att stänga av.</p>
+    {% endif %}
+  </section>
+</div>
 {% endblock %}

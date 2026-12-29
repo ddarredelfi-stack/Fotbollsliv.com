@@ -1,8 +1,10 @@
 {% extends "page.html" %}
+{% from "macros.html" import change_row %}
 {% block main %}
-<h1>Ändringslogg</h1>
 <p class="lead">Allt som har ändrats på sajten, av automatiken eller av någon i panelen. Sparas i ett år.</p>
-<section class="card">
-  <ul class="rows">{% for change in changes %}{{ change_row(change) }}{% else %}<li class="muted">Inget har ändrats än.</li>{% endfor %}</ul>
-</section>
+<div class="chips" role="group" aria-label="Visa">
+  {% for key, name in choices %}<a href="/admin/logg{% if key %}?visa={{ key }}{% endif %}"{% if key == chosen %} aria-current="page"{% endif %}>{{ name }}</a>{% endfor %}
+</div>
+{% if changes %}<ul class="log rows narrow">{% for change in changes %}{{ change_row(change) }}{% endfor %}</ul>
+{% else %}<p class="empty narrow">Inget än.</p>{% endif %}
 {% endblock %}

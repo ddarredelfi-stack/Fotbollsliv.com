@@ -1,0 +1,11 @@
+{# The rest of the menu, for a phone #}
+{% extends "page.html" %}
+{% from "macros.html" import icon, count %}
+{% block main %}
+<ul class="rows">
+  {% for name, url, symbol in rest %}
+  <li><a class="row" href="{{ url }}">{{ icon(symbol) }}<span class="text"><b>{{ name }}</b></span>{{ count(counts[name], "väntar") }}{{ icon("next", 2.2) }}</a></li>
+  {% endfor %}
+  <li><form method="post" action="/admin/logga-ut"><button class="row">{{ icon("out") }}<span class="text"><b>Logga ut</b></span></button></form></li>
+</ul>
+{% endblock %}

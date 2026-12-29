@@ -1,14 +1,14 @@
 {% extends "page.html" %}
+{% from "macros.html" import icon, status, shirt %}
+{% block action %}<a class="button" href="/admin/blogg/nytt">{{ icon("pen", 2.2) }}Skriv en text</a>{% endblock %}
 {% block main %}
-<div class="title-row"><h1>Blogg</h1><a class="button" href="/admin/blogg/nytt">Nytt inlägg</a></div>
-<section class="card">
-  <ul class="rows">
-    {% for post in posts %}
-    <li><a href="/admin/blogg/{{ post._id }}"><div><p class="row-title">{{ post.title }}</p><p>{{ post.excerpt }}</p>
-      <p class="muted">{{ post.published_at|when if post.published_at else 'Inget datum' }}{% if post.category %} · {{ post.category }}{% endif %}</p></div>{{ status(post.status) }}</a></li>
-    {% else %}
-    <li class="muted">Det finns inga inlägg än.</li>
-    {% endfor %}
-  </ul>
-</section>
+{% if posts %}
+<div class="rows narrow">
+  {% for post in posts %}
+  <a class="row" href="/admin/blogg/{{ post._id }}">{{ shirt(post.shirt) }}<span class="text"><b>{{ post.title }}</b><small>{% if post.category %}{{ post.category }}. {% endif %}Sparad {{ post.changed_at|when }} av {{ post.changed_by }}.</small></span>{{ status(post.status) }}</a>
+  {% endfor %}
+</div>
+{% else %}
+<p class="empty narrow">Inga texter än. Den första du skriver hamnar här, som utkast tills du publicerar den.</p>
+{% endif %}
 {% endblock %}

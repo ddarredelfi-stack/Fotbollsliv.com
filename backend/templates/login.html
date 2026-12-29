@@ -1,13 +1,14 @@
 {% extends "simple.html" %}
+{% from "macros.html" import field %}
 {% block title %}Logga in{% endblock %}
 {% block main %}
-<h1>Logga in</h1>
-{% if error %}<p class="error" role="alert">{{ error }}.</p>{% endif %}
 <form method="post" action="/admin/logga-in">
-  <label>E-post<input type="email" name="email" value="{{ email }}" autocomplete="username" required{% if not email %} autofocus{% endif %}></label>
-  <label>Lösenord<input type="password" name="password" autocomplete="current-password" required{% if email %} autofocus{% endif %}></label>
-  <button data-busy="Loggar in…">Logga in</button>
+  <h1>Logga in i panelen</h1>
+  {% if error %}<p class="problem" role="alert">{{ error }}.</p>{% endif %}
+  {{ field("E-post", "email", email, type="email", autocomplete="username", required="") }}
+  {{ field("Lösenord", "password", type="password", autocomplete="current-password", required="") }}
+  <button class="button" data-busy="Loggar in…">Logga in</button>
+  <p class="help">Har du glömt lösenordet? Be någon av de andra ägarna om ett nytt. Är du ensam ägare ber du Claude om en ny
+    <a href="/admin/start">startkod</a>.</p>
 </form>
-<p class="muted">Glömt lösenordet? En ägare kan ge dig ett nytt under Användare. Är du ägaren, be Claude om en ny startkod
-  och öppna <a href="/admin/start">startsidan</a>.</p>
 {% endblock %}

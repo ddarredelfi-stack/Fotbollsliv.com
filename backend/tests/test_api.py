@@ -295,7 +295,7 @@ class TestNews:
         assert items[0]["teams"] == teams
 
     @pytest.mark.parametrize("headline, is_ours", [
-        ("Fem heta allsvenska talanger pekas ut", True), ("Så blir Superettan 2027", True), ("Seger för AIK", True),
+        ("Fem heta allsvenska talanger pekas ut", True), ("Så blir Superettan 2027", True), ("Superettans omgång ett spelas i april", True), ("Seger för AIK", True),
         ("Stormöte direkt i damallsvenska premiären", False), ("Richarlison lämnar Tottenham", False),
     ])
     def test_only_our_teams_and_leagues(self, api_client, network, headline, is_ours):

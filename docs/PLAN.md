@@ -12,7 +12,7 @@ styra allt utan att röra koden.
 1. **Automatiskt när allt stämmer.** Det som går att kontrollera publiceras direkt, till exempel en tabell där alla mål
    och matcher går ihop.
 2. **En fråga när något ser konstigt ut.** Ett lag som försvinner eller en match som blir ospelad läggs under
-   *Godkännanden*. Den gamla tabellen ligger kvar tills någon svarat.
+   *Godkänn*. Den gamla tabellen ligger kvar tills någon svarat.
 3. **En enda lista för allt som väntar.** *Att göra* finns överst på varje sida i panelen. En rad försvinner när saken är
    gjord. Är listan tom behöver ingen göra någonting.
 4. **Allt går att stänga av, köra om och ångra.** Varje automation har en strömbrytare, ett schema, en knapp för att köra
@@ -26,6 +26,7 @@ styra allt utan att röra koden.
 | Tabeller och skytteliga | Varje morgon | Hämtar resultaten, räknar om rankingen, lägger upp en ny säsong när den börjar | Klar |
 | Nyheter | Varje halvtimme | Samlar artiklar från sportmedierna och säger till om en källa tystnat | Klar |
 | Notiser | Varje förmiddag | Berättar för följare att deras lag har spelat | Klar |
+| Säkerhetskopia | Varje natt | Sparar allt innehåll, utom det som handlar om personer | Klar |
 | Städning | Varje natt | Tar bort gammalt, så att gratisdatabasen räcker | Klar |
 | Inlägg | När något har hänt i tabellen | Ritar en bild med lagets tröja till Instagram, X och Facebook | Steg 5 |
 | Veckans krönika | Måndagar | Claude skriver ett utkast om veckans klättrare och tapp, som väntar på godkännande | Senare |
@@ -39,9 +40,9 @@ Varje steg börjar med ett förslag som ägaren säger ja till. Resultatet syns 
 
 ### 1. Motorn, panelen och databasen
 
-- [x] De fyra första automationerna i tabellen ovan
-- [x] Panelen på `/admin`, för dator och mobil: Översikt, Att göra, Godkännanden, Automationer, Tabeller, Nyheter, Blogg,
-      Annonser, Användare, Inställningar och Ändringslogg
+- [x] De fem första automationerna i tabellen ovan
+- [x] Panelen på `/admin`, för dator och mobil: Översikt, Att göra, Godkänn, Tabeller, Lag och tröjor, Nyheter, Blogg,
+      Annonser, Automationer, Källor, Användare, Inställningar och Ändringslogg
 - [x] Inloggning med roller: ägare och redaktör
 - [ ] Ägaren slår på databasen (gratis, några klick i Vercel) och skapar sitt konto i panelen
 - [ ] En källa för resultaten 2027 som vi har lov att använda, i stället för Wikipedia
@@ -52,7 +53,7 @@ Varje steg börjar med ett förslag som ägaren säger ja till. Resultatet syns 
 - [x] Färdiga skisser av sajten, panelen och inläggen, som ägaren sagt ja till
 - [x] Alla sidor på sajten ombyggda, för mobil, surfplatta och dator
 - [x] Lagens färger, med källa. Fem lag saknar färger och har en grå tröja tills någon väljer dem i panelen
-- [ ] Panelen i samma utseende
+- [x] Panelen i samma utseende
 - [ ] Ägaren går igenom testsajten och säger vad som ska ändras
 
 ### 3. Google, delning och samtycke

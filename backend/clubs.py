@@ -13,7 +13,7 @@ CLUB = {"aif", "aik", "bk", "fc", "ff", "fk", "gif", "goif", "if", "ifk", "ik", 
 WITH_THE_SURNAME = {"Al", "Ben", "De", "El", "Van", "Von", "Farah", "Voelkerling"}
 
 WOMEN = re.compile(r"\b(dam|elitettan|n?wsl)", re.IGNORECASE)
-LEAGUES = re.compile(r"\b(allsvensk|superettan\b|ettan\b|svenska cupen\b|division [1-7]\b)", re.IGNORECASE)
+LEAGUES = re.compile(r"\b(allsvensk|superettans?\b|ettans?\b|svenska cupens?\b|division [1-7]\b)", re.IGNORECASE)
 # What can be written together with a name: "Häckens", "AIK:s" and "Häckenprofilen", but "Kalmarsund" is something else
 ENDING = (r"(?:s|:s)?(?:(?:anfallar|back|fans|ikon|kapten|lagkapten|legend|mittback|mittfältar|målvakt|profil|spelar|stjärn"
           r"|support|talang|tränar|ytter)\w*)?(?!\w)")

@@ -1,31 +1,20 @@
 {% extends "page.html" %}
+{% from "macros.html" import status, switch, stop_box, run_row %}
 {% block main %}
-<h1>Automationer</h1>
-<p class="lead">Det här gör sajten själv. Klicka på en rad för att stänga av den, ändra när den körs eller köra den nu.</p>
-<section class="card">
-  <ul class="rows">
-    {% for row in jobs %}
-    <li><a href="/admin/automationer/{{ row.job.key }}">
-      <div><p class="row-title">{{ row.job.name }}</p><p>{{ row.job.description }}</p>
-        <p class="muted">{{ row.state.schedule|schedule }}{% if row.state.last_run %} · senast {{ row.state.last_run.started_at|when }}{% endif %}</p></div>
-      {{ status(row.status) }}</a></li>
-    {% endfor %}
-  </ul>
-</section>
-<section class="card">
-  <h2>Nödstopp</h2>
-  {% if paused %}
-  <p>Allt är stoppat. Sajten visar det som är publicerat, men inget uppdateras av sig självt.</p>
-  {% else %}
-  <p>Stoppar alla automationer på en gång, om något har blivit helt fel. Sajten fortsätter att fungera.</p>
-  {% endif %}
-  <form method="post" action="/admin/nodstopp">
-    <button name="stop" value="{{ 'false' if paused else 'true' }}"{% if not paused %} class="danger"{% endif %}>{{ "Starta automatiken igen" if paused else "Stoppa allt" }}</button>
-  </form>
-  <p class="muted">{% if last_tick %}Schemat väckte automatiken senast {{ last_tick|when }}.{% else %}Schemat har inte väckt automatiken än.{% endif %}</p>
-</section>
-<section class="card">
+<p class="lead">Det här gör sajten själv. Stäng av det du inte vill ha.</p>
+{{ stop_box(paused) }}
+<div class="rows jobs">
+  {% for row in jobs %}
+  <div class="row{% if paused or not row.state.on %} off{% endif %}">
+    <a class="text" href="/admin/automationer/{{ row.job.key }}"><b>{{ row.job.name }}</b><small>{{ row.state.schedule|schedule }}{% if row.job.can_ask %}. {{ "Frågar dig alltid först" if row.state.ask else "Frågar dig först när det behövs" }}{% endif %}</small></a>
+    <span class="right">{{ status(row.status) }}</span>
+    {{ switch("/admin/automationer/" + row.job.key, row.state.on, row.job.name + " är på") }}
+  </div>
+  {% endfor %}
+</div>
+<section class="section narrow">
   <h2>Senaste körningarna</h2>
-  <ul class="rows">{% for run in runs %}{{ run_row(run, names[run.job].name if run.job in names else run.job) }}{% else %}<li class="muted">Inget har körts än.</li>{% endfor %}</ul>
+  {% if runs %}<ul class="log rows">{% for run in runs %}{{ run_row(run, names[run.job].name if run.job in names else run.job) }}{% endfor %}</ul>
+  {% else %}<p class="empty">Inget har körts än.</p>{% endif %}
 </section>
 {% endblock %}

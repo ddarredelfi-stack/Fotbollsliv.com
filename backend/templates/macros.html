@@ -1,43 +1,157 @@
-{% macro icon(name) %}
+{# The parts that several pages use #}
+{% macro icon(name, width=2) %}
 {% set shapes = {
-  "home": '<path d="M3 11.5 12 4l9 7.5"/><path d="M5.5 9.8V20h13V9.8"/>',
-  "check": '<circle cx="12" cy="12" r="9"/><path d="m8 12.2 2.8 2.8L16 9.5"/>',
-  "table": '<rect x="3.5" y="4.5" width="17" height="15" rx="2"/><path d="M3.5 9.5h17M9.5 9.5v10"/>',
-  "news": '<rect x="3.5" y="5" width="17" height="14" rx="2"/><path d="M7 9h6M7 12.5h10M7 16h10"/>',
-  "pen": '<path d="m4 20 1-4.5L16.5 4 20 7.5 8.5 19z"/><path d="m14 6.5 3.5 3.5"/>',
-  "ad": '<path d="M4 10v4h3l8 4.5v-13L7 10z"/><path d="M18 9.5a4 4 0 0 1 0 5"/>',
-  "bolt": '<path d="M13 3 5 13.5h6L10 21l8-10.5h-6z"/>',
-  "people": '<circle cx="9" cy="8.5" r="3.5"/><path d="M2.5 19.5c.6-3.6 3.2-5.5 6.5-5.5s5.9 1.9 6.5 5.5"/><path d="M15.5 5.2a3.5 3.5 0 0 1 0 6.6M17.5 14.4c2.2.7 3.6 2.4 4 5.1"/>',
-  "settings": '<path d="M4 7h9M17 7h3M4 12h3M11 12h9M4 17h9M17 17h3"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="15" cy="17" r="2"/>',
-  "log": '<path d="M9 6.5h11M9 12h11M9 17.5h11M4.5 6.5h.01M4.5 12h.01M4.5 17.5h.01"/>',
-  "more": '<path d="M4 7h16M4 12h16M4 17h16"/>',
-  "logout": '<path d="M14 4.5H6.5A1.5 1.5 0 0 0 5 6v12a1.5 1.5 0 0 0 1.5 1.5H14"/><path d="M10 12h10.5M17 8.5l3.5 3.5-3.5 3.5"/>',
-  "arrow": '<path d="M5 12h14M13 6l6 6-6 6"/>',
-  "close": '<path d="m6 6 12 12M18 6 6 18"/>',
+  "home": "M4 11 12 4l8 7M6 9.500V20h12V9.500",
+  "check": "m5 12.500 4.500 4.500L19 7",
+  "table": "M4 6h2M4 12h2M4 18h2M9.500 6H20M9.500 12H20M9.500 18H20",
+  "shirt": "M9 4c1.700 1.200 4.300 1.200 6 0l6 3.200L18.700 12 16.500 11v9h-9v-9l-2.200 1L3 7.200Z",
+  "news": "M5 4h11v16H6.500A2.500 2.500 0 0 1 4 17.500V5a1 1 0 0 1 1-1Zm11 5h4v8.500a2.500 2.500 0 0 1-4 2M8 8h5M8 12h5M8 16h3",
+  "pen": "M5 19l1-4L16.500 4.500l3 3L9 18Z",
+  "ad": "M4 10v4h3l8 4V6L7 10ZM18.500 9.500c1 1.500 1 3.500 0 5",
+  "bolt": "M13 3 5 13.500h6L10 21l8.500-11H13Z",
+  "send": "M4 12 20 4l-5 16-3.500-6.500Z",
+  "chain": "M4 5h7v5H4ZM13 14h7v5h-7ZM7.500 10v6.500H13",
+  "people": "M9 11.500a3.500 3.500 0 1 0 0-7 3.500 3.500 0 0 0 0 7ZM3 19.500c.6-3 3-4.500 6-4.500s5.400 1.500 6 4.500M16 5a3.300 3.300 0 0 1 0 6.300M18 15.500c1.600.7 2.600 2 3 4",
+  "settings": "M4 7h9M17 7h3M4 17h3M11 17h9M15 4.500v5M9 14.500v5",
+  "log": "M12 7.500V12l3 2M12 3.500a8.500 8.500 0 1 1-8 5.600M3.500 4.500l.6 4.700 4.600-.8",
+  "person": "M12 12.500a4.250 4.250 0 1 0 0-8.500 4.250 4.250 0 0 0 0 8.500ZM4 20.500c.8-3.600 4-5.500 8-5.500s7.200 1.900 8 5.500",
+  "out": "M8 5H5v14h14v-3M13 4.500h6.500V11M19 5l-8.500 8.500",
+  "more": "M5 12h.01M12 12h.01M19 12h.01",
+  "next": "m9.500 5 6.500 7-6.500 7",
+  "back": "M14.500 5 8 12l6.500 7",
+  "down": "m5 9 7 7 7-7",
+  "plus": "M12 5v14M5 12h14",
+  "minus": "M5 12h14",
+  "pause": "M8.500 5v14M15.500 5v14",
+  "clock": "M12 3.500a8.500 8.500 0 1 0 0 17 8.500 8.500 0 0 0 0-17ZM12 7.500V12l3 2",
+  "calendar": "M5 6h14v14H5ZM5 10.500h14M9 3.500V7M15 3.500V7",
+  "close": "m6 6 12 12M18 6 6 18",
+  "warning": "M12 4 3 19.500h18ZM12 10v4M12 16.800v.1",
+  "search": "M10.500 17a6.500 6.500 0 1 0 0-13 6.500 6.500 0 0 0 0 13ZM15.500 15.500 20.500 20.500",
 } %}
-<svg class="icon" viewBox="0 0 24 24" aria-hidden="true">{{ shapes[name]|safe }}</svg>
+<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="{{ 4 if name == "more" else width }}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{ shapes[name] }}"/></svg>
 {% endmacro %}
 
-{% macro status(value) %}<span class="status {{ value[1] }}">{{ value[0] }}</span>{% endmacro %}
-
-{% macro logo() %}<strong>FOTBOLLS<em>LIV</em></strong><span>Adminpanel</span>{% endmacro %}
-
-{% macro run_status(run) %}
-{{ status({"ok": ("Klart", "ok"), "waiting": ("Väntar", "warn"), "failed": ("Fel", "danger")}[run.status]) }}
+{# The same as on the site: a shirt with the number of the season. The curves come from components/Logo.tsx. #}
+{% macro logo() %}
+{% set digits = [
+  (93, "m47 2q-10 0-18-4-8-3-14-11-6-8-9-21-3-14-3-34q0-27 5-42 6-16 16-22 10-7 23-7q10 0 18 4 8 4 13 12 6 8 9 21 3 14 3 34q0 26-6 42-5 15-14 22-10 6-23 6zm0-28q3 0 5-2 1-3 2-8 1-4 2-12 0-9 0-20q0-12 0-20-1-8-2-13-1-5-2-7-2-2-5-2q-3 0-5 2-2 2-3 7-1 5-1 13-1 8-1 20q0 11 1 20 0 8 1 12 1 5 3 8 2 2 5 2z"),
+  (68, "m28 0l0-85l-26 0l0-27l6 0q9 0 16-7 6-7 7-18l32 0l0 137z"),
+  (87, "m4 0l0-9q0-7 2-14 3-7 7-14 4-7 9-13 5-7 10-14 4-6 8-12 4-6 6-12 3-5 3-10q0-4-1-7 0-3-2-4-1-1-3-1q-4 0-5 3-2 3-2 7 0 5 0 10l-34 0q0-15 4-26 4-11 14-17 9-6 23-6q12 0 21 4 10 4 15 13 5 9 5 23q0 7-2 13-2 7-6 13-3 6-6 12-4 6-8 11-4 5-8 9-3 4-5 7-2 4-2 6l37 0l0 28z"),
+  (90, "m44 2q-16 0-25-6-9-5-13-15-4-10-4-24l34 0q0 6 1 9 1 4 3 6 2 1 4 1q5 0 7-3 2-3 2-12q0-5-1-8-2-4-4-6-3-1-6-1l-12 0l0-25l10 0q4 0 6-2 3-2 4-6 2-3 2-6q0-5-1-8-1-4-3-5-1-1-4-1q-2 0-4 2-1 1-2 4-1 4-1 9l-34 0q0-14 5-23 5-10 14-16 10-5 23-5q13 0 22 5 9 5 13 14 5 8 5 19q0 7-1 13-2 6-6 10-4 4-10 7l0 1q6 1 10 6 5 4 7 10 2 7 2 14q0 13-5 22-6 10-16 15-9 5-22 5z"),
+  (98, "m49 0l0-29l-47 0l0-27l40-81l41 0l0 79l13 0l0 29l-13 0l0 29zm0-58l0-37l-17 37z"),
+  (90, "m44 2q-13 0-22-6-9-5-14-15-5-10-6-23l35 0q0 6 1 9 1 3 2 5 2 1 4 1q4 0 6-2 1-2 2-7 1-4 1-10q0-7-1-11-1-4-2-6-2-2-5-2q-4 0-6 3-2 4-2 9l-33 0l4-84l72 0l0 29l-41 0l-2 21l2 1q2-4 6-6 4-1 9-1q8 0 14 3 7 4 11 10 4 6 6 14 2 9 2 19q0 17-5 27-5 11-15 16-10 6-23 6z"),
+  (93, "m48 2q-13 0-22-5-9-5-14-14-5-9-7-21-2-13-2-29q0-21 3-35 4-14 10-22 5-8 14-12 8-3 18-3q9 0 16 3 8 2 13 7 5 5 8 12 3 7 3 17l-32 0q0-3 0-4-1-2-2-4-2-1-3-2-1 0-3 0q-3 0-5 2-2 2-3 6-1 3-2 8 0 6 1 13l1 0q2-3 4-5 3-3 7-4 4-2 8-2q12 0 19 6 6 5 9 15 3 10 3 25q0 16-5 26-5 11-14 16-9 6-23 6zm0-29q3 0 5-2 2-2 3-7 0-4 0-9q0-8-1-13-1-4-3-6-1-1-4-1q-3 0-4 2-2 2-3 7-1 4-1 9q0 8 1 13 1 4 3 6 2 1 4 1z"),
+  (92, "m30 0q0-19 2-34 1-14 4-26 4-13 8-24 5-10 10-21l-22 0l0 20l-29 0l0-52l86 0l0 26q-5 13-9 23-4 10-7 20-3 9-5 19-2 10-2 21-1 12-1 28z"),
+  (88, "m44 2q-10 0-18-3-7-3-12-8-6-5-9-12-3-7-3-16q0-8 2-15 3-6 8-10 5-5 11-7l0-1q-6-3-10-8-4-4-7-10-2-6-2-13q0-11 5-19 5-9 13-14 9-5 22-5q13 0 22 5 8 5 13 14 5 8 5 19q0 7-2 13-3 7-7 12-4 4-10 6l0 1q6 2 11 7 5 4 8 10 2 7 2 15q0 12-5 21-5 8-15 13-9 5-22 5zm0-27q2 0 4-1 2-2 2-6 1-3 1-8q0-5-1-8 0-4-2-6-1-1-4-1q-3 0-4 1-2 2-2 6-1 3-1 8q0 5 1 8 1 4 2 6 2 1 4 1zm0-58q2 0 4-1 1-1 2-4 1-4 1-10q0-3-1-6 0-4-2-6-1-1-4-1q-3 0-4 1-2 2-2 6-1 3-1 6q0 5 1 8 0 3 1 4 1 2 3 2 1 1 2 1z"),
+  (93, "m45-139q13 0 22 5 9 5 14 14 5 9 7 22 2 12 2 28q0 21-4 35-3 14-8 22-6 8-14 11-9 4-19 4q-9 0-17-2-7-3-12-8-5-5-8-12-3-7-3-17l32 0q0 2 1 4 0 2 1 3 1 2 3 2 1 1 3 1q3 0 5-2 2-2 3-5 1-4 1-10 1-5 0-12l-1 0q-2 3-5 6-2 2-6 4-4 1-9 1q-11 0-17-5-7-6-10-16-3-10-3-25q0-16 5-27 5-10 14-16 9-5 23-5zm0 29q-3 0-5 2-2 2-2 6-1 4-1 10q0 8 1 12 1 5 2 6 2 2 4 2q4 0 6-2 1-2 2-6 0-5 0-10q0-8 0-12-1-5-3-6-2-2-4-2z"),
+] %}
+{% set first, last = digits[season_now() // 10 % 10], digits[season_now() % 10] %}
+{% set left = 200 - (first[0] + last[0]) / 2 %}
+<svg viewBox="0 0 1515 400" fill="currentColor" aria-hidden="true">
+  <path fill-rule="evenodd" d="M132 34c26 18 110 18 136 0L386 98 340 190 298 172V374H102V172L60 190 14 98ZM{{ left }} 310{{ first[1] }}M{{ left + first[0] }} 310{{ last[1] }}"/>
+  <path d="M470 304m20 0l0-107l-16 0l0-39l16 0l0-10q0-19 10-30 11-11 35-11l26 0l0 34l-12 0q-6 0-8 2-2 2-2 9l0 6l20 0l0 39l-20 0l0 107zm133 3q-15 0-27-5-11-4-20-14-8-9-12-24-5-14-5-34q0-25 7-42 8-17 22-25 14-8 35-8q14 0 26 5 12 4 21 13 8 9 12 23 5 15 5 34q0 27-8 44-8 16-22 24-14 9-34 9zm0-39q5 0 8-4 3-3 5-12 1-8 1-21q0-11-1-18 0-7-2-11-2-5-5-7-3-2-6-2q-5 0-9 3-3 4-4 12-2 8-2 23q0 10 1 17 1 7 3 12 1 4 4 6 3 2 7 2zm116 36q-19 0-28-9-9-9-9-27l0-71l-15 0l0-39l15 0l0-36l49-4l0 40l18 0l0 39l-18 0l0 61q0 5 2 6 2 2 6 2l10 0l0 38zm122 3q-8 0-15-3-6-2-10-7-5-5-8-12l-2 0l-1 19l-48 0l0-197l49 0l0 69l2 0q4-10 12-16 9-5 21-5q12 0 21 5 8 5 14 15 5 10 8 24 2 14 2 32q0 27-6 44-5 17-15 25-10 7-24 7zm-20-39q6 0 9-4 4-4 6-12 1-9 1-21q0-10-1-17-1-7-2-12-2-4-6-6-3-3-7-3q-5 0-9 4-3 4-4 11-2 8-2 18l0 10q0 11 2 18 1 7 4 10 4 4 9 4zm131 39q-14 0-26-5-12-4-20-14-8-9-13-24-5-14-5-34q0-25 8-42 7-17 22-25 14-8 34-8q15 0 27 5 12 4 20 13 8 9 13 23 4 15 4 34q0 27-8 44-7 16-22 24-14 9-34 9zm0-39q5 0 8-4 4-3 6-12 1-8 1-21q0-11-1-18-1-7-3-11-2-5-5-7-2-2-6-2q-5 0-8 3-3 4-4 12-2 8-2 23q0 10 0 17 1 7 3 12 2 4 5 6 2 2 6 2zm71 36l0-197l49 0l0 197zm61 0l0-197l49 0l0 197zm113 3q-14 0-25-3-11-4-18-10-8-7-12-16-3-9-4-20l46 0q1 7 2 10 2 4 4 6 3 1 7 1q6 0 8-3 2-2 2-7q0-4-1-7-2-2-7-4-5-3-15-6q-13-5-23-10-10-6-15-15-5-9-5-22q0-14 7-25 6-10 19-16 13-5 32-5q16 0 29 5 12 6 19 16 7 11 7 25l-45 0q0-5-1-9-2-3-4-4-3-2-6-2q-5 0-7 3-2 3-2 7q0 4 3 7 2 3 7 5 5 2 13 4q16 5 26 12 10 6 14 14 4 9 4 21q0 15-6 25-7 11-20 17-14 6-33 6zm65-3l0-197l50 0l0 197zm61 0l0-146l49 0l0 146zm25-159q-11 0-18-5-8-6-8-17q0-11 8-17 7-5 18-5q11 0 18 5 7 6 7 17q0 11-7 17-7 5-18 5zm61 159l-33-146l51 0l11 78l3 31l2 0l3-31l11-78l50 0l-32 146z"/>
+</svg>
 {% endmacro %}
 
-{% macro run_row(run, name="") %}
-<li>
+{# "value" is a text, a colour in the style sheet and an icon #}
+{% macro status(value) %}<span class="status {{ value[1] }}">{{ icon(value[2], 2.6) }}{{ value[0] }}</span>{% endmacro %}
+
+{# The shirt of a team in a list. The name is next to it. #}
+{% macro shirt(address) %}<img class="mini" src="{{ "/api/shirts/row/" + address if address else "/shirts/empty-row.webp" }}" alt="" width="104" height="109" loading="lazy">{% endmacro %}
+
+{% macro field(label, name, value="", help="") %}
+<label class="field">{{ label }}<input name="{{ name }}" value="{{ value if value is not none }}"{{ kwargs|xmlattr }}>{% if help %}<small>{{ help }}</small>{% endif %}</label>
+{% endmacro %}
+
+{# "options" are pairs of a value and a text #}
+{% macro select(label, name, options, value="", help="") %}
+<label class="field">{{ label }}<select name="{{ name }}"{{ kwargs|xmlattr }}>
+  {% for each, text in options %}<option value="{{ each }}"{% if each == value %} selected{% endif %}>{{ text }}</option>{% endfor %}
+</select>{% if help %}<small>{{ help }}</small>{% endif %}</label>
+{% endmacro %}
+
+{# A choice that is saved together with the rest of the form #}
+{% macro choice(label, name, is_on, help="") %}
+<label class="choice"><span>{{ label }}{% if help %}<small>{{ help }}</small>{% endif %}</span><input class="switch" type="checkbox" role="switch" name="{{ name }}" value="true"{% if is_on %} checked{% endif %}></label>
+{% endmacro %}
+
+{# A switch that is saved at once. "action" is the address without "pa" or "av" on the end. #}
+{% macro switch(action, is_on, label, name="", value="") %}
+<form method="post" action="{{ action }}/{{ "av" if is_on else "pa" }}">{% if name %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endif %}<button class="switch" role="switch" aria-checked="{{ "true" if is_on else "false" }}" aria-label="{{ label }}"></button></form>
+{% endmacro %}
+
+{% macro todo_box(todos) %}
+<details class="todos">
+  <summary>{{ "%d att göra"|format(todos|length) if todos else "Inget att göra" }}{{ icon("down", 2.6) }}</summary>
   <div>
-    <p class="row-title">{{ name or run.summary }}</p>
-    {% if name %}<p>{{ run.summary }}</p>{% endif %}
-    {% for detail in run.details %}<p>{{ detail }}</p>{% endfor %}
-    <p class="muted">{{ run.started_at|when }}{% if run.by %} · startad av {{ run.by }}{% endif %}</p>
+    <p>{{ "En rad försvinner när det är gjort." if todos else "Resten sköter sig självt." }}</p>
+    {% if todos %}<ul class="todo-list">{% for todo in todos %}<li><a href="{{ todo.url }}">{{ todo.title }}</a></li>{% endfor %}</ul>{% endif %}
   </div>
-  {{ run_status(run) }}
-</li>
+</details>
+{% endmacro %}
+
+{% macro count(number, text) %}{% if number %}<span class="count"><span aria-hidden="true">{{ number }}</span><span class="spoken">, {{ number }} {{ text }}</span></span>{% endif %}{% endmacro %}
+
+{% macro stop_box(paused) %}
+<form class="stop{% if paused %} on{% endif %}" method="post" action="/admin/nodstopp">
+  {% if paused %}
+  <div><b>Allt är stoppat</b><p>Sajten visar de senaste siffrorna. Inget hämtas och inget skickas.</p></div>
+  <button class="button white" name="stop" value="false">Starta igen</button>
+  {% else %}
+  <div><b>Stoppa allt</b><p>Om något har blivit helt fel. Sajten fortsätter att fungera, men inget hämtas eller skickas.</p></div>
+  <button class="button" name="stop" value="true" data-confirm="Ska allt som går av sig självt stoppas?">{{ icon("pause", 2.4) }}Stoppa allt</button>
+  {% endif %}
+</form>
+{% endmacro %}
+
+{# When an automation ran: the time if it was today, otherwise the day #}
+{% macro run_row(run, name="") %}
+{% set day, clock = run.started_at|day, run.started_at|clock %}
+{% set more = ["kl. " ~ clock if day != "i dag", "fungerade inte" if name and run.status == "failed", "startad av " ~ run.by if run.by]|select|join(", ") %}
+<li><time datetime="{{ run.started_at.isoformat() }}">{{ clock if day == "i dag" else day|capital }}</time><span>{{ name or ("Fel" if run.status == "failed" else "Klart" if run.status == "ok" else "Väntar på ditt ja") }}<small>{{ run.summary }}</small>
+  {% for detail in run.details %}<small>{{ detail }}</small>{% endfor %}
+  {% if more %}<small>{{ more|capital }}</small>{% endif %}</span></li>
 {% endmacro %}
 
 {% macro change_row(change) %}
-<li><div><p class="row-title">{{ change.text }}</p><p class="muted">{{ change.at|when }} · {{ change.by }}</p></div></li>
+<li><time datetime="{{ change.at.isoformat() }}">{{ change.at|day|capital }}</time><span>{{ change.text }}<small>{{ change.by }}, {{ change.at|clock }}</small></span></li>
+{% endmacro %}
+
+{# The buttons under a question. "back" is where to go after the answer. #}
+{% macro answer(question, back, is_on_black=false) %}
+<form class="buttons" method="post" action="/admin/godkann">
+  <input type="hidden" name="key" value="{{ question.key }}"><input type="hidden" name="back" value="{{ back }}">
+  <button class="button{% if is_on_black %} white{% endif %}" name="answer" value="yes">{{ question.yes }}</button>
+  {% if is_on_black and not question.pair %}
+  <a class="button outline" href="/admin/godkann#{{ question.key|urlencode }}">Titta</a>
+  {% elif question.no_url %}
+  <a class="button light" href="{{ question.no_url }}">{{ question.no }}</a>
+  {% else %}
+  <button class="button {{ "outline" if is_on_black else "light" }}" name="answer" value="no">{{ question.no }}</button>
+  {% endif %}
+  {% if not is_on_black %}
+  {% for text, url in question.links %}<a class="button light" href="{{ url }}"{% if url.startswith("http") %} target="_blank" rel="noopener"{% endif %}>{{ text }}</a>{% endfor %}
+  {% endif %}
+</form>
+{% endmacro %}
+
+{% macro search_teams(q, teams, action="/admin/lag", label="Sök lag", button="Öppna") %}
+<form class="search" role="search" method="get" action="{{ action }}">
+  <div class="search-field"><input type="search" name="q" value="{{ q }}" aria-label="{{ label }}" placeholder="Skriv lag eller ort" autocomplete="off" data-teams="lagen"><button class="button">{{ button }}</button></div>
+</form>
+<script type="application/json" id="lagen">{{ teams|tojson }}</script>
+{% endmacro %}
+
+{# A small shirt with the pattern on. "" is a plain one. #}
+{% macro pattern(name) %}
+{% set shape = "M9 4c1.700 1.200 4.300 1.200 6 0l6 3.200L18.700 12 16.500 11v9h-9v-9l-2.200 1L3 7.200Z" %}
+{% set lines = {"stripes": ("M9.500 2v20M12 2v20M14.500 2v20", 1.2), "hoops": ("M2 9.500h20M2 12.500h20M2 15.500h20M2 18.500h20", 1.3)} %}
+{% set areas = {"halves": "M12 2h10v20H12Z", "band": "M7 11.500h10v3H7Z", "sash": "m7 9 10 7v3.500L7 12.500Z"} %}
+<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" aria-hidden="true"><clipPath id="i-{{ name }}"><path d="{{ shape }}"/></clipPath><g clip-path="url(#i-{{ name }})">{% if name in lines %}<path d="{{ lines[name][0] }}" stroke-width="{{ lines[name][1] }}"/>{% elif name in areas %}<path d="{{ areas[name] }}" fill="currentColor" stroke="none"/>{% endif %}</g><path d="{{ shape }}"/></svg>
+{% endmacro %}
+
+{# A wall with a shirt that is drawn again in the browser when somebody changes it #}
+{% macro live_shirt(address, look, number, name, text) %}
+<div class="shirt"><img class="shadow" src="/shirts/shadow.webp" alt=""><img class="cloth" src="/api/shirts/large/{{ address }}" alt="{{ text }}" width="900" height="946" data-shirt="{{ look|tojson|forceescape }}" data-number="{{ number }}" data-name="{{ name }}"></div>
 {% endmacro %}

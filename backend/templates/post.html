@@ -1,24 +1,25 @@
 {% extends "page.html" %}
+{% from "macros.html" import status, field, select %}
 {% block main %}
-<p class="back"><a href="/admin/blogg">Blogg</a></p>
-<h1>{{ post.title or "Nytt inlägg" }} {% if status_now %}{{ status(status_now) }}{% endif %}</h1>
-{% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
-<section class="card">
-  <form method="post" action="/admin/blogg/{{ post._id or 'nytt' }}">
-    <label>Rubrik<input name="title" value="{{ post.title }}" maxlength="150" required></label>
-    <label>Ingress<textarea name="excerpt" rows="2" maxlength="400">{{ post.excerpt }}</textarea><small>En mening som syns i listan.</small></label>
-    <label>Text<textarea name="text" rows="16" maxlength="50000">{{ post.content }}</textarea><small>En tom rad ger ett nytt stycke.</small></label>
-    <div class="pair">
-      <label>Kategori<input name="category" value="{{ post.category or '' }}" maxlength="40" placeholder="Till exempel Analys"></label>
-      <label>Publiceras<input type="datetime-local" name="published_at" value="{{ post.published_at|for_input }}"><small>Tomt betyder nu. Välj en tid framåt för att schemalägga.</small></label>
-    </div>
-    <div class="buttons">
-      <button name="action" value="publish" data-busy="Sparar…">{{ "Spara" if post._id and not post.draft else "Publicera" }}</button>
-      <button name="action" value="draft" class="quiet" data-busy="Sparar…">{{ "Gör till utkast" if post._id and not post.draft else "Spara utkast" }}</button>
-    </div>
-  </form>
-</section>
-{% if post._id %}
-<form method="post" action="/admin/blogg/{{ post._id }}/ta-bort" data-confirm="Vill du ta bort inlägget för alltid?"><button class="danger">Ta bort inlägget</button></form>
-{% endif %}
+{% if error %}<p class="problem" role="alert">{{ error }}</p>{% endif %}
+{% if status_now %}<p class="lead">{{ status(status_now) }}</p>{% endif %}
+<form class="with-side" method="post">
+  <div>
+    <label class="field">Rubrik<textarea class="grows" name="title" rows="1" maxlength="120" required>{{ post.title }}</textarea></label>
+    <label class="field">Ingress<textarea name="excerpt" rows="3" maxlength="400">{{ post.excerpt }}</textarea></label>
+    <label class="field">Text<textarea class="long" name="text" maxlength="50000">{{ post.content }}</textarea><small>En tom rad ger ett nytt stycke.</small></label>
+  </div>
+  <div>
+    {{ select("Kategori", "category", categories, post.category or "Analys") }}
+    <label class="field">Bild<select name="team" data-preview="bilden">
+      <option value="">Laget som texten handlar om</option>
+      {% for team in teams %}<option value="{{ team.team_id }}" data-shirt="{{ team.shirt }}" data-wall="{{ team.wall }}"{% if chosen and team.team_id == chosen.team_id %} selected{% endif %}>Tröjan för {{ team.team_name }}</option>{% endfor %}
+    </select></label>
+    <div class="wall picture-of" id="bilden"{% if chosen %} data-wall="{{ chosen.wall }}"{% endif %}{% if not chosen %} hidden{% endif %}><div class="shirt"><img class="shadow" src="/shirts/shadow.webp" alt=""><img class="cloth" src="{{ "/api/shirts/large/" + chosen.shirt if chosen else "/shirts/empty.webp" }}" alt="" width="900" height="946"></div></div>
+    {{ field("Publiceras", "published_at", post.published_at|for_input, "Tomt betyder nu.", type="datetime-local") }}
+    <div class="buttons"><button class="button" name="action" value="publish" data-busy="Sparar…">Publicera</button><button class="button light" name="action" value="draft" formnovalidate data-busy="Sparar…">Spara utkast</button></div>
+    {% if not is_new %}<button class="link" form="bort" data-confirm="Ska texten tas bort? Det går inte att ångra.">Ta bort texten</button>{% endif %}
+  </div>
+</form>
+{% if not is_new %}<form id="bort" method="post" action="/admin/blogg/{{ post._id }}/ta-bort"></form>{% endif %}
 {% endblock %}

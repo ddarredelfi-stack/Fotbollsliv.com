@@ -1,40 +1,32 @@
+{# Everything that new tables for a season would change #}
 {% extends "page.html" %}
+{% from "macros.html" import status, answer %}
+{% macro numbers(text) %}{% for part in text.split(", ") %}<span>{{ part }}{{ "," if not loop.last }}</span> {% endfor %}{% endmacro %}
 {% block main %}
-<p class="back"><a href="/admin/godkannanden">Godkännanden</a></p>
-<h1>Säsongen {{ question.season }}</h1>
-<p class="lead">Wikipedia har nya siffror som ser konstiga ut. Ska de visas på sajten?</p>
-<section class="card">
-  <h2>Därför frågar jag</h2>
-  <ul class="plain-list">{% for reason in question.reasons %}<li>{{ reason }}</li>{% endfor %}</ul>
-  <p class="muted">Jämför gärna med källan:
-    {% for url in question.results.source %}<a href="{{ url }}" target="_blank" rel="noopener">{{ url.split("/")[-1]|replace("_", " ")|urldecode }}</a>{% if not loop.last %}, {% endif %}{% endfor %}</p>
-  {% if question.status == "waiting" %}
-  <form method="post" action="/admin/godkannanden/{{ question._id }}" class="buttons">
-    <button name="answer" value="yes" data-busy="Publicerar…">Ja, visa de nya</button>
-    <button name="answer" value="no" class="quiet" data-busy="Sparar…">Nej, behåll de gamla</button>
-  </form>
-  {% else %}
-  <p>{{ status(("Ja", "ok") if question.status == "yes" else ("Nej", "muted")) }} {{ question.decided_by }}, {{ question.decided_at|when }}</p>
-  {% endif %}
-</section>
-{% if question.status == "waiting" %}
-<section class="card">
-  <h2>{{ number(teams|length, "lag", "lag") }} ändras</h2>
-  <div class="scroll"><table>
-    <thead><tr><th>Lag</th><th>På sajten nu</th><th>Nytt</th></tr></thead>
+{% if question %}
+<ul class="lead">{% for reason in approval.reasons %}<li>{{ reason }}</li>{% endfor %}</ul>
+{{ answer(question, "/admin/godkann") }}
+{% else %}
+<p class="lead">{{ status(("Ja", "ok", "check") if approval.status == "yes" else ("Nej", "", "close")) }} {{ approval.decided_by }}, {{ approval.decided_at|when }}</p>
+{% endif %}
+{% if question %}
+<section class="section">
+  <h2>{{ teams|length|in_words("ett")|capital }} lag ändras</h2>
+  <p class="help">Matcher, vunna-oavgjorda-förlorade, gjorda–insläppta mål.</p>
+  <div class="scroll"><table class="table compare">
+    <thead><tr><th class="left">Lag</th><th>På sajten nu</th><th>Nytt</th></tr></thead>
     <tbody>
-      {% for team in teams %}<tr><td><strong>{{ team.name }}</strong><small>{{ team.division }}</small></td><td>{{ team.before }}</td><td>{{ team.after }}</td></tr>{% endfor %}
+      {% for team in teams %}<tr><td class="left"><b>{{ team.name }}</b><small>{{ team.series }}</small></td><td>{{ numbers(team.before) }}</td><td><b>{{ numbers(team.after) }}</b></td></tr>{% endfor %}
     </tbody>
   </table></div>
-  <p class="muted">Matcher, vunna-oavgjorda-förlorade, gjorda–insläppta mål.</p>
 </section>
 {% if players %}
-<section class="card">
-  <h2>{{ number(players|length, "målskytt", "målskyttar") }} ändras</h2>
-  <div class="scroll"><table>
-    <thead><tr><th>Spelare</th><th>Mål nu</th><th>Nytt</th></tr></thead>
+<section class="section">
+  <h2>{{ players|length|in_words|capital }} {{ "målskytt" if players|length == 1 else "målskyttar" }} ändras</h2>
+  <div class="scroll"><table class="table compare">
+    <thead><tr><th class="left">Spelare</th><th>Mål på sajten nu</th><th>Nytt</th></tr></thead>
     <tbody>
-      {% for player in players %}<tr><td><strong>{{ player.name }}</strong><small>{{ player.team }}</small></td><td>{{ player.before }}</td><td>{{ player.after }}</td></tr>{% endfor %}
+      {% for player in players %}<tr><td class="left"><b>{{ player.name }}</b><small>{{ player.team }}</small></td><td>{{ player.before }}</td><td><b>{{ player.after }}</b></td></tr>{% endfor %}
     </tbody>
   </table></div>
 </section>

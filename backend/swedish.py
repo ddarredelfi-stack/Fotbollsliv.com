@@ -1,0 +1,89 @@
+"""Numbers, dates and times the way they are written in Swedish"""
+from datetime import datetime
+from typing import List
+
+from config import STOCKHOLM
+from database import now_utc
+
+WORDS = ("noll", "en", "två", "tre", "fyra", "fem", "sex", "sju", "åtta", "nio", "tio", "elva", "tolv")
+MONTHS = ("januari", "februari", "mars", "april", "maj", "juni", "juli", "augusti", "september", "oktober", "november",
+          "december")
+SHORT_MONTHS = ("jan", "feb", "mars", "apr", "maj", "juni", "juli", "aug", "sep", "okt", "nov", "dec")
+WEEKDAYS = ("måndag", "tisdag", "onsdag", "torsdag", "fredag", "lördag", "söndag")
+COUNTIES = {  # The ones that are also the name of a town
+    "Jönköping": "Jönköpings län", "Kalmar": "Kalmar län", "Stockholm": "Stockholms län", "Uppsala": "Uppsala län",
+    "Örebro": "Örebro län",
+}
+
+
+def number(count: int, one: str, many: str) -> str:
+    """"1 match" or "3 matcher" """
+    return f"{thousands(count)} {one if count == 1 else many}"
+
+
+def alphabetical(name: str) -> str:
+    """To sort by: å, ä and ö are last"""
+    return name.lower().translate({ord("å"): "{", ord("ä"): "|", ord("ö"): "}", ord("é"): "e"})
+
+
+def in_words(count: int, one: str = "en") -> str:
+    """"tre", but "13". "one" is "ett" for some words: "ett lag"."""
+    return one if count == 1 else WORDS[count] if count < len(WORDS) else thousands(count)
+
+
+def capital(text: str) -> str:
+    return text[:1].upper() + text[1:]
+
+
+def listed(names: List[str], most: int = 100) -> str:
+    """"AIK, Gais och Örgryte IS", or "AIK, Gais och 7 till" """
+    shown, rest = names[:most], len(names) - most
+    if rest > 0:
+        return f"{', '.join(shown)} och {rest} till"
+    return " och ".join(filter(None, [", ".join(shown[:-1]), *shown[-1:]]))
+
+
+def county_name(county: str) -> str:
+    """"Skåne" or "Stockholms län" """
+    return COUNTIES.get(county, county)
+
+
+def thousands(count: float) -> str:
+    return f"{count:,}".replace(",", "\N{NO-BREAK SPACE}")
+
+
+def decimal(value: float) -> str:
+    """"1 192,0" """
+    return f"{value:,.1f}".replace(",", "\N{NO-BREAK SPACE}").replace(".", ",")
+
+
+def local(moment: datetime) -> datetime:
+    return moment.astimezone(STOCKHOLM)
+
+
+def day_of(moment: datetime) -> str:
+    """"i dag" or "3 jan" """
+    day, today = local(moment).date(), local(now_utc()).date()
+    near = {-1: "i går", 0: "i dag", 1: "i morgon"}.get((day - today).days)
+    return near or f"{day.day} {SHORT_MONTHS[day.month - 1]}" + (f" {day.year}" if day.year != today.year else "")
+
+
+def date_of(day: str) -> str:
+    """"3 januari", and the year if it is another one"""
+    year, month, number = map(int, day.split("-"))
+    return f"{number} {MONTHS[month - 1]}" + (f" {year}" if year != local(now_utc()).year else "")
+
+
+def clock(moment: datetime) -> str:
+    return f"{local(moment):%H.%M}"
+
+
+def when(moment: datetime) -> str:
+    """"i dag 05.30" or "3 jan 05.30" """
+    return f"{day_of(moment)} {clock(moment)}"
+
+
+def weekday(moment: datetime) -> str:
+    """"Söndag 27 december" """
+    day = local(moment)
+    return f"{capital(WEEKDAYS[day.weekday()])} {day.day} {MONTHS[day.month - 1]}"

@@ -1,49 +1,51 @@
 {% extends "page.html" %}
+{% from "macros.html" import icon, status, shirt, stop_box, change_row, answer %}
+{% block under %}<p class="lead">Vecka {{ week }}. {{ running }}</p>{% endblock %}
+{% block action %}
+{% if not paused %}<form method="post" action="/admin/nodstopp"><button class="button light" name="stop" value="true" data-confirm="Ska allt som går av sig självt stoppas?">{{ icon("pause", 2.4) }}Stoppa allt</button></form>{% endif %}
+{% endblock %}
 {% block main %}
-<div class="hello">
-  <p class="muted">{{ today }}</p>
-  <h1>Hej, {{ user.name.split()[0] }}</h1>
-  <p>{% if todos %}{{ number(todos|length, "sak", "saker") }} väntar på dig.{% else %}Inget väntar på dig.{% endif %}
-    {% if paused %}{{ status(("Nödstoppet är på", "danger")) }}{% else %}{{ status((number(running, "automation", "automationer") ~ " igång", "ok" if running == jobs|length else "warn")) }}{% endif %}</p>
-</div>
-
-<section class="dark-box">
-  {% if todos %}
-  <h2>{{ number(todos|length, "sak", "saker") }} väntar på dig. Resten sköter sig självt.</h2>
-  <ol>
-    {% for todo in todos %}
-    <li><a href="{{ todo.url }}"><b>{{ loop.index }}</b><span>{{ todo.title }}<small>{{ todo.area }}</small></span>{{ icon("arrow") }}</a></li>
+{% if paused %}{{ stop_box(true) }}{% endif %}
+<section class="waiting" aria-labelledby="vantar">
+  <h2 id="vantar">{{ heading }}</h2>
+  <p>{{ "Inget annat händer medan automatiken är stoppad." if paused else "Resten sköter sig självt." }}</p>
+  {% if waiting %}
+  <ul>
+    {% for todo in waiting %}
+    <li class="matter">
+      <div class="thumb">{% if todo.shirt %}{{ shirt(todo.shirt) }}{% else %}{{ icon("warning") }}{% endif %}</div>
+      {% if todo.question %}
+      <div><h3>{{ todo.question.title }}</h3><p>{{ todo.question.text }}</p></div>
+      {{ answer(todo.question, "/admin", true) }}
+      {% else %}
+      <div><h3>{{ todo.title }}</h3>{% if todo.text %}<p>{{ todo.text }}</p>{% endif %}</div>
+      <div class="buttons"><a class="button white" href="{{ todo.url }}">{{ todo.button }}</a></div>
+      {% endif %}
+    </li>
     {% endfor %}
-  </ol>
-  {% else %}
-  <h2>{{ icon("check") }} Inget väntar på dig. Allt sköter sig självt.</h2>
+  </ul>
   {% endif %}
 </section>
-
-<section class="figures">
-  <a href="/admin/tabeller/{{ season }}"><h2>Lag i tabellen</h2><strong>{{ teams|thousands }}</strong><small>Säsongen {{ season }}</small></a>
-  <a href="/admin/tabeller/{{ season }}"><h2>Spelade matcher</h2><strong>{{ matches|thousands }}</strong><small>{{ goals|thousands }} mål</small></a>
-  <a href="/admin/nyheter"><h2>Nya artiklar</h2><strong>{{ new_articles|thousands }}</strong><small>Senaste dygnet, från {{ number(sources, "källa", "källor") }}</small></a>
-  <div><h2>Konton</h2><strong>{{ accounts|thousands }}</strong><small>{{ number(devices, "telefon", "telefoner") }} med notiser</small></div>
-</section>
-
 <div class="columns">
-  <section class="card">
-    <h2>Automationer <a href="/admin/automationer">Visa alla</a></h2>
-    <ul class="rows">
+  <section class="section">
+    <div class="heading-row"><h2>Automatiken</h2><a href="/admin/automationer">Ändra</a></div>
+    <div class="rows">
       {% for row in jobs %}
-      <li><a href="/admin/automationer/{{ row.job.key }}">
-        <div><p class="row-title">{{ row.job.name }}</p>
-          <p class="muted">{% if row.state.last_run %}{{ row.state.last_run.started_at|when }} · {{ row.state.last_run.summary }}{% else %}{{ row.state.schedule|schedule }}{% endif %}</p></div>
-        {{ status(row.status) }}</a></li>
+      <a class="row" href="/admin/automationer/{{ row.job.key }}"><span class="text"><b>{{ row.job.name }}</b><small>{{ row.next }}</small></span>{{ status(row.status) }}</a>
       {% endfor %}
-    </ul>
+    </div>
   </section>
-  <section class="card">
-    <h2>Senaste ändringarna <a href="/admin/logg">Visa alla</a></h2>
-    <ul class="rows">
-      {% for change in changes %}{{ change_row(change) }}{% else %}<li class="muted">Inget har ändrats än.</li>{% endfor %}
-    </ul>
+  <section class="section">
+    <div class="heading-row"><h2>Senaste ändringarna</h2><a href="/admin/logg">Hela loggen</a></div>
+    {% if changes %}<ul class="log rows">{% for change in changes %}{{ change_row(change) }}{% endfor %}</ul>
+    {% else %}<p class="empty">Inget är ändrat än.</p>{% endif %}
   </section>
 </div>
+<section class="section">
+  <h2>I siffror</h2>
+  <dl class="figures">
+    {% for text, number in figures %}<div><dt>{{ text }}</dt><dd>{{ number|thousands }}</dd></div>{% endfor %}
+  </dl>
+  <p class="help">Besöken räknas i Google Analytics.{% if is_owner %} Mät-id:t ändrar du under <a href="/admin/installningar#matning">Inställningar</a>.{% endif %}</p>
+</section>
 {% endblock %}

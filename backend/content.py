@@ -42,6 +42,9 @@ MULTIPLIERS = {
     "Division 7": 0.4,
 }
 
+# What counts the visits. Nothing is loaded before the visitor has said yes. Can be changed in the admin panel.
+MEASURING = {"ask": True, "google": "G-YF6Y4F8S4R", "meta": ""}
+
 # Clubs with a new name. Old id -> new id, so that they keep their history and their followers.
 RENAMED = {
     "ariana-fc": "afc-malmo",
@@ -64,6 +67,18 @@ def divisions_of(entries: List[dict]) -> List[str]:
     return [division for division in MULTIPLIERS if any(e["division"] == division for e in entries)]
 
 
+def division_name(division: str) -> str:
+    """What people call it"""
+    return "Ettan" if division == "Division 1" else division
+
+
+def series_name(team: dict) -> str:
+    """"Allsvenskan", "Ettan Norra" or "Division 2 Norrland" """
+    if team["division"] in ("Allsvenskan", "Superettan", "Division 1"):
+        return team["league_group"]
+    return f"{team['division']} {team['league_group']}"
+
+
 def shirt_address(path: str, *look) -> str:
     """Where shirts.py has the picture. A shirt that looks different has a new address, so a browser can keep it for ever."""
     return f"{path}.webp?v={hashlib.sha1(json.dumps([DRAWING, *look]).encode()).hexdigest()[:8]}"
@@ -71,19 +86,23 @@ def shirt_address(path: str, *look) -> str:
 
 def compute_season(data: dict, multipliers: dict, facts: dict) -> dict:
     """Work out everything that follows from the results of a season: points, ranking and weighted goals. The teams get
-    their shirts too, since the number on the back is the place in the table."""
-    teams, season = [], data["season"]
+    their shirts too, since the number on the back is the place in the table. A team can be called something else than
+    in the results. It is still the same team, since the id comes from the results."""
+    by_name, season = {}, data["season"]
     for team in data["teams"]:
         points = 3 * team["wins"] + team["draws"] - team.get("deducted", 0)
         multiplier = multipliers[team["division"]]
         team_id = make_team_id(team["team_name"])
         known = facts.get(team_id, {})
+        name = known.get("name") or team["team_name"]
         wall = wall_behind(known.get("shirt", UNKNOWN))
-        teams.append({
+        by_name[team["team_name"]] = {
             **team,
             "team_id": team_id,
-            "short_name": known.get("short_name") or short_name(team["team_name"]),
+            "team_name": name,
+            "short_name": known.get("short_name") or short_name(name),
             "town": known.get("town") or None,
+            "county": known.get("county") or team["county"],
             "wall": wall,  # The colour behind the shirt, and what can be read on it
             "wall_text": text_on(wall),
             "matches_played": team["wins"] + team["draws"] + team["losses"],
@@ -91,8 +110,9 @@ def compute_season(data: dict, multipliers: dict, facts: dict) -> dict:
             "points": points,
             "multiplier": multiplier,
             "weighted_points": round(points * multiplier, 1),
-        })
-    teams.sort(key=lambda t: (-t["weighted_points"], -t["goal_difference"], -t["goals_for"], t["team_name"]))
+        }
+    teams = sorted(by_name.values(),
+                   key=lambda t: (-t["weighted_points"], -t["goal_difference"], -t["goals_for"], t["team_name"]))
     short_names = Counter(team["short_name"] for team in teams)
     for rank, team in enumerate(teams, 1):
         team["rank"] = team["display_rank"] = rank
@@ -101,15 +121,17 @@ def compute_season(data: dict, multipliers: dict, facts: dict) -> dict:
         shirt = facts.get(team["team_id"], {}).get("shirt", UNKNOWN)
         team["shirt"] = shirt_address(f"{season}/{team['team_id']}", shirt, rank, team["short_name"])
 
-    players, by_name = [], {team["team_name"]: team for team in teams}
+    players = []
     for player in data["scorers"]:
         multiplier = multipliers[player["division"]]
         # A player who changed clubs has both: "Nordic United/Östers IF". The goals are for the one in this division.
-        clubs = [by_name[name] for name in player["team_name"].split("/") if name in by_name]
+        names = player["team_name"].split("/")
+        clubs = [by_name[name] for name in names if name in by_name]
         club = next((club for club in clubs if club["division"] == player["division"]), clubs[0] if clubs else None)
         players.append({
             "matches": None,  # Unknown, unless the file says otherwise
             **player,
+            "team_name": "/".join(by_name[name]["team_name"] if name in by_name else name for name in names),
             "team_id": club and club["team_id"],
             "season": season,
             "multiplier": multiplier,
@@ -153,14 +175,23 @@ class Content:
 
     def __post_init__(self):
         self.seasons = {
-            season: compute_season(data, self.multipliers, self.facts) for season, data in self.results.items()
+            season: compute_season(data, self.multipliers_for(season), self.facts)
+            for season, data in self.results.items()
         }
         for season, data in self.seasons.items():
             add_last_rank(data["teams"], self.seasons[season - 1]["teams"] if season - 1 in self.seasons else [])
 
+    def multipliers_for(self, season: int) -> dict:
+        """The weights can be changed for all seasons, or from one season and on: {"2027": {"Division 3": 1.2}}"""
+        weights = MULTIPLIERS | self.settings.get("multipliers", {})
+        for first, changed in sorted(self.settings.get("multipliers_from", {}).items()):
+            if int(first) <= season:
+                weights |= changed
+        return weights
+
     @property
-    def multipliers(self) -> dict:
-        return MULTIPLIERS | self.settings.get("multipliers", {})
+    def measuring(self) -> dict:
+        return MEASURING | self.settings.get("measuring", {})
 
     @property
     def facts(self) -> dict:
@@ -235,19 +266,33 @@ def latest_entry(team_id: str) -> Optional[tuple[int, dict]]:
     return None
 
 
+def is_same_club(one: dict, other: dict) -> bool:
+    """A club can have a second team in the ranking"""
+    clubs = [current.facts.get(team["team_id"], {}).get("second_team_of") or team["team_id"] for team in (one, other)]
+    return clubs[0] == clubs[1]
+
+
 def brief(team: dict) -> dict:
     """What it takes to show the shirt of a team, with a link to its page"""
     return {key: team[key] for key in ("team_id", "team_name", "short_name", "rank", "shirt", "wall", "wall_text")}
 
 
 def with_teams(items: List[dict], text_of: Callable[[dict], str]) -> dict:
-    """Which teams in the ranking each headline or blog post is about, and what it takes to show their shirts"""
-    teams = {team["team_id"]: team for team in get_entries("teams", default_season())}
-    names = {name: team_id for team_id, team in teams.items() for name in (
+    """Which teams in the ranking each headline or blog post is about, and what it takes to show their shirts. A post can
+    have a team that somebody has chosen, which is first."""
+    season = default_season()
+    teams = {team["team_id"]: team for team in get_entries("teams", season)}
+    sources = [team["team_name"] for team in current.results[season]["teams"]]
+    names = {name: make_team_id(name) for name in sources}
+    names |= {each["spelling"]: make_team_id(each["name"]) for each in current.settings.get("spellings", [])
+              if make_team_id(each["name"]) in teams}
+    names |= {name: team_id for team_id, team in teams.items() for name in (
         team["team_name"], team["short_name"], *current.facts.get(team_id, {}).get("also", [])
     )}
-    found = [list(dict.fromkeys(team_id for line in text_of(item).split("\n") for team_id in teams_in(line, names)))
-             for item in items]
+    found = [list(dict.fromkeys([
+        *filter(teams.__contains__, [item.get("team")]),
+        *(team_id for line in text_of(item).split("\n") for team_id in teams_in(line, names)),
+    ])) for item in items]
     mentioned = dict.fromkeys(team_id for team_ids in found for team_id in team_ids)
     return {"items": [{**item, "teams": team_ids} for item, team_ids in zip(items, found)],
             "teams": {team_id: brief(teams[team_id]) for team_id in mentioned}}

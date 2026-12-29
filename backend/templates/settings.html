@@ -1,34 +1,42 @@
 {% extends "page.html" %}
+{% from "macros.html" import icon, field, select, switch, stop_box %}
 {% block main %}
-<h1>Inställningar</h1>
-<section class="card narrow">
-  <h2>Så mycket väger serierna</h2>
-  <p>Ett lags poäng gånger seriens vikt ger platsen i maratontabellen. Rankingen räknas om direkt, för alla säsonger.</p>
-  <form method="post" action="/admin/installningar/vikter" data-confirm="Rankingen ändras för alla säsonger. Vill du fortsätta?">
-    <div class="weights">
-      {% for division, weight in weights.items() %}
-      <label>{{ division }}<input type="number" name="{{ division }}" value="{{ weight }}" min="0" max="10" step="0.1" required>{% if weight != standard[division] %}<small>Från början {{ standard[division] }}</small>{% endif %}</label>
+<div class="with-side" id="vikter">
+  <form class="section" method="post" action="/admin/installningar/vikter">
+    <h2>Seriernas vikter</h2>
+    <p class="lead">Poängen gånger vikten blir de viktade poängen.</p>
+    <div class="rows">
+      {% for division in divisions %}
+      <div class="weight"><label for="vikt-{{ loop.index }}"><b>{{ division.name }}</b><small>{{ number(division.teams, "lag", "lag") if division.teams else "Inte med än" }}</small></label>
+        <div class="stepper"><input id="vikt-{{ loop.index }}" name="{{ division.key }}" value="{{ division.weight|decimal }}" inputmode="decimal" autocomplete="off" maxlength="4" required></div></div>
       {% endfor %}
     </div>
-    <button data-busy="Räknar om…">Spara vikterna</button>
+    {{ select("Gäller", "from", [("next", "Från säsongen %d"|format(season + 1)), ("all", "Alla säsonger, även gamla")], "next", "Tabellen för %d räknas med de förra vikterna."|format(season) if is_new_next_year else "") }}
+    <div class="buttons"><button class="button">Spara vikterna</button><button class="button light" type="reset" hidden>Ångra</button></div>
   </form>
-</section>
-<section class="card narrow">
-  <h2>Konton för besökare {{ status(("Öppet", "ok") if accounts_open else ("Stängt", "muted")) }}</h2>
-  {% if accounts_open %}
-  <p>Besökare kan skapa ett konto och följa sina lag.</p>
-  {% else %}
-  <p>Ingen kan skapa ett konto. Innan du öppnar behöver sajten en text om personuppgifter. Be Claude om den.</p>
-  {% endif %}
-  <form method="post" action="/admin/installningar/konton"><button name="allow" value="{{ 'false' if accounts_open else 'true' }}" class="quiet">{{ "Stäng" if accounts_open else "Öppna" }}</button></form>
-</section>
-<section class="card narrow">
-  <h2>Säkerhetskopia</h2>
-  <p>En fil med tabellerna, bloggen, annonserna och inställningarna. Konton, lösenord och annonsernas bilder är inte med.</p>
-  <p><a class="button quiet" href="/admin/installningar/sakerhetskopia">Ladda ner</a></p>
-</section>
-<section class="card narrow">
-  <h2>Nödstopp</h2>
-  <p>Finns på sidan <a href="/admin/automationer">Automationer</a>. Där väljer du också när allt ska köras.</p>
-</section>
+  <aside class="preview" aria-live="polite" hidden></aside>
+</div>
+<script type="application/json" id="tabellen">{{ {"season": season, "teams": table}|tojson }}</script>
+<div class="narrow">
+  <section class="section">
+    <h2>Besökare</h2>
+    <div class="choice"><span>Konton för besökare<small>När det är av kan ingen skapa ett nytt konto. De som finns fungerar. Skriv en text om personuppgifter innan du öppnar.</small></span>{{ switch("/admin/installningar/konton", accounts_open, "Konton för besökare") }}</div>
+    <div class="choice"><span>Fråga om kakor<small>Mätningen laddas först när besökaren har sagt ja. När det är av får ingen frågan, och inga besök räknas.</small></span>{{ switch("/admin/installningar/kakor", measuring.ask, "Fråga om kakor") }}</div>
+  </section>
+  <form class="section" id="matning" method="post" action="/admin/installningar/matning">
+    <h2>Mätning</h2>
+    {{ field("Mät-id från Google Analytics", "google", measuring.google, placeholder="G-", autocomplete="off", maxlength="24") }}
+    {{ field("Pixel-id från Meta", "meta", measuring.meta, "Lämna tomt om ni inte annonserar på Facebook eller Instagram.", inputmode="numeric", autocomplete="off", maxlength="20") }}
+    <div class="buttons"><button class="button">Spara</button></div>
+  </form>
+  <section class="section">
+    <h2>Säkerhetskopia</h2>
+    <p class="lead">En fil med tabeller, texter och inställningar. En kopia sparas också varje natt, i samma databas som resten. Ladda ner en ibland, så finns den om databasen försvinner.</p>
+    <div class="buttons"><a class="button light" href="/admin/installningar/sakerhetskopia" download>Ladda ner</a></div>
+    {% if backups %}
+    <p class="help">Nattens kopior: {% for each in backups %}<a href="/admin/installningar/sakerhetskopia/{{ each._id }}" download>{{ each.saved_at|day }}</a>{% if not loop.last %}, {% endif %}{% endfor %}.</p>
+    {% endif %}
+  </section>
+  <section class="section"><h2>Nödstopp</h2>{{ stop_box(paused) }}</section>
+</div>
 {% endblock %}

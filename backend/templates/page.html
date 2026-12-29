@@ -1,71 +1,46 @@
 {# The frame around every page for somebody who is logged in #}
-{% from "macros.html" import icon, logo, status, run_row, change_row %}
+{% from "macros.html" import icon, logo, todo_box, count %}
 <!DOCTYPE html>
 <html lang="sv">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="color-scheme" content="light dark">
 <title>{% if todos %}({{ todos|length }}) {% endif %}{{ title }} · Fotbollsliv</title>
 <link rel="icon" href="/favicon.ico">
 <link rel="stylesheet" href="/admin/static/admin.css?v={{ VERSION }}">
+{% block scripts %}{% endblock %}
 <script src="/admin/static/admin.js?v={{ VERSION }}" defer></script>
 </head>
-<body>
-<a class="skip" href="#innehall">Till innehållet</a>
-<aside class="side" id="meny">
-  <a class="logo" href="/admin">{{ logo() }}</a>
-  <a class="close" href="#innehall" aria-label="Stäng menyn">{{ icon("close") }}</a>
-  <nav aria-label="Meny">
+<body class="panel">
+<a class="skip" href="#innehall">Hoppa till innehållet</a>
+<header class="topbar"><a class="logo" href="/admin" aria-label="Fotbollsliv, till översikten">{{ logo() }}</a>{{ todo_box(todos) }}</header>
+<aside class="side">
+  <a class="logo" href="/admin" aria-label="Fotbollsliv, till översikten">{{ logo() }}</a>
+  <nav aria-label="Panelen">
     {% for heading, items in menu %}
-    <h2>{{ heading }}</h2>
-    <ul>
+    {% if heading %}<p id="meny-{{ loop.index }}">{{ heading }}</p>{% endif %}
+    <ul{% if heading %} aria-labelledby="meny-{{ loop.index }}"{% endif %}>
       {% for name, url, symbol in items %}
-      <li><a href="{{ url }}"{% if name == area %} aria-current="page"{% endif %}>{{ icon(symbol) }}<span>{{ name }}</span>
-        {% if counts[name] %}<b class="count">{{ counts[name] }}</b>{% endif %}</a></li>
+      <li><a href="{{ url }}"{% if name == area %} aria-current="page"{% endif %}>{{ icon(symbol) }}{{ name }}{{ count(counts[name], "väntar") }}</a></li>
       {% endfor %}
     </ul>
     {% endfor %}
   </nav>
-  <div class="me">
-    <a href="/admin/konto"><span class="initial">{{ user.name[0]|upper }}</span>
-      <span><strong>{{ user.name }}</strong><small>{{ ROLES[user.role] }}</small></span></a>
-    <form method="post" action="/admin/logga-ut"><button class="icon-button" aria-label="Logga ut">{{ icon("logout") }}</button></form>
-  </div>
+  <div class="me"><div>
+    <a href="/admin/konto"{% if area == "Ditt konto" %} aria-current="page"{% endif %}>Ditt konto</a>
+    <form method="post" action="/admin/logga-ut"><button>Logga ut</button></form>
+  </div></div>
 </aside>
-
-<div class="page">
-  <header class="top">
-    <a class="logo" href="/admin">{{ logo() }}</a>
-    <details class="todos">
-      <summary>Att göra <b class="count{% if not todos %} none{% endif %}">{{ todos|length }}</b></summary>
-      <div>
-        <h2>Väntar på dig</h2>
-        {% if todos %}
-        <ol class="todo-list">
-          {% for todo in todos %}
-          <li><a href="{{ todo.url }}"><b>{{ loop.index }}</b><span>{{ todo.title }}<small>{{ todo.area }}</small></span></a></li>
-          {% endfor %}
-        </ol>
-        <p class="muted">En rad försvinner när det är gjort.</p>
-        {% else %}
-        <p class="muted">Inget just nu. Resten sköter sig självt.</p>
-        {% endif %}
-      </div>
-    </details>
-  </header>
-  <main id="innehall" tabindex="-1">
-    {% if message %}<p class="message" role="status">{{ message }}</p>{% endif %}
-    {% block main %}{% endblock %}
-  </main>
-</div>
-
-<nav class="bottom" aria-label="Genvägar">
-  {% for name, label, url, symbol in [("Översikt", "Hem", "/admin", "home"), ("Godkännanden", "Godkänn", "/admin/godkannanden", "check"),
-    ("Tabeller", "Tabeller", "/admin/tabeller", "table"), ("Automationer", "Automatik", "/admin/automationer", "bolt")] %}
-  <a href="{{ url }}"{% if name == area %} aria-current="page"{% endif %}>{{ icon(symbol) }}{% if counts[name] %}<b class="count">{{ counts[name] }}</b>{% endif %}<span>{{ label }}</span></a>
+<main class="content" id="innehall" tabindex="-1">
+  {% if message %}<p class="notice" role="status">{{ message }}</p>{% endif %}
+  {% if back %}<a class="back" href="{{ back[1] }}">{{ icon("back", 2.4) }}{{ back[0] }}</a>{% endif %}
+  <div class="page-head"><div><h1>{{ title }}</h1>{% block under %}{% endblock %}</div>{% block action %}{{ todo_box(todos) }}{% endblock %}</div>
+  {% block main %}{% endblock %}
+</main>
+<nav class="bottom" aria-label="Panelen">
+  {% for name, url, symbol, where in bottom %}
+  <a href="{{ url }}"{% if where == area or loop.last and area not in bottom|map(attribute=3) %} aria-current="page"{% endif %}>{{ icon(symbol) }}{{ name }}{{ count(counts[where], "väntar") }}</a>
   {% endfor %}
-  <a href="#meny">{{ icon("more") }}<span>Mer</span></a>
 </nav>
 </body>
 </html>

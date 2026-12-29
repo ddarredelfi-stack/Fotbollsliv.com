@@ -403,7 +403,7 @@ class TestTables:
         wikipedia.deducted = {"AIK": 1}
         wikipedia.write("Allsvenskan")
         run("tabeller")
-        call(automation.edit_team, db, NEW_SEASON, "AIK", "AIK Fotboll", "Stockholm", "Anna")
+        call(automation.same_team, db, "AIK", "AIK Fotboll", "Anna")
         call(automation.decide, db, self.approvals(call, db)[0]["_id"], True, "Anna")
         points = self.points(api_client)
         assert (points["AIK Fotboll"], "AIK" in points) == (0.0, False)
@@ -424,25 +424,34 @@ class TestTables:
         assert run("tabeller")["status"] == "ok"
         assert self.points(api_client)["AIK"] == 21.0
 
-    def test_a_team_that_is_corrected_in_the_panel(self, api_client, wikipedia, run, call, db):
-        """It keeps its name and county the next time, whatever Wikipedia says"""
+    def test_what_somebody_has_chosen_in_the_panel(self, api_client, wikipedia, run, call, db):
+        """A team keeps its name and county the next time, whatever Wikipedia says"""
         run("tabeller")
-        call(automation.edit_team, db, NEW_SEASON, "Örebro SK", "ÖSK", "Närke", "Anna")
-        call(automation.edit_team, db, NEW_SEASON, "ÖSK", "ÖSK Fotboll", "Örebro", "Anna")
+        chosen = {"name": "ÖSK", "county": "Närke"}
+        call(db["settings"].update_one, {"_id": "site"}, {"$set": {"facts.orebro-sk": chosen}})
+        wikipedia.play("Örebro SK", "GIF Sundsvall", 1, 0)
+        assert run("tabeller")["status"] == "ok"
+        team, = [t for t in content.get_entries("teams", NEW_SEASON) if t["team_id"] == "orebro-sk"]
+        assert (team["team_name"], team["county"], team["weighted_points"]) == ("ÖSK", "Närke", 10.0)
+        assert "ÖSK" in {player["team_name"] for player in content.get_entries("players", NEW_SEASON)}
+
+    def test_a_team_that_is_written_in_another_way(self, api_client, wikipedia, run, call, db):
+        """It is the same team the next time too"""
+        run("tabeller")
+        call(automation.same_team, db, "Örebro SK", "ÖSK Fotboll", "Anna")
         assert run("tabeller")["summary"] == "Inget nytt sedan förra gången."
         wikipedia.play("Örebro SK", "GIF Sundsvall", 1, 0)
         assert run("tabeller")["status"] == "ok"
-        assert self.points(api_client)["ÖSK Fotboll"] == 10.0
-        team, = [t for t in content.get_entries("teams", NEW_SEASON) if t["team_name"] == "ÖSK Fotboll"]
-        assert team["county"] == "Örebro"
+        points = self.points(api_client)
+        assert (points["ÖSK Fotboll"], "Örebro SK" in points) == (10.0, False)
         assert "ÖSK Fotboll" in {player["team_name"] for player in content.get_entries("players", NEW_SEASON)}
 
     def test_a_team_that_is_written_in_two_ways(self, api_client, wikipedia, run, call, db):
         """When its name is corrected, both of them lead to the new name"""
         run("tabeller")
-        call(automation.edit_team, db, NEW_SEASON, "ÖSK", "Örebro SK", "Örebro", "Anna")  # As in the top scorers, perhaps
-        call(automation.edit_team, db, NEW_SEASON, "Örebro SK", "ÖSK Fotboll", "Örebro", "Anna")
-        names = {team["wikipedia"]: team["name"] for team in content.current.settings["teams"]}
+        call(automation.same_team, db, "ÖSK", "Örebro SK", "Anna")  # As in the top scorers, perhaps
+        call(automation.same_team, db, "Örebro SK", "ÖSK Fotboll", "Anna")
+        names = {each["spelling"]: each["name"] for each in content.current.settings["spellings"]}
         assert names == {"ÖSK": "ÖSK Fotboll", "Örebro SK": "ÖSK Fotboll"}
         assert run("tabeller")["summary"] == "Inget nytt sedan förra gången."
         assert "Örebro SK" not in self.points(api_client)
@@ -452,7 +461,7 @@ class TestTables:
         run("tabeller")
         call(db["users"].insert_one, {"_id": "anna@example.com", "followed_teams": ["gais", "orebro-sk"]})
         call(db["push_tokens"].insert_one, {"_id": "phone", "team_ids": ["orebro-sk", "osk-fotboll"]})
-        call(automation.edit_team, db, NEW_SEASON, "Örebro SK", "ÖSK Fotboll", "Örebro", "Anna")
+        call(automation.same_team, db, "Örebro SK", "ÖSK Fotboll", "Anna")
         assert call(db["users"].find_one, {})["followed_teams"] == ["gais", "osk-fotboll"]
         assert call(db["push_tokens"].find_one, {})["team_ids"] == ["osk-fotboll"]
 

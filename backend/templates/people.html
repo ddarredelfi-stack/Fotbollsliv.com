@@ -1,40 +1,50 @@
 {% extends "page.html" %}
+{% from "macros.html" import icon, field, select %}
 {% block main %}
-<h1>Användare</h1>
-<section class="card">
-  <h2>Har tillgång till panelen</h2>
-  <ul class="rows">
-    {% for person in team %}
-    <li><div><p class="row-title">{{ person.name }}</p><p class="muted">{{ person._id }}</p></div>{{ status((ROLES[person.role], "ok" if person.role == "owner" else "neutral")) }}
-      {% if person._id != user._id %}<form method="post" action="/admin/anvandare/ta-bort" data-confirm="Vill du ta bort {{ person.name }} från panelen?"><button name="email" value="{{ person._id }}" class="quiet small">Ta bort</button></form>{% endif %}</li>
-    {% endfor %}
-  </ul>
-  <details class="more">
-    <summary>Lägg till någon, eller ge ett nytt lösenord</summary>
-    <form method="post" action="/admin/anvandare">
-      <div class="pair">
-        <label>Namn<input name="name" maxlength="100" autocomplete="off" required></label>
-        <label>E-post<input type="email" name="email" maxlength="254" autocomplete="off" required></label>
-        <label>Lösenord<input type="password" name="password" minlength="{{ min_length }}" maxlength="200" autocomplete="new-password" required><small>Minst {{ min_length }} tecken. Personen kan byta det själv.</small></label>
-        <label>Roll<select name="role"><option value="editor">Redaktör: allt utom användare och inställningar</option><option value="owner">Ägare: allt</option></select></label>
-      </div>
-      <button data-busy="Sparar…">Spara</button>
-    </form>
-  </details>
-</section>
-<section class="card">
-  <h2>Konton på sajten</h2>
-  <p>{{ number(accounts, "konto", "konton") }} totalt. Sök här om någon vill få sitt konto borttaget.</p>
-  <form method="get" action="/admin/anvandare" class="inline"><label class="search">E-post<input type="search" name="q" value="{{ q }}"></label><button class="quiet">Sök</button></form>
-  {% if q %}
-  <ul class="rows">
-    {% for person in found %}
-    <li><div><p class="row-title">{{ person._id }}</p><p class="muted">{{ person.name }} · sedan {{ person.created_at[:10] }}</p></div>
-      {% if person._id != user._id %}<form method="post" action="/admin/anvandare/ta-bort" data-confirm="Vill du ta bort kontot {{ person._id }} för alltid?"><input type="hidden" name="account" value="true"><button name="email" value="{{ person._id }}" class="danger small">Ta bort kontot</button></form>{% endif %}</li>
-    {% else %}
-    <li class="muted">Inget konto har den adressen.</li>
-    {% endfor %}
-  </ul>
-  {% endif %}
-</section>
+{% if made %}
+<div class="stop" role="status">
+  <div><b>Nytt lösenord till {{ made.name }}</b><p>Skicka det till {{ made.email }}. Det visas bara nu, och går sedan inte att se igen.</p></div>
+  <output class="password">{{ made.password }}</output>
+</div>
+{% endif %}
+<div class="with-side">
+  <div class="section">
+    <h2>Kan logga in i panelen</h2>
+    <ul class="rows">
+      {% for person in team %}
+      <li class="row"><span class="text"><b>{{ person.name }}</b><small>{{ person._id }}. {{ "Får göra allt." if person.role == "owner" else "Får göra allt utom att ändra användare och inställningar." }}{% if person._id == user._id %} Det är du.{% endif %}</small></span>
+        {% if person._id != user._id %}
+        <form method="post" action="/admin/anvandare/losenord"><input type="hidden" name="email" value="{{ person._id }}"><button class="link" data-confirm="Ska {{ person.name }} få ett nytt lösenord? Det gamla slutar fungera.">Nytt lösenord</button></form>
+        <form method="post" action="/admin/anvandare/ta-bort"><input type="hidden" name="email" value="{{ person._id }}"><button class="link" data-confirm="Ska {{ person.name }} inte längre kunna logga in i panelen?">Ta bort<span class="spoken"> {{ person.name }}</span></button></form>
+        {% endif %}</li>
+      {% endfor %}
+    </ul>
+    <section class="section">
+      <h2>Besökarnas konton</h2>
+      {% if accounts %}
+      <form method="get" action="/admin/anvandare">
+        {{ field("Sök på e-post, bland %s"|format(number(accounts, "konto", "konton")), "q", q, type="search", autocomplete="off") }}
+        <div class="buttons"><button class="button light">{{ icon("search", 2.4) }}Sök</button></div>
+      </form>
+      {% if found %}
+      <ul class="rows">
+        {% for person in found %}
+        <li class="row"><span class="text"><b>{{ person._id }}</b><small>{{ person.name }}</small></span>
+          <form method="post" action="/admin/anvandare/ta-bort"><input type="hidden" name="email" value="{{ person._id }}"><input type="hidden" name="account" value="true"><button class="link" data-confirm="Ska kontot {{ person._id }} tas bort helt? Det går inte att ångra.">Ta bort<span class="spoken"> {{ person._id }}</span></button></form></li>
+        {% endfor %}
+      </ul>
+      {% elif q %}<p class="empty">Inget konto har den e-posten.</p>{% endif %}
+      {% else %}
+      <p class="empty">Inga konton än. När någon skapar ett konto kan du söka upp det här och ta bort det om personen ber om det.</p>
+      {% endif %}
+    </section>
+  </div>
+  <form method="post" action="/admin/anvandare">
+    <h2>Lägg till någon</h2>
+    {{ field("Namn", "name", maxlength="60", autocomplete="off", required="") }}
+    {{ field("E-post", "email", type="email", maxlength="254", autocomplete="off", required="") }}
+    {{ select("Roll", "role", [("editor", "Redaktör"), ("owner", "Ägare")], "editor", "Finns personen redan får hen den här rollen och ett nytt lösenord.") }}
+    <div class="buttons"><button class="button">Skapa ett lösenord</button></div>
+  </form>
+</div>
 {% endblock %}

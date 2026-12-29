@@ -1,48 +1,34 @@
 {% extends "page.html" %}
+{% from "macros.html" import icon, status, shirt %}
 {% block main %}
-<p class="back"><a href="/admin/tabeller">Tabeller</a></p>
-<h1>Säsongen {{ season }}</h1>
-<p class="lead">{{ number(teams|length, "lag", "lag") }}, {{ matches|thousands }} spelade matcher och {{ number(players|length, "målskytt", "målskyttar") }}.
-  {% if results.updated_at is defined %}Ändrad {{ results.updated_at|when }} av {{ results.updated_by }}.{% endif %}</p>
-{% for what, missing_teams in missing.items() if missing_teams %}
-<section class="card alert">
-  <h2>{{ what }} saknas för {{ number(missing_teams|length, "lag", "lag") }}</h2>
-  <p>{% if what == "Län" %}Wikipedia har inte länen för alla serier. Välj länet en gång, sedan kommer sajten ihåg det.
-    {%- else %}Tröjan är grå tills du har valt lagets färger. Välj dem en gång, sedan kommer sajten ihåg det.{% endif %}</p>
-  <ul class="rows">
-    {% for team in missing_teams %}
-    <li><a href="/admin/tabeller/{{ season }}/lag/{{ team.team_id }}"><div><p class="row-title">{{ team.team_name }}</p><p class="muted">{{ team.league_group }}</p></div>{{ icon("arrow") }}</a></li>
+<div class="tools" hidden>
+  <label class="search-field">{{ icon("search", 2.4) }}<input type="search" id="sok" autocomplete="off" placeholder="Sök lag" aria-label="Sök lag"></label>
+  <select class="select" id="serie" aria-label="Serie"><option value="">Alla serier</option>{% for name in series %}<option>{{ name }}</option>{% endfor %}</select>
+</div>
+<div class="scroll"><table class="table" id="tabell">
+  <thead><tr><th>Plats</th><th class="left">Lag</th><th class="left">Serie</th><th><abbr title="Spelade matcher">S</abbr></th><th><abbr title="Vunna">V</abbr></th><th><abbr title="Oavgjorda">O</abbr></th><th><abbr title="Förlorade">F</abbr></th><th>Mål</th><th><abbr title="Poäng">P</abbr></th><th>Viktat</th></tr></thead>
+  <tbody>
+    {% for team in teams %}
+    <tr data-words="{{ team.words }}" data-series="{{ team.series }}"><td>{{ team.rank }}</td><td class="left"><a class="team-cell" href="/admin/lag/{{ team.team_id }}">{{ shirt(team.shirt) }}{{ team.team_name }}</a></td><td class="left muted">{{ team.series }}</td><td>{{ team.matches_played }}</td><td>{{ team.wins }}</td><td>{{ team.draws }}</td><td>{{ team.losses }}</td><td>{{ team.goals_for }}–{{ team.goals_against }}</td><td>{{ team.points }}</td><td><b>{{ team.weighted_points|decimal }}</b></td></tr>
     {% endfor %}
-  </ul>
-</section>
-{% endfor %}
-<section class="card">
-  <h2>Lagen</h2>
-  <label class="search">Sök<input type="search" data-filter="#lagen" placeholder="Lag, län eller serie"></label>
-  <div id="lagen">
-    {% for division, division_teams in divisions.items() %}
-    <h3>{{ division }}</h3>
-    <div class="scroll"><table class="numbers">
-      <thead><tr><th>Lag</th><th>Plats</th><th>S</th><th>V</th><th>O</th><th>F</th><th>Mål</th><th>P</th><th>Viktat</th></tr></thead>
-      <tbody>
-        {% for team in division_teams %}
-        <tr><td><a href="/admin/tabeller/{{ season }}/lag/{{ team.team_id }}">{{ team.team_name }}</a><small>{{ team.county or "Län saknas" }}{% if team.league_group != division %} · {{ team.league_group }}{% endif %}</small></td>
-          <td>{{ team.rank }}</td><td>{{ team.matches_played }}</td><td>{{ team.wins }}</td><td>{{ team.draws }}</td><td>{{ team.losses }}</td><td>{{ team.goals_for }}–{{ team.goals_against }}</td><td>{{ team.points }}</td><td>{{ team.weighted_points }}</td></tr>
-        {% endfor %}
-      </tbody>
-    </table></div>
-    {% endfor %}
-  </div>
-</section>
-<section class="card">
+  </tbody>
+</table></div>
+<p class="empty" id="inget" hidden>Inget lag heter så.</p>
+<div class="buttons" id="mer" hidden><button class="button light" type="button">Visa alla {{ teams|length }}</button></div>
+<p class="help">Källa: {% for url in current.source %}<a href="{{ url }}" target="_blank" rel="noopener">{{ url.split("/")[-1]|replace("_", " ")|urldecode }}</a>{% if not loop.last %}, {% endif %}{% endfor %}.</p>
+<section class="section narrow">
   <h2>Äldre versioner</h2>
+  <p class="lead">De tio senaste sparas. Går du tillbaka kan du ändra dig igen.</p>
   <ul class="rows">
+    <li class="row"><span class="text">{{ made(current) }}</span>{{ status(("På sajten", "ok", "check")) }}</li>
     {% for version in versions %}
-    <li><div><p class="row-title">Som det var före {{ version.replaced_at|when }}</p><p class="muted">Då ändrat av {{ version.replaced_by }}: {{ version.what }}</p></div>
-      <form method="post" action="/admin/tabeller/{{ season }}/tillbaka/{{ version._id }}" data-confirm="Vill du gå tillbaka till hur tabellerna såg ut före {{ version.replaced_at|when }}?"><button class="quiet small" data-busy="Ändrar…">Gå tillbaka</button></form></li>
-    {% else %}
-    <li class="muted">Det finns ingen äldre version. De tio senaste sparas.</li>
+    <li class="row"><span class="text">{{ made(version) }}</span>
+      <form method="post" action="/admin/tabeller/{{ season }}/tillbaka/{{ version._id }}"><button class="link" data-confirm="Ska sajten visa den här versionen av tabellerna för {{ season }}?">Gå tillbaka</button></form></li>
     {% endfor %}
   </ul>
 </section>
 {% endblock %}
+{% macro made(version) %}
+{% if version.updated_at is defined and version.updated_at %}<b>{{ version.updated_at|when|capital }}</b><small>{{ version.what|capital }}{{ "" if version.what.endswith(".") else "." }} {{ version.updated_by }}</small>
+{% else %}<b>Från början</b><small>Så som säsongen lades in.</small>{% endif %}
+{% endmacro %}

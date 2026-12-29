@@ -2,7 +2,7 @@ import { Slot, usePathname } from 'expo-router';
 import React, { useEffect, useLayoutEffect, useRef } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { useAuth } from '../lib/auth';
-import { askAgain } from '../lib/consent';
+import { askAgain, useConsent, useMeasuring } from '../lib/consent';
 import { CHANNELS, MENU } from '../lib/navigation';
 import { colors, css, text } from '../lib/theme';
 import { Consent } from './Consent';
@@ -54,10 +54,14 @@ function useScrollPosition(path: string) {
   }, [path]);
 }
 
+/** Not needed when the owner has turned off the question */
+const COOKIES: [string, PressProps] = ['Kakor', { onPress: askAgain, testID: 'cookies-btn' }];
+
 /** What is around the pages on the site. The apps have Frame.tsx. */
 export function Frame() {
   const path = usePathname();
   const { user } = useAuth();
+  const measuring = useMeasuring(useConsent());
   useScrollPosition(path);
   const current = (href: string) => ({ 'aria-current': href === path ? 'page' : undefined });
   const account = user ? 'Ditt konto' : 'Logga in';
@@ -116,7 +120,7 @@ export function Frame() {
             title="Fotbollsliv"
             links={[
               ['Så räknar vi', { href: '/om' }], ['Kontakt', { href: '/kontakt' }], ['Annonsera', { href: '/kontakt' }],
-              ['Kakor', { onPress: askAgain, testID: 'cookies-btn' }], [account, { href: '/login' }],
+              ...(measuring?.ask === false ? [] : [COOKIES]), [account, { href: '/login' }],
             ]}
           />
           <Links title="Följ oss" links={CHANNELS.map(({ title, href }): [string, PressProps] => [title, { href }])} />

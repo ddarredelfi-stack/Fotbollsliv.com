@@ -1,7 +1,9 @@
 {% extends "simple.html" %}
 {% block title %}{{ title }}{% endblock %}
 {% block main %}
-<h1>{{ title }}</h1>
-<p>{{ text }}</p>
-<p><a class="button" href="/admin">{{ "Försök igen" if status_code == 503 else "Till översikten" }}</a> <a class="button quiet" href="/">Till sajten</a></p>
+<section>
+  <h1>{{ title }}</h1>
+  <p>{{ text }}</p>
+  <a class="button" href="/admin">{{ "Försök igen" if status_code == 503 else "Till översikten" }}</a>
+</section>
 {% endblock %}

@@ -12,11 +12,13 @@ import pytest
 import accounts
 import admin
 import admin_content
+import admin_teams
 import automation
 import colors
 import content
 import database
 import server
+import swedish
 from conftest import NEW_SEASON, PLAYED_SEASON
 
 CODE = "a-long-code-for-the-tests"
@@ -40,27 +42,44 @@ class Fields(HTMLParser):
 
     def handle_starttag(self, tag, attributes):
         attributes = dict(attributes)
-        if tag == "input" and (attributes.get("type") != "checkbox" or "checked" in attributes):
-            self.values[attributes["name"]] = attributes.get("value") or ""
-        elif tag in ("select", "textarea"):
-            self.field, self.is_text = attributes["name"], tag == "textarea"
-            self.values[self.field] = ""
-        elif tag == "option" and self.field and "selected" in attributes:
-            self.values[self.field], self.is_text = attributes.get("value", ""), "value" not in attributes
+        name, value = attributes.get("name"), attributes.get("value") or ""
+        if tag == "option":
+            if self.field and ("selected" in attributes or self.field not in self.values):  # The first one is chosen
+                self.values[self.field] = value
+        elif not name or "form" in attributes:  # It belongs to another form
+            return
+        elif tag == "input" and (attributes.get("type") not in ("checkbox", "radio") or "checked" in attributes):
+            self.values[name] = value
+        elif tag == "select":
+            self.field = name
+        elif tag == "textarea":
+            self.field, self.is_text, self.values[name] = name, True, ""
 
     def handle_data(self, data):
         if self.is_text:
             self.values[self.field] += data
 
     def handle_endtag(self, tag):
-        self.is_text = False
         if tag in ("select", "textarea"):
-            self.field = None
+            self.field, self.is_text = None, False
 
 
-def form_on(page: str) -> dict:
+def form_on(response) -> dict:
     """What a browser sends from the first form on a page when nobody has changed anything in it"""
-    return Fields(re.search(r"<main.*?<form[^>]*>(.*?)</form>", page, re.DOTALL)[1]).values
+    return Fields(re.search(r"<main.*?<form[^>]*>(.*?)</form>", response.text, re.DOTALL)[1]).values
+
+
+def made_password(response) -> str:
+    """A new one is shown once, on the page that comes when it has been made"""
+    return re.search(r"\b[a-z2-9]{4}(-[a-z2-9]{4}){3}\b", text(response))[0]
+
+
+def play_as(call, db, name, **changes):
+    """Change the results of a team in the season that is shown"""
+    results = automation.only_results(content.current.results[PLAYED_SEASON])
+    teams = [team | changes if team["team_name"] == name else team for team in results["teams"]]
+    assert teams != results["teams"]
+    call(automation.save_season, db, {**results, "teams": teams}, "Automatiken", "ett test")
 
 
 @pytest.fixture
@@ -106,7 +125,8 @@ def pages(router, method):
             yield re.sub(r"{season}", str(PLAYED_SEASON), re.sub(r"{(?!season)\w+}", "x", route.path)), route
 
 
-ALL_PAGES = [(method, path, route) for method in ("GET", "POST") for router in (admin.router, admin_content.router)
+ALL_PAGES = [(method, path, route) for method in ("GET", "POST")
+             for router in (admin.router, admin_teams.router, admin_content.router)
              for path, route in pages(router, method)]
 
 
@@ -214,8 +234,7 @@ class TestAccess:
             assert "script-src 'self'" in headers["content-security-policy"]
 
     def test_unknown_pages(self, owner):
-        for path in ("finns-inte", "automationer/x", "tabeller/1900", f"tabeller/{PLAYED_SEASON}/lag/x", "blogg/x",
-                     "annonser/x"):
+        for path in ("finns-inte", "automationer/x", "tabeller/1900", "lag/x", "blogg/x", "annonser/x"):
             response = owner.get(f"/admin/{path}")
             assert (response.status_code, "finns inte" in text(response)) == (404, True), path
 
@@ -231,7 +250,7 @@ class TestStart:
     def test_the_first_owner(self, browser):
         response = browser.post("/admin/start", data=self.FORM)
         assert response.url.path == "/admin"
-        assert "Hej, Olga" in text(response)
+        assert text(response).startswith("Lördag 10 april Vecka 14.")
 
     def test_the_code_works_once(self, browser):
         browser.post("/admin/start", data=self.FORM)
@@ -269,16 +288,32 @@ class TestStart:
 class TestPeople:
 
     def test_add_and_remove_an_editor(self, owner, visitor, call, db):
-        """An account from the app gets a new password, since we do not know whose it is"""
-        form = {"name": "Vera", "email": VISITOR, "password": "ett annat lösenord", "role": "editor"}
-        assert "Vera kan logga in" in text(owner.post("/admin/anvandare", data=form))
+        """An account from the app gets a new password, since we do not know whose it is. It is shown once."""
+        page = owner.post("/admin/anvandare", data={"name": "Vera", "email": VISITOR, "role": "editor"})
+        password = made_password(page)
+        assert "Nytt lösenord till Vera" in text(page)
+        assert password not in owner.get("/admin/anvandare").text + owner.get("/admin/logg").text
         assert call(db["users"].find_one, {"_id": VISITOR})["role"] == "editor"
         assert owner.get("/api/auth/me", headers={"X-Session-Token": visitor}).status_code == 401
 
         assert "Vera har inte längre tillgång" in text(owner.post("/admin/anvandare/ta-bort", data={"email": VISITOR}))
         owner.cookies.clear()
-        login = {"email": VISITOR, "password": "ett annat lösenord"}
-        assert owner.post("/admin/logga-in", data=login).status_code == 403
+        assert owner.post("/admin/logga-in", data={"email": VISITOR, "password": password}).status_code == 403
+
+    def test_give_an_editor_a_new_password(self, owner, call, db):
+        call(admin.set_panel_user, db, "Edda", EDITOR, PASSWORD, "editor")
+        new = made_password(owner.post("/admin/anvandare/losenord", data={"email": EDITOR}))
+        assert call(db["users"].find_one, {"_id": EDITOR})["role"] == "editor"
+        owner.cookies.clear()
+        for password, status in ((PASSWORD, 401), (new, 200)):
+            assert owner.post("/admin/logga-in", data={"email": EDITOR, "password": password}).status_code == status
+
+    def test_whose_password_the_owner_cannot_change_there(self, owner, visitor):
+        """Their own is on another page, where they need the old one. Visitors choose theirs."""
+        for email, problem in ((OWNER, "Ditt eget lösenord byter du under Ditt konto."),
+                               (VISITOR, "Personen har inte längre tillgång till panelen.")):
+            assert problem in text(owner.post("/admin/anvandare/losenord", data={"email": email}))
+        assert owner.get("/api/auth/me", headers={"X-Session-Token": visitor}).status_code == 200
 
     def test_remove_an_account(self, owner, visitor, call, db):
         """For a visitor who asks for it"""
@@ -290,64 +325,81 @@ class TestPeople:
 
     def test_there_is_always_an_owner(self, owner, call, db):
         owner.post("/admin/anvandare/ta-bort", data={"email": OWNER, "account": "true"})
-        owner.post("/admin/anvandare", data={"name": "O", "email": OWNER, "password": PASSWORD, "role": "editor"})
+        owner.post("/admin/anvandare", data={"name": "O", "email": OWNER, "role": "editor"})
         assert call(db["users"].find_one, {"_id": OWNER})["role"] == "owner"
 
     def test_change_password(self, owner, call, db):
         """Everybody else who is logged in with the old one is logged out"""
-        copy = owner.cookies[admin.COOKIE]
-        response = owner.post("/admin/konto", data={"old": "fel", "new": "mitt nya lösenord"})
-        assert "Det nuvarande lösenordet stämmer inte" in text(response)
-        assert owner.post("/admin/konto", data={"old": PASSWORD, "new": "mitt nya lösenord"}).url.path == "/admin"
+        copy, new = owner.cookies[admin.COOKIE], "mitt nya lösenord"
+        response = owner.post("/admin/konto", data={"old": "fel", "new": new})
+        assert "Det nuvarande lösenordet stämmer inte." in text(response)
+        response = owner.post("/admin/konto", data={"old": PASSWORD, "new": new})
+        assert (response.url.path, "Lösenordet är bytt." in text(response)) == ("/admin/konto", True)
         owner.cookies.clear()
         owner.cookies.set(admin.COOKIE, copy, path="/admin")
         assert owner.get("/admin").url.path == "/admin/logga-in"
-        login = {"email": OWNER, "password": "mitt nya lösenord"}
-        assert owner.post("/admin/logga-in", data=login).url.path == "/admin"
+        assert owner.post("/admin/logga-in", data={"email": OWNER, "password": new}).url.path == "/admin"
+
+    def test_what_an_editor_sees(self, log_in):
+        """Not the pages that they cannot open"""
+        editor = log_in(EDITOR, "Edda", "editor")
+        for path in ("/admin", "/admin/mer"):
+            assert "/admin/lag" in editor.get(path).text and "/admin/logg" in editor.get(path).text
+            assert not re.search(r'href="/admin/(anvandare|installningar)', editor.get(path).text)
 
 
 # --- What somebody has to do ---
 
+@pytest.fixture
+def known(owner, call, db, tick, monkeypatch):
+    """A morning when everything has just run, and we know all that we need about the teams"""
+    content.current.results.pop(NEW_SEASON)
+    teams = content.get_entries("teams", PLAYED_SEASON)
+    facts = {team["team_id"]: {"shirt": colors.shirt_in("#0000ff", "#ffffff"), "second_team_of": ""} for team in teams}
+    monkeypatch.setattr(content, "FACTS", facts)
+    monkeypatch.setattr(admin_teams, "FACTS", facts)
+    checked = sorted({f"{PLAYED_SEASON} {content.series_name(team)}" for team in teams})
+    call(db["settings"].update_one, {"_id": "site"}, {"$set": {"checked_tables": checked}}, True)
+    tick()
+    return facts
+
+
+@pytest.fixture
+def todos(known, owner, call, db):
+    """The list of what to do. The button on every page and the numbers in the menu must say the same."""
+    def read():
+        page, found = owner.get("/admin/logg").text, call(admin.find_todos, db)
+        button = re.findall(r'<li><a href="(.*?)">(.*?)</a>', re.search(r"<header.*?</header>", page, re.DOTALL)[0])
+        assert [(url, html.unescape(title)) for url, title in button] == [(todo.url, todo.title) for todo in found]
+        menu = re.search(r"<aside.*?</aside>", page, re.DOTALL)[0]
+        assert sum(map(int, re.findall(r'aria-hidden="true">(\d+)<', menu))) == sum(todo.count for todo in found)
+        return [(todo.url, todo.title, todo.area) for todo in found]
+    return read
+
+
 class TestTodo:
-
-    @pytest.fixture
-    def todos(self, owner, tick, monkeypatch):
-        """The list, on a morning when everything has just run"""
-        content.current.results.pop(NEW_SEASON)
-        shirt = colors.shirt_in("#0000ff", "#ffffff")
-        everybody = {team["team_id"]: {"shirt": shirt} for team in content.get_entries("teams", PLAYED_SEASON)}
-        monkeypatch.setattr(content, "FACTS", everybody)
-        monkeypatch.setattr(admin_content, "FACTS", everybody)
-        tick()
-
-        def read():
-            page = owner.get("/admin").text
-            lines = re.search(r'<ol class="todo-list">(.*?)</ol>', page, re.DOTALL)
-            found = re.findall(r'<a href="(.*?)"><b>\d+</b><span>(.*?)<small>(.*?)</small>', lines[1]) if lines else []
-            # The menu must say the same as the list
-            counts = re.findall(r"<span>([^<]*)</span>\s*<b class=\"count\">(\d+)</b>", page)
-            assert sum(int(count) for _, count in counts) == len(found)
-            return [(url, html.unescape(title), area) for url, title, area in found]
-        return read
 
     def test_nothing_to_do(self, owner, todos):
         assert todos() == []
-        assert "Inget väntar på dig. Allt sköter sig självt." in text(owner.get("/admin"))
+        assert "Inget väntar på dig Resten sköter sig självt." in text(owner.get("/admin"))
+        assert "Inget att göra" in owner.get("/admin/logg").text
+        assert "Alla fem automationer går." in text(owner.get("/admin"))
 
-    def test_the_schedule_has_stopped(self, todos, clock, tick):
+    def test_the_schedule_has_stopped(self, owner, todos, clock, tick):
         clock.shift(timedelta(minutes=70))
-        assert todos() == [("/admin/automationer",
-                            "Automatiken har stannat. Den hördes av senast i dag 05:30.", "Automationer")]
+        assert todos() == [("/admin/automationer", "Automatiken har stannat", "Automationer")]
+        assert "Den hördes av senast i dag 05.30." in text(owner.get("/admin"))
         tick()
         assert todos() == []
 
     def test_the_emergency_stop(self, owner, todos, tick):
         owner.post("/admin/nodstopp", data={"stop": "true"})
-        assert [title for _, title, _ in todos()] == ["Nödstoppet är på. Inget uppdateras av sig självt."]
+        assert [title for _, title, _ in todos()] == ["Nödstoppet är på"]
+        assert "Allt är stoppat" in text(owner.get("/admin"))
         assert tick(days=1) == {}
         owner.post("/admin/nodstopp", data={"stop": "false"})
         assert todos() == []
-        assert len(tick(minutes=10)) == 4
+        assert set(tick(minutes=10)) == set(automation.JOBS)
 
     def test_an_automation_that_does_not_work(self, owner, todos, tick, network):
         """Not until it has tried a few times by itself"""
@@ -356,7 +408,9 @@ class TestTodo:
             assert tick(minutes=30)["nyheter"] == "failed"
             assert todos() == []
         tick(minutes=30)
-        assert todos() == [("/admin/automationer/nyheter", "Nyheter fungerar inte sedan i dag 06:00", "Automationer")]
+        assert todos() == [("/admin/automationer/nyheter", "Nyheter fungerar inte", "Automationer")]
+        assert "Sedan i dag 06.00. Ingen av nyhetskällorna svarar." in text(owner.get("/admin"))
+        assert "Fyra av fem automationer går." in text(owner.get("/admin"))
         assert "Ingen av nyhetskällorna svarar." in text(owner.get("/admin/automationer/nyheter"))
         network.feeds = working
         owner.post("/admin/automationer/nyheter/kor")
@@ -367,7 +421,7 @@ class TestTodo:
         network.feeds = dict.fromkeys(network.feeds, httpx.ConnectError("down"))
         for _ in range(4):
             tick(minutes=30)
-        owner.post("/admin/automationer/nyheter", data={"often": "30"})
+        owner.post("/admin/automationer/nyheter/av")
         assert todos() == []
         assert "nyheter" not in tick(hours=2)
 
@@ -376,143 +430,256 @@ class TestTodo:
         tick(minutes=30)
         assert todos() == []
         tick(hours=25)
-        assert todos() == [("/admin/nyheter", "SVT Fotboll har inte svarat sedan i går 06:00", "Nyheter")]
+        assert todos() == [("/admin/nyheter", "SVT Fotboll har inte svarat sedan i går 06.00", "Nyheter")]
         owner.post("/admin/nyheter/kallor/av", data={"name": "SVT Fotboll"})
         assert todos() == []
 
-    def test_a_team_without_a_county(self, owner, todos, call, db):
-        """The page of the team suggests an old team with nearly the same name"""
-        results = automation.only_results(content.current.results[PLAYED_SEASON])
-        teams = [team | {"team_name": "Bodens Bollklubb", "county": ""} if team["team_name"] == "Bodens BK" else team
-                 for team in results["teams"]]
-        call(automation.save_season, db, {**results, "teams": teams}, "Automatiken")
-        assert todos() == [(f"/admin/tabeller/{PLAYED_SEASON}", f"{what} saknas för Bodens Bollklubb", "Tabeller")
-                           for what in ("Län", "Färger")]
 
-        page = f"/admin/tabeller/{PLAYED_SEASON}/lag/bodens-bollklubb"
-        assert "Välj ett län." in text(owner.post(page, data={"name": "Bodens BK", "county": "Atlantis"}))
-        assert "Det finns redan ett lag som heter AIK" in text(
-            owner.post(page, data={"name": "AIK", "county": "Norrbotten"}))
-        assert "Bodens BK är sparat" in text(owner.post(page, data={"name": "Bodens BK", "county": "Norrbotten"}))
-        assert todos() == []
-        team = owner.get(f"/api/team?name=Bodens BK&season={PLAYED_SEASON}").json()["team"]
-        assert (team["team_id"], team["county"]) == ("bodens-bk", "Norrbotten")
+# --- Questions ---
 
-    def test_a_team_without_colors(self, owner, todos):
-        """Its shirt is grey until somebody has chosen"""
-        for team_id in ("bodens-bk", "aik"):
-            del content.FACTS[team_id]
-        content.current.__post_init__()
-        list_page = f"/admin/tabeller/{PLAYED_SEASON}"
-        assert todos() == [(list_page, "Färger saknas för AIK, Bodens BK", "Tabeller")]
-        assert "Färger saknas för 2 lag" in text(owner.get(list_page))
+class TestQuestions:
 
-        def team(team_id):
-            return owner.get(f"/api/teams/{team_id}").json()["team"]
-
-        page, form = f"{list_page}/lag/bodens-bk", {"name": "Bodens BK", "county": "Norrbotten"}
-        grey = team("bodens-bk")
-        assert grey["wall"] == colors.wall_behind(colors.UNKNOWN)
-        for wrong in ({"body": "red"}, {"pattern": "dots"}):
-            assert "Välj färger till tröjan." in text(owner.post(page, data=form | wrong))
-        versions = text(owner.get(list_page)).count("Som det var före")
-        green = {"body": "#208040", "collar": "#ffffff", "cuffs": "#ffffff", "text": "#ffffff"}
-        owner.post(page, data=form | green)
-        assert content.current.facts["bodens-bk"] == {"shirt": green}
-        assert team("bodens-bk")["wall"] == "#208040" and team("bodens-bk")["shirt"] != grey["shirt"]
-        assert 'value="#208040"' in owner.get(page).text
-        assert text(owner.get(list_page)).count("Som det var före") == versions  # The results are the same
-        assert todos() == [(list_page, "Färger saknas för AIK", "Tabeller")]
-        assert "Bodens BK har fått en ny tröja" in text(owner.get("/admin/logg"))
-
-        # A pattern needs a second colour, and a shirt without one does not
-        owner.post(page, data=form | green | {"pattern": "stripes", "second": "#101010", "short_name": "Boden"})
-        striped = green | {"pattern": "stripes", "second": "#101010"}
-        assert content.current.facts["bodens-bk"] == {"shirt": striped, "short_name": "Boden"}
-
-        # A new name takes everything along
-        owner.post(page, data=form | {"name": "Bodens Bollklubb", "pattern": "stripes"})
-        assert content.current.facts["bodens-bollklubb"] == {"shirt": striped, "short_name": "Boden"}
-        assert team("bodens-bollklubb")["short_name"] == "Boden"
-        owner.post(f"{list_page}/lag/bodens-bollklubb", data=form | {"name": "Bodens Bollklubb"})
-        assert content.current.facts["bodens-bollklubb"]["shirt"] == green
-
-        # Nobody has chosen the grey
-        owner.post(f"{list_page}/lag/aik", data={"name": "AIK", "county": "Stockholm", **colors.UNKNOWN})
-        assert todos() == [(list_page, "Färger saknas för AIK", "Tabeller")]
-
-    def test_what_the_form_does_not_ask_about(self, owner, todos):
-        """It stays as it was, and only what is new is in the database"""
-        shirt = {**colors.shirt_in("#d00018", "#ffffff"), "pattern": "stripes", "second": "#ffffff", "stripe": 40,
-                 "sleeves": "#d00018"}
-        content.FACTS["aik"] = {"shirt": shirt, "short_name": "AIK", "town": "Solna", "arena": "Strawberry Arena"}
-        content.current.__post_init__()
-        page = f"/admin/tabeller/{PLAYED_SEASON}/lag/aik"
-        form = {"name": "AIK", "county": "Stockholm", "pattern": "stripes", "short_name": "AIK", "town": "Solna"}
-        owner.post(page, data=form)
-        assert "facts" not in content.current.settings
-        owner.post(page, data=form | {"town": "Stockholm", "collar": "#000000"})
-        assert content.current.settings["facts"] == {"aik": {"shirt": shirt | {"collar": "#000000"}, "town": "Stockholm"}}
-        assert content.current.facts["aik"]["arena"] == "Strawberry Arena"
-        owner.post(page, data=form | {"pattern": "hoops"})
-        assert "stripe" not in content.current.facts["aik"]["shirt"]  # How wide the stripes were
-
-    def test_save_without_changing_anything(self, owner):
-        """What a browser sends then is what the page shows, also for the parts that the shirt does not have"""
-        for team_id in [team["team_id"] for team in content.get_entries("teams", PLAYED_SEASON)]:
-            page = f"/admin/tabeller/{PLAYED_SEASON}/lag/{team_id}"
-            owner.post(page, data=form_on(owner.get(page).text))
-        assert "facts" not in content.current.settings
-        assert "teams" not in content.current.settings
-
-    def test_take_away_a_word(self, owner):
-        """The back of the shirt gets the ordinary short name, and the town is not shown"""
-        assert content.FACTS["fc-stockholm"]["town"]
-        page = f"/admin/tabeller/{PLAYED_SEASON}/lag/fc-stockholm"
-        owner.post(page, data=form_on(owner.get(page).text) | {"short_name": "Internazionale"})
-        assert content.current.facts["fc-stockholm"]["short_name"] == "Internazionale"
-        owner.post(page, data=form_on(owner.get(page).text) | {"short_name": "", "town": " "})
-        team = content.get_entries("teams", PLAYED_SEASON)[owner.get("/api/team?name=FC Stockholm").json()["team"]["rank"] - 1]
-        assert (team["short_name"], team["town"]) == ("Stockholm", None)
-
-    def test_a_new_team_is_an_old_one(self, owner, call, db):
-        """What we know about the old one stays, except for what was changed at the same time"""
-        results = automation.only_results(content.current.results[PLAYED_SEASON])
-        teams = [team | {"team_name": "Bodens Bollklubb"} if team["team_name"] == "Bodens BK" else team
-                 for team in results["teams"]]
-        call(automation.save_season, db, {**results, "teams": teams}, "Automatiken")
-        known = content.FACTS["bodens-bk"]
-        page = f"/admin/tabeller/{PLAYED_SEASON}/lag/bodens-bollklubb"
-        owner.post(page, data=form_on(owner.get(page).text) | {"name": "Bodens BK", "collar": "#123456"})
-        assert content.current.facts["bodens-bk"] == known | {"shirt": known["shirt"] | {"collar": "#123456"}}
+    def scored(self, client):
+        content._checked_at = 0.0
+        return client.get(f"/api/teams/aik?season={PLAYED_SEASON}").json()["team"]["goals_for"]
 
     @pytest.mark.parametrize("answer, goals", [("yes", 1), ("no", 0)])
-    def test_an_approval(self, owner, todos, call, db, answer, goals):
-        """The old table is shown until somebody has answered"""
-        def scored():
-            content._checked_at = 0.0
-            return owner.get(f"/api/team?name=AIK&season={PLAYED_SEASON}").json()["team"]["goals_for"]
-        before = scored()
+    def test_new_tables(self, owner, todos, call, db, answer, goals):
+        """The old ones are shown until somebody has answered"""
+        before = self.scored(owner)
         old = automation.only_results(content.current.results[PLAYED_SEASON])
         teams = [t | {"wins": t["wins"] - 1, "goals_for": t["goals_for"] + 1} if t["team_name"] == "AIK" else t
                  for t in old["teams"]]
         new = {**old, "teams": teams}
         call(automation.ask, db, new, automation.reasons_to_ask(old, new))
         (url, title, area), = todos()
-        assert (title, area) == (f"Säsongen {PLAYED_SEASON}: AIK har spelat 29 matcher, förut 30", "Godkännanden")
-        assert "1 lag ändras" in text(owner.get(url))
-        assert scored() == before
+        assert (title, area) == (f"Tabellerna för {PLAYED_SEASON} väntar på ditt ja", "Godkänn")
+        key = url.removeprefix("/admin/godkann#")
+        for page in ("/admin", "/admin/godkann", f"/admin/godkann/{key}"):
+            assert "AIK har spelat 29 matcher, förut 30" in text(owner.get(page))
+        assert "Ett lag ändras" in text(owner.get(f"/admin/godkann/{key}"))
+        assert self.scored(owner) == before
 
-        owner.post(url, data={"answer": answer})
+        response = owner.post("/admin/godkann", data={"key": key, "answer": answer, "back": "/admin"})
+        assert (response.url.path, "Klart. De" in text(response)) == ("/admin", True)
         assert todos() == []
-        assert scored() == before + goals
-        assert "redan besvarad" in text(owner.post(url, data={"answer": "yes"}))
-        assert scored() == before + goals
+        assert self.scored(owner) == before + goals
+        assert "Frågan är redan besvarad" in text(owner.post("/admin/godkann", data={"key": key, "answer": "yes"}))
+        assert self.scored(owner) == before + goals
+        assert f"{PLAYED_SEASON}? Olga Ägare, i dag 05.30 {'Ja' if answer == 'yes' else 'Nej'}" in text(
+            owner.get("/admin/godkann?visa=klara"))
 
         if answer == "yes":
             version, = call(db["season_versions"].find({}).to_list)
             owner.post(f"/admin/tabeller/{PLAYED_SEASON}/tillbaka/{version['_id']}")
-            assert scored() == before
+            assert self.scored(owner) == before
+
+    def test_an_uneven_table(self, owner, todos, call, db):
+        """A team that has played fewer matches than the others. Something can be missing in the source."""
+        play_as(call, db, "AIK", wins=0)
+        assert todos() == []  # Somebody has looked at that table already
+        call(db["settings"].update_one, {"_id": "site"}, {"$pull": {"checked_tables": f"{PLAYED_SEASON} Allsvenskan"}})
+        assert todos() == [
+            (f"/admin/godkann#{PLAYED_SEASON}%20Allsvenskan", "Tabellen i Allsvenskan ser ojämn ut", "Godkänn")]
+        page = owner.get("/admin/godkann")
+        assert "Ett lag har spelat" in text(page) and 'href="/admin/kallor?serie=allsvenskan"' in page.text
+        owner.post("/admin/godkann", data={"key": f"{PLAYED_SEASON} Allsvenskan", "answer": "yes"})
+        assert todos() == []
+
+    @pytest.mark.parametrize("answer, second_team_of", [("yes", "aik"), ("no", "")])
+    def test_a_second_team(self, owner, known, todos, call, db, answer, second_team_of):
+        """The answer counts for next year too"""
+        known["aik-2"] = {"shirt": known["aik"]["shirt"]}
+        play_as(call, db, "Gais", team_name="AIK 2")
+        assert todos() == [("/admin/godkann#andralag%20aik-2", "Är AIK 2 ett andralag?", "Godkänn")]
+        owner.post("/admin/godkann", data={"key": "andralag aik-2", "answer": answer})
+        assert todos() == []
+        assert content.current.facts["aik-2"]["second_team_of"] == second_team_of
+        assert content.is_same_club({"team_id": "aik"}, {"team_id": "aik-2"}) == (answer == "yes")
+
+
+# --- The teams ---
+
+class TestTeams:
+
+    def shirt_of(self, client, team_id):
+        return client.get(f"/api/teams/{team_id}").json()["team"]
+
+    def test_a_new_team(self, owner, todos, call, db):
+        """We do not know yet where it is from, and what it looks like"""
+        play_as(call, db, "Bodens BK", team_name="Nya Laget", county="")
+        assert todos() == [("/admin/lag?visa=farger", "Ett lag saknar färger", "Lag och tröjor"),
+                           ("/admin/lag?visa=lan", "Ett lag saknar län", "Lag och tröjor")]
+        page = "/admin/lag/nya-laget"
+        assert "Laget har ingen färg än." in text(owner.get(page))
+        form = form_on(owner.get(page)) | {"county": "Norrbotten"}
+        for wrong, problem in (({"county": "Atlantis"}, "Välj ett län."), ({"name": " "}, "Fyll i lagets namn."),
+                               ({"name": "Aik"}, "Det finns redan ett lag som heter Aik.")):
+            assert problem in text(owner.post(page, data=form | wrong))
+        assert "Nya Laget är sparat." in text(owner.post(page, data=form | {"body": "#208040"}))
+        assert todos() == []
+        assert self.shirt_of(owner, "nya-laget")["county"] == "Norrbotten"
+
+    def test_teams_without_colors(self, owner, known, todos):
+        """Their shirts are grey until somebody has chosen, and one page leads to the next"""
+        for team_id in ("bodens-bk", "aik"):
+            del known[team_id]["shirt"]
+        content.current.__post_init__()
+        assert todos() == [("/admin/lag?visa=farger", "Två lag saknar färger", "Lag och tröjor")]
+        assert "AIK och Bodens BK." in text(owner.get("/admin"))
+        assert "Saknar färger, 2" in text(owner.get("/admin/lag"))
+
+        page = "/admin/lag/bodens-bk"
+        grey, form = self.shirt_of(owner, "bodens-bk"), form_on(owner.get(page))
+        assert grey["wall"] == colors.wall_behind(colors.UNKNOWN)
+        for wrong in ({"body": "red"}, {"pattern": "dots"}):
+            assert "Välj färger till tröjan." in text(owner.post(page, data=form | wrong))
+        green = {"body": "#208040", "collar": "#ffffff", "cuffs": "#ffffff", "text": "#ffffff"}
+        response = owner.post(page, data=form | green)
+        assert (response.url.path, "Här är nästa lag utan färger." in text(response)) == ("/admin/lag/aik", True)
+        assert content.current.facts["bodens-bk"]["shirt"] == green
+        shown = self.shirt_of(owner, "bodens-bk")
+        assert shown["wall"] == "#208040" and shown["shirt"] != grey["shirt"]
+        assert 'value="#208040"' in owner.get(page).text
+        assert "Från början" in text(owner.get(f"/admin/tabeller/{PLAYED_SEASON}"))  # The results are the same
+        assert todos() == [("/admin/lag?visa=farger", "Ett lag saknar färger", "Lag och tröjor")]
+        assert "Bodens BK har fått en ny tröja" in text(owner.get("/admin/logg"))
+
+        # A pattern needs a second colour, and a shirt without one does not
+        owner.post(page, data=form_on(owner.get(page)) | {"pattern": "stripes", "second": "#101010"})
+        assert content.current.facts["bodens-bk"]["shirt"] == green | {"pattern": "stripes", "second": "#101010"}
+        owner.post(page, data=form_on(owner.get(page)) | {"pattern": ""})
+        assert content.current.facts["bodens-bk"]["shirt"] == green
+
+        # Nobody has chosen the grey
+        owner.post("/admin/lag/aik", data=form_on(owner.get("/admin/lag/aik")))
+        assert len(todos()) == 1
+
+    def test_a_new_name(self, owner, call, db):
+        """In every season. The address, the followers and what the tables say are the same."""
+        call(db["users"].insert_one, {"_id": "anna@example.com", "followed_teams": ["aik"]})
+        page = "/admin/lag/aik"
+        assert "AIK är sparat" not in text(owner.post(page, data=form_on(owner.get(page)) | {"name": "AIK Fotboll"}))
+        for season in (PLAYED_SEASON - 1, PLAYED_SEASON):
+            team = owner.get(f"/api/teams/aik?season={season}").json()["team"]
+            assert (team["team_id"], team["team_name"]) == ("aik", "AIK Fotboll")
+        assert "AIK" in automation.by_name(content.current.results[PLAYED_SEASON])
+        assert call(db["users"].find_one, {"_id": "anna@example.com"})["followed_teams"] == ["aik"]
+        assert "AIK heter AIK Fotboll" in text(owner.get("/admin/logg"))
+        owner.post(page, data=form_on(owner.get(page)) | {"name": "AIK"})
+        assert content.current.settings["facts"]["aik"] == {}
+
+    def test_what_the_form_does_not_ask_about(self, owner, known):
+        """It stays as it was, and only what is new is in the database"""
+        shirt = {**colors.shirt_in("#d00018", "#ffffff"), "pattern": "stripes", "second": "#ffffff", "stripe": 40,
+                 "sleeves": "#d00018"}
+        known["aik"] = {"shirt": shirt, "short_name": "AIK", "town": "Solna", "arena": "Strawberry Arena"}
+        content.current.__post_init__()
+        form = {"name": "AIK", "county": "Stockholm", "pattern": "stripes", "short_name": "AIK", "town": "Solna"}
+        assert "Inget var ändrat." in text(owner.post("/admin/lag/aik", data=form))
+        assert "facts" not in content.current.settings
+        owner.post("/admin/lag/aik", data=form | {"town": "Stockholm", "collar": "#000000"})
+        assert content.current.settings["facts"] == {
+            "aik": {"shirt": shirt | {"collar": "#000000"}, "town": "Stockholm"}}
+        assert content.current.facts["aik"]["arena"] == "Strawberry Arena"
+        owner.post("/admin/lag/aik", data=form | {"pattern": "hoops"})
+        assert "stripe" not in content.current.facts["aik"]["shirt"]  # How wide the stripes were
+
+    def test_save_without_changing_anything(self, owner):
+        """What a browser sends then is what the page shows, also for the parts that the shirt does not have"""
+        for team in content.get_entries("teams", PLAYED_SEASON):
+            page = f"/admin/lag/{team['team_id']}"
+            assert "Inget var ändrat." in text(owner.post(page, data=form_on(owner.get(page))))
+        assert "facts" not in content.current.settings
+
+    def test_take_away_a_word(self, owner):
+        """The back of the shirt gets the ordinary short name, and the town is not shown"""
+        assert content.FACTS["fc-stockholm"]["town"]
+        page = "/admin/lag/fc-stockholm"
+        owner.post(page, data=form_on(owner.get(page)) | {"short_name": "Internazionale"})
+        assert self.shirt_of(owner, "fc-stockholm")["short_name"] == "Internazionale"
+        owner.post(page, data=form_on(owner.get(page)) | {"short_name": "", "town": " "})
+        team = self.shirt_of(owner, "fc-stockholm")
+        assert (team["short_name"], team["town"]) == ("Stockholm", None)
+
+    def test_a_new_team_is_an_old_one(self, owner, known, call, db):
+        """Its numbers move there, in every season, and so do those who follow it"""
+        call(db["users"].insert_one, {"_id": "anna@example.com", "followed_teams": ["bodens-bollklubb"]})
+        play_as(call, db, "Bodens BK", team_name="Bodens Bollklubb")
+        page = "/admin/lag/bodens-bollklubb"
+        assert f"Liknar Bodens BK , som var med {PLAYED_SEASON - 1}." in text(owner.get(page))
+        assert f"Bodens Bollklubb och AIK finns båda i tabellen för {PLAYED_SEASON}, så de är två lag." in text(
+            owner.post(page, data=form_on(owner.get(page)) | {"same_as": "aik"}))
+        response = owner.post(page, data=form_on(owner.get(page)) | {"same_as": "bodens-bk"})
+        assert (response.url.path, "räknas nu som Bodens BK" in text(response)) == ("/admin/lag/bodens-bk", True)
+        assert owner.get(page).status_code == 404
+        assert content.current.facts["bodens-bk"] == known["bodens-bk"]
+        assert content.latest_entry("bodens-bk")[0] == PLAYED_SEASON
+        assert call(db["users"].find_one, {"_id": "anna@example.com"})["followed_teams"] == ["bodens-bk"]
+
+    def test_another_way_to_write_a_name(self, owner):
+        page = "/admin/lag/fc-stockholm"
+        for spelling, answer in (("", "Skriv namnet så som det står i källan."),
+                                 ("AIK", "AIK är ett eget lag i tabellen"),
+                                 ("FC Stockholm", "är namnet som tabellerna har redan"),
+                                 ("FC Stockholm Internazionale", "räknas som FC Stockholm.")):
+            assert answer in text(owner.post(f"{page}/namn", data={"spelling": spelling}))
+        assert "FC Stockholm Internazionale Ta bort" in text(owner.get(page))
+        results = {"teams": [{"team_name": "FC Stockholm Internazionale"}],
+                   "scorers": [{"team_name": "AIK/FC Stockholm Internazionale"}]}
+        assert automation.correct(results) == {"teams": [{"team_name": "FC Stockholm"}],
+                                               "scorers": [{"team_name": "AIK/FC Stockholm"}]}
+        owner.post(f"{page}/namn/ta-bort", data={"spelling": "FC Stockholm Internazionale"})
+        assert automation.correct(results) == results
+
+    def test_find_a_team(self, owner):
+        """By its name or its town. The page of the team opens at once if there is only one."""
+        assert owner.get("/admin/lag?q=hacken").url.path == "/admin/lag/bk-hacken"
+        assert owner.get("/admin/lag?q=Hällevik").url.path == "/admin/lag/mjallby-aif"
+        several = text(owner.get("/admin/lag?q=ifk"))
+        assert "IFK Göteborg" in several and "BK Häcken" not in several
+        assert "Inget lag i tabellen heter så." in text(owner.get("/admin/lag?q=zzz"))
+
+    def test_the_lists(self, owner):
+        everybody = len(content.get_entries("teams", NEW_SEASON))
+        assert text(owner.get("/admin/lag?visa=alla")).endswith(f"Visa alla {everybody}")
+        assert owner.get("/admin/lag?visa=alla&hela=1").text.count('class="row"') == everybody
+
+
+# --- Results that somebody writes ---
+
+class TestResults:
+    FORM = {"home": "aik", "away": "gais", "home_goals": "2", "away_goals": "1", "day": f"{NEW_SEASON}-04-09"}
+
+    def read(self, client, team_id):
+        content._checked_at = 0.0
+        team = client.get(f"/api/teams/{team_id}?season={NEW_SEASON}").json()["team"]
+        return team["points"], team["goals_for"], team["goals_against"]
+
+    def test_a_match_that_no_source_has(self, owner, call, db):
+        assert "AIK mot Gais, 2–1, är sparat." in text(owner.post("/admin/kallor/resultat", data=self.FORM))
+        assert (self.read(owner, "aik"), self.read(owner, "gais")) == ((3, 2, 1), (0, 1, 2))
+        what = "AIK mot Gais den 9 april, 2–1, är inskrivet för hand"
+        assert what in text(owner.get(f"/admin/tabeller/{NEW_SEASON}")) and what in text(owner.get("/admin/logg"))
+
+        owner.post("/admin/kallor/resultat", data=self.FORM | {"home": "gais", "away": "aik", "home_goals": "0",
+                                                                "away_goals": "0"})
+        assert (self.read(owner, "aik"), self.read(owner, "gais")) == ((4, 2, 1), (1, 1, 2))
+        version = call(db["season_versions"].find({}).sort("replaced_at", 1).to_list)[0]
+        owner.post(f"/admin/tabeller/{NEW_SEASON}/tillbaka/{version['_id']}")
+        assert self.read(owner, "aik") == (0, 0, 0)
+
+    @pytest.mark.parametrize("wrong, problem", [
+        ({"away": "aik"}, "Välj två olika lag."), ({"home": "x"}, "Välj två olika lag."),
+        ({"away": "helsingborgs-if"}, "AIK och Helsingborgs IF spelar inte i samma serie."),
+        ({"home_goals": ""}, "Fyll i hur många mål lagen gjorde"),
+        ({"away_goals": "31"}, "Fyll i hur många mål lagen gjorde"),
+        ({"day": ""}, "Välj vilken dag matchen spelades."), ({"day": f"{NEW_SEASON}-04-11"}, "senast i dag"),
+        ({"day": f"{PLAYED_SEASON}-04-09"}, f"Matchen måste vara spelad {NEW_SEASON}"),
+    ])
+    def test_problems(self, owner, call, db, wrong, problem):
+        assert problem in text(owner.post("/admin/kallor/resultat", data=self.FORM | wrong))
+        assert call(db["seasons"].count_documents, {}) == 0
 
 
 # --- Control the automations ---
@@ -523,10 +690,11 @@ class TestAutomations:
         tick()
         page = "/admin/automationer/tabeller"
         owner.post(page, data={"on": "true", "wait_for_yes": "true", "often": "day-6", "at": "21:15"})
-        shown = text(owner.get(page))
-        assert "Nästa gång i morgon 21:15" in shown  # It is a Saturday
-        assert "Varje söndag 21:15" in text(owner.get("/admin/automationer"))
-        assert "Tabeller och skytteliga: på, varje söndag 21:15, frågar alltid först" in text(owner.get("/admin/logg"))
+        assert "Nästa gång i morgon 21.15" in text(owner.get("/admin"))  # It is a Saturday
+        assert "Varje söndag kl. 21.15" in text(owner.get("/admin/automationer"))
+        assert form_on(owner.get(page)) == {"on": "true", "wait_for_yes": "true", "often": "day-6", "at": "21:15"}
+        log = text(owner.get("/admin/logg"))
+        assert "Tabeller och skytteliga är på, varje söndag kl. 21.15, frågar alltid först" in log
         assert "tabeller" not in tick(days=1)
         assert "tabeller" in tick(hours=16)
 
@@ -537,14 +705,36 @@ class TestAutomations:
         owner.post("/admin/automationer/tabeller", data={"on": "true"} | form)
         assert call(db["automations"].find_one, {"_id": "tabeller"}) is None
 
+    def test_turn_it_off_and_on(self, owner, tick):
+        """The schedule is the same after that"""
+        tick()
+        page = "/admin/automationer/stadning"
+        owner.post(page, data={"on": "true", "often": "day", "at": "06:20"})
+        assert "Städning är av." in text(owner.post(f"{page}/av"))
+        assert "stadning" not in tick(hours=1)
+        assert "Städning är på." in text(owner.post(f"{page}/pa"))
+        assert form_on(owner.get(page))["at"] == "06:20"
+        assert "Nästa gång i morgon 06.20" in text(owner.get("/admin"))
+        assert owner.post(f"{page}/x").status_code == 404
+
     def test_run_now(self, owner, call, db):
         """The history says who did it"""
         shown = text(owner.post("/admin/automationer/stadning/kor"))
         assert shown.startswith("Det fanns inget att ta bort.")
-        assert "i dag 05:30 · startad av Olga Ägare" in shown
+        assert "Startad av Olga Ägare" in shown
         call(db["automations"].update_one, {"_id": "stadning"},
              {"$set": {"running_until": database.now_utc() + timedelta(minutes=5)}})
         assert "Den kör redan." in text(owner.post("/admin/automationer/stadning/kor"))
+
+    def test_who_has_changed_something(self, owner, tick):
+        """The automations write there too"""
+        owner.post("/admin/automationer/nyheter/av")
+        play = {"home": "aik", "away": "gais", "home_goals": "1", "away_goals": "0", "day": f"{NEW_SEASON}-04-09"}
+        owner.post("/admin/kallor/resultat", data=play)
+        everything, people, automations = (
+            text(owner.get(f"/admin/logg{visa}")) for visa in ("", "?visa=personer", "?visa=automatiken"))
+        for shown, is_there in ((everything, True), (people, True), (automations, False)):
+            assert ("Nyheter är av" in shown) == ("AIK mot Gais" in shown) == is_there
 
 
 # --- The content ---
@@ -575,7 +765,8 @@ class TestBlog:
 
     def test_the_teams_in_a_post(self, owner):
         """In the order that they are mentioned, with what it takes to show their shirts"""
-        owner.post("/admin/blogg/nytt", data=self.POST | {"excerpt": "Hammarby före AIK.", "text": "AIK mot Bajen.\n\nGais."})
+        post = {"excerpt": "Hammarby före AIK.", "text": "AIK mot Bajen.\n\nGais."}
+        owner.post("/admin/blogg/nytt", data=self.POST | post)
         assert self.shown(owner)[0]["teams"] == ["hammarby-if", "aik", "gais"]
         teams = owner.get("/api/blog").json()["teams"]
         gais, = (team for team in content.get_entries("teams", content.default_season()) if team["team_id"] == "gais")
@@ -591,19 +782,39 @@ class TestBlog:
         assert owner.get("/blogg/finns-inte").status_code == 404
 
     def test_drafts_and_schedules(self, owner, clock):
-        owner.post("/admin/blogg/nytt", data=self.POST | {"title": "Utkast", "action": "draft", "excerpt": "", "text": ""})
+        draft = {"title": "Utkast", "action": "draft", "excerpt": "", "text": ""}
+        owner.post("/admin/blogg/nytt", data=self.POST | draft)
         owner.post("/admin/blogg/nytt", data=self.POST | {"title": "Senare", "published_at": "2027-04-10T12:00"})
         assert self.shown(owner) == []
-        assert "Publiceras i dag 12:00" in text(owner.get("/admin/blogg")) and "Inget datum" in text(owner.get("/admin/blogg"))
+        assert "Kommer i dag 12.00" in text(owner.get("/admin/blogg")) and "Utkast" in text(owner.get("/admin/blogg"))
         clock.shift(timedelta(hours=7))
         assert [post["title"] for post in self.shown(owner)] == ["Senare"]
 
         # A draft gets its date when it is published, not when it was written
         clock.shift(timedelta(days=3))
         page = "/admin/blogg/" + re.search(r'/admin/blogg/(utkast-\w+)', owner.get("/admin/blogg").text)[1]
-        owner.post(page, data=form_on(owner.get(page).text) | {"excerpt": "En mening.", "text": "Ett.", "action": "publish"})
+        owner.post(page, data=form_on(owner.get(page)) | {"excerpt": "En mening.", "text": "Ett.", "action": "publish"})
         assert [(post["title"], post["published_at"][:10]) for post in self.shown(owner)] == [
             ("Utkast", "2027-04-13"), ("Senare", "2027-04-10")]
+
+    @pytest.mark.parametrize("change, answer", [
+        ({"action": "draft"}, "Texten ”Inför 2027” är sparad som utkast."), ({}, "Texten ”Inför 2027” är publicerad."),
+        ({"published_at": "2027-04-11T09:00"}, "Texten ”Inför 2027” publiceras i morgon 09.00."),
+    ])
+    def test_what_the_panel_answers(self, owner, change, answer):
+        assert answer in text(owner.post("/admin/blogg/nytt", data=self.POST | {"title": "Inför 2027"} | change))
+        assert answer.rstrip(".") in text(owner.get("/admin/logg"))
+
+    def test_the_picture_of_a_post(self, owner):
+        """The shirt of the team that is chosen, or of the first one in the text"""
+        form = self.POST | {"text": "AIK mot Gais.", "team": "gais"}
+        owner.post("/admin/blogg/nytt", data=form)
+        post, = self.shown(owner)
+        assert post["teams"][0] == "gais"
+        page = f"/admin/blogg/{post['id']}"
+        assert form_on(owner.get(page))["team"] == "gais"
+        owner.post(page, data=form_on(owner.get(page)) | {"team": "", "action": "publish"})
+        assert self.shown(owner)[0]["teams"] == ["aik", "gais"]
 
     def test_something_is_missing(self, owner):
         """What was written is still there"""
@@ -625,7 +836,7 @@ class TestAds:
         return client.get("/api/ads").json()["ads"]
 
     def test_add_change_and_remove(self, owner, call, db):
-        assert "Annonsör är sparad (visas)." in text(self.save(owner))
+        assert "Annonsen Annonsör är sparad." in text(self.save(owner))
         ad, = self.shown(owner)
         assert ad["link_url"] == "https://example.com/"
         picture = owner.get(ad["image_url"])
@@ -644,7 +855,7 @@ class TestAds:
 
     def test_dates(self, owner, clock):
         self.save(owner, starts_on="2027-04-11", ends_on="2027-04-12")
-        assert "Startar 2027-04-11" in text(owner.get("/admin/annonser"))
+        assert "Börjar 11 april" in text(owner.get("/admin/annonser"))
         seen = []
         for _ in range(4):
             seen.append(len(self.shown(owner)))
@@ -653,20 +864,29 @@ class TestAds:
         assert "Slut" in text(owner.get("/admin/annonser"))
 
     @pytest.mark.parametrize("fields, problem", [
-        ({"name": " "}, "Fyll i ett namn"),
+        ({"name": " "}, "Fyll i vem som annonserar"),
         ({"link_url": "javascript:alert(1)"}, "Länken måste börja med https://"),
         ({"link_url": "http://example.com"}, "Länken måste börja med https://"),
         ({"link_url": "https://[example.com"}, "Länken måste börja med https://"),
         ({"image": None}, "Välj en bild"),
         ({"image": b"<svg onload='alert(1)'></svg>"}, "formatet PNG, JPG, GIF eller WebP"),
         ({"image": PNG + b"0" * admin_content.IMAGE_MAX_BYTES}, "Bilden är för stor"),
-        ({"starts_on": "2027-05-02", "ends_on": "2027-05-01"}, "Slutdatumet är före startdatumet"),
+        ({"starts_on": "2027-05-02", "ends_on": "2027-05-01"}, "Den sista dagen är före den första"),
     ])
     def test_problems(self, owner, call, db, fields, problem):
         response = self.save(owner, **fields)
         assert (response.status_code, problem in text(response)) == (400, True)
         assert self.shown(owner) == []
         assert call(db["images"].count_documents, {}) == 0
+
+
+    def test_turn_it_off_and_on(self, owner):
+        self.save(owner)
+        page = f"/admin/annonser/{self.shown(owner)[0]['id']}"
+        assert "Annonsen Annonsör är avstängd." in text(owner.post(f"{page}/av"))
+        assert self.shown(owner) == [] and "Avstängd" in text(owner.get("/admin/annonser"))
+        owner.post(f"{page}/pa")
+        assert len(self.shown(owner)) == 1
 
 
 class TestNews:
@@ -700,51 +920,100 @@ class TestNews:
         assert self.shown(owner) == ["Ny källa"]
 
 
+    def test_what_is_not_on_the_site(self, owner, network):
+        """An article about something else is collected, but only the panel shows it"""
+        network.feeds = {host: feed.replace("allsvenskan", "Madrid") for host, feed in network.feeds.items()}
+        owner.post("/admin/automationer/nyheter/kor")
+        assert self.shown(owner) == []
+        assert "Visas inte, handlar inte om våra lag eller serier" in text(owner.get("/admin/nyheter"))
+
+
 class TestSettings:
     WEIGHTS = {division: str(weight) for division, weight in content.MULTIPLIERS.items()}
 
     def test_the_weights(self, owner):
-        """The ranking changes at once, and the page about the site shows the new ones"""
-        def points():
+        """They count from the next season, so that an old table stays as it was. The owner can choose all of them."""
+        def points(season):
             content._checked_at = 0.0
-            return owner.get("/api/team?name=AIK&season=2026").json()["team"]["weighted_points"]
-        before = points()
-        owner.post("/admin/installningar/vikter", data=self.WEIGHTS | {"Allsvenskan": "6"})
-        assert points() == before * 2
-        assert owner.get("/api/divisions").json()["multipliers"]["Allsvenskan"] == 6
-        assert "Nya vikter: Allsvenskan 6" in text(owner.get("/admin/logg"))
+            return owner.get(f"/api/teams/aik?season={season}").json()["team"]["weighted_points"]
+
+        def weight(season):
+            return owner.get(f"/api/divisions?season={season}").json()["multipliers"]["Allsvenskan"]
+
+        before, form = points(PLAYED_SEASON), self.WEIGHTS | {"Allsvenskan": "6"}
+        response = owner.post("/admin/installningar/vikter", data=form | {"from": "next"})
+        assert "gäller från säsongen 2027" in text(response)
+        assert (points(PLAYED_SEASON), weight(PLAYED_SEASON), weight(NEW_SEASON)) == (before, 3, 6)
+        assert "Nya vikter från 2027: Allsvenskan 6,0" in text(owner.get("/admin/logg"))
+        assert form_on(owner.get("/admin/installningar"))["Allsvenskan"] == "6,0"
+        assert "Vikterna är som förut." in text(owner.post("/admin/installningar/vikter", data=form))
+
+        owner.post("/admin/installningar/vikter", data=form | {"from": "all"})
+        assert (points(PLAYED_SEASON), weight(PLAYED_SEASON), weight(NEW_SEASON)) == (before * 2, 6, 6)
+        assert "Nya vikter för alla säsonger: Allsvenskan 6,0" in text(owner.get("/admin/logg"))
 
     @pytest.mark.parametrize("wrong", [{"Allsvenskan": "x"}, {"Allsvenskan": "nan"}, {"Allsvenskan": "11"},
                                        {"Superettan": "3.1"}, {"Division 7": "-1"}])
     def test_weights_that_make_no_sense(self, owner, wrong):
         assert "Inget är ändrat." in text(owner.post("/admin/installningar/vikter", data=self.WEIGHTS | wrong))
-        assert content.current.multipliers == content.MULTIPLIERS
+        assert content.current.multipliers_for(NEW_SEASON) == content.MULTIPLIERS
 
     def test_accounts_for_visitors(self, owner, api_client):
         """Nobody can create one until the owner opens for it"""
         account = {"email": VISITOR, "password": PASSWORD, "name": "Vera"}
         closed = api_client.post("/api/auth/register", json=account)
         assert (closed.status_code, closed.json()["detail"]) == (403, "Det går inte att skapa konto än")
-        owner.post("/admin/installningar/konton", data={"allow": "true"})
+        owner.post("/admin/installningar/konton/pa")
         assert api_client.post("/api/auth/register", json=account).status_code == 200
 
-        owner.post("/admin/installningar/konton", data={"allow": "false"})
+        owner.post("/admin/installningar/konton/av")
         assert api_client.post("/api/auth/register", json=account | {"email": "x@example.com"}).status_code == 403
         assert api_client.post("/api/auth/login", json=account).status_code == 200  # The ones who have one keep it
+
+    def test_what_counts_the_visits(self, owner):
+        """The site asks for this before it asks the visitor"""
+        def measuring():
+            content._checked_at = 0.0
+            return owner.get("/api/measuring").json()
+
+        page = "/admin/installningar"
+        assert measuring() == content.MEASURING and measuring()["ask"]
+        for wrong in ({"google": "UA-123"}, {"google": "G-<script>"}, {"meta": "pixel"}):
+            assert "Inget är ändrat." in text(owner.post(f"{page}/matning", data={"google": "", "meta": ""} | wrong))
+        owner.post(f"{page}/matning", data={"google": " g-abc123 ", "meta": "1234567890"})
+        assert measuring() == {"ask": True, "google": "G-ABC123", "meta": "1234567890"}
+        owner.post(f"{page}/kakor/av")
+        assert measuring() == {"ask": False, "google": "G-ABC123", "meta": "1234567890"}
+        owner.post(f"{page}/matning", data={"google": "", "meta": ""})
+        assert measuring() == {"ask": False, "google": "", "meta": ""}
 
     def test_the_backup(self, owner, visitor, call, db):
         """It has the content, and nothing about people"""
         owner.post("/admin/blogg/nytt", data=TestBlog.POST)
-        owner.post("/admin/tabeller/2026/lag/aik", data={"name": "AIK Fotboll", "county": "Stockholm"})
+        owner.post("/admin/lag/aik", data=form_on(owner.get("/admin/lag/aik")) | {"name": "AIK Fotboll"})
         call(db["settings"].update_one, {"_id": "site"}, {"$set": {"used_setup_codes": ["x"]}})
         response = owner.get("/admin/installningar/sakerhetskopia")
         assert 'filename="fotbollsliv-2027-04-10.json"' in response.headers["content-disposition"]
         backup = response.json()
         assert backup["posts"][0]["title"] == TestBlog.POST["title"]
         assert [season["season"] for season in backup["seasons"]] == sorted(content.files.results)
-        assert "AIK Fotboll" in {team["team_name"] for team in backup["seasons"][-2]["teams"]}
+        assert backup["settings"]["facts"]["aik"] == {"name": "AIK Fotboll"}
         for secret in (OWNER, VISITOR, "password", "setup"):
             assert secret not in response.text
+
+    def test_the_backups_from_every_night(self, owner, run, clock):
+        """The seven latest are there to download"""
+        for _ in range(9):
+            assert run("kopia")["summary"] == "Kopian är sparad."
+            clock.shift(timedelta(days=1))
+        clock.shift(timedelta(days=-1))
+        owner.post("/admin/logga-in", data={"email": OWNER, "password": PASSWORD})  # The days have passed
+        found = re.findall(r"/admin/installningar/sakerhetskopia/\w+", owner.get("/admin/installningar").text)
+        assert len(found) == 7
+        response = owner.get(found[-1])
+        assert 'filename="fotbollsliv-2027-04-12.json"' in response.headers["content-disposition"]
+        assert [season["season"] for season in response.json()["seasons"]] == sorted(content.files.results)
+        assert "Kopian finns inte längre." in text(owner.get("/admin/installningar/sakerhetskopia/x"))
 
 
 def test_every_page_can_be_shown(owner, call, db):
@@ -753,11 +1022,17 @@ def test_every_page_can_be_shown(owner, call, db):
     TestAds().save(owner)
     for key in automation.JOBS:
         owner.post(f"/admin/automationer/{key}/kor")
-    post, ad = call(db["posts"].find_one, {}), call(db["ads"].find_one, {})
+    owner.post("/admin/kallor/resultat", data=TestResults.FORM)
+    owner.post("/admin/lag/fc-stockholm/namn", data={"spelling": "FC Stockholm Internazionale"})
+    results = automation.only_results(content.current.results[PLAYED_SEASON])
+    call(automation.ask, db, {**results, "teams": results["teams"][1:]}, ["Borta ur tabellen: IK Sirius"])
+    question, post, ad = (call(db[name].find_one, {}) for name in ("approvals", "posts", "ads"))
     paths = [path for method, path, _ in ALL_PAGES if method == "GET" and not path.endswith("/x")]
-    paths += [f"/admin/blogg/{post['_id']}", "/admin/blogg/nytt", f"/admin/annonser/{ad['_id']}", "/admin/annonser/ny",
-              "/admin/tabeller/2026/lag/aik", *(f"/admin/automationer/{key}" for key in automation.JOBS)]
-    assert len(paths) > 20
+    paths += [f"/admin/blogg/{post['_id']}", "/admin/blogg/nytt", f"/admin/annonser/{ad['_id']}",
+              f"/admin/godkann/{question['_id']}", "/admin/godkann?visa=klara", "/admin/lag/fc-stockholm",
+              "/admin/lag?visa=nya",
+              *(f"/admin/automationer/{key}" for key in automation.JOBS)]
+    assert len(paths) > 25
     for path in paths:
         assert owner.get(path).status_code == 200, path
 
@@ -765,12 +1040,23 @@ def test_every_page_can_be_shown(owner, call, db):
 def test_dates_in_swedish(clock):
     """The clock is 05:30 in Sweden on Saturday 10 April 2027"""
     def when(*moment):
-        return admin.when(datetime(*moment, tzinfo=timezone.utc))
-    assert when(2027, 4, 10, 3, 30) == "i dag 05:30"
-    assert when(2027, 4, 9, 22, 5) == "i dag 00:05"
-    assert when(2027, 4, 9, 21, 55) == "i går 23:55"
-    assert when(2027, 4, 11, 3, 30) == "i morgon 05:30"
-    assert when(2027, 3, 1, 12, 0) == "1 mars 13:00"
-    assert when(2026, 12, 31, 12, 0) == "31 dec 2026 13:00"
-    assert admin.long_date(database.now_utc()) == "Lördag 10 april · vecka 14"
-    assert admin.thousands(12345) == "12\N{NO-BREAK SPACE}345"
+        return swedish.when(datetime(*moment, tzinfo=timezone.utc))
+    assert when(2027, 4, 10, 3, 30) == "i dag 05.30"
+    assert when(2027, 4, 9, 22, 5) == "i dag 00.05"
+    assert when(2027, 4, 9, 21, 55) == "i går 23.55"
+    assert when(2027, 4, 11, 3, 30) == "i morgon 05.30"
+    assert when(2027, 3, 1, 12, 0) == "1 mars 13.00"
+    assert when(2026, 12, 31, 12, 0) == "31 dec 2026 13.00"
+    assert swedish.weekday(database.now_utc()) == "Lördag 10 april"
+    assert (swedish.date_of("2027-01-03"), swedish.date_of("2026-12-31")) == ("3 januari", "31 december 2026")
+
+
+def test_numbers_in_swedish():
+    assert swedish.thousands(12345) == "12\N{NO-BREAK SPACE}345"
+    assert (swedish.decimal(3), swedish.decimal(1192)) == ("3,0", "1\N{NO-BREAK SPACE}192,0")
+    assert [swedish.in_words(count) for count in (0, 1, 12, 13)] == ["noll", "en", "tolv", "13"]
+    assert swedish.listed(["AIK"]) == "AIK"
+    assert swedish.listed(["AIK", "Gais", "Örgryte IS"]) == "AIK, Gais och Örgryte IS"
+    assert swedish.listed(["AIK", "Gais", "Örgryte IS"], 1) == "AIK och 2 till"
+    assert sorted(["Örebro", "Ängelholm", "Åtvidaberg", "Zeta"], key=swedish.alphabetical) == [
+        "Zeta", "Åtvidaberg", "Ängelholm", "Örebro"]

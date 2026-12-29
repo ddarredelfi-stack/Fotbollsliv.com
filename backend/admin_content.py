@@ -1,35 +1,24 @@
-"""The parts of the admin panel for what visitors read: the tables, the news, the blog and the ads"""
-import difflib
-import re
+"""The parts of the admin panel for what visitors read: the news, the blog and the ads"""
 import secrets
 from datetime import date, datetime
-from typing import Optional
+from typing import List, Optional
 from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Depends, File, Form, UploadFile
+from fastapi.responses import HTMLResponse
 
-import automation
 import content
 import news
-from admin import Panel, PanelError, find_missing, get_panel, only_from_the_panel, when
+from admin import Panel, PanelError, get_panel, is_on, latest_teams, only_from_the_panel
 from automation import JOBS, get_state
-from clubs import FACTS
-from colors import UNKNOWN
+from clubs import is_about_the_leagues
 from config import STOCKHOLM
 from content import make_team_id
 from database import now_utc
+from swedish import alphabetical, date_of, local, when
 
 router = APIRouter(prefix="/admin", include_in_schema=False, dependencies=[Depends(only_from_the_panel)])
 
-COUNTIES = [
-    "Blekinge", "Dalarna", "Gotland", "Gävleborg", "Halland", "Jämtland", "Jönköping", "Kalmar", "Kronoberg",
-    "Norrbotten", "Skåne", "Stockholm", "Södermanland", "Uppsala", "Värmland", "Västerbotten", "Västernorrland",
-    "Västmanland", "Västra Götaland", "Örebro", "Östergötland",
-]
-PATTERNS = {
-    "": "Enfärgad", "stripes": "Ränder", "hoops": "Ringar", "halves": "Halvor", "band": "Bröstband", "sash": "Snedband",
-}
-PARTS = {"body": "Tröjan", "second": "Andra färgen", "collar": "Krage", "cuffs": "Ärmslut", "text": "Siffror"}
 IMAGES = "/api/images/"  # The addresses of the pictures that are uploaded here
 IMAGE_MAX_BYTES = 2_000_000
 
@@ -43,140 +32,27 @@ def is_web_address(url: str) -> bool:
     return parts.scheme == "https" and "." in parts.netloc and not any(character.isspace() for character in url)
 
 
-# --- Tables ---
-
-def find_season(season: int) -> dict:
-    if season not in content.current.results:
-        raise PanelError(404, "Säsongen finns inte", f"Det finns inga tabeller för {season}.")
-    return content.current.results[season]
-
-
-@router.get("/tabeller")
-async def seasons(panel: Panel = Depends(get_panel)):
-    rows = [{
-        "season": season, "teams": len(results["teams"]),
-        "matches": sum(automation.played(team) for team in results["teams"]) // 2,
-        "updated_at": results.get("updated_at"), "updated_by": results.get("updated_by"),
-    } for season, results in sorted(content.current.results.items(), reverse=True)]
-    return await panel.page("seasons.html", "Tabeller", seasons=rows, shown=content.default_season(),
-                            state=await get_state(panel.db, JOBS["tabeller"]))
-
-
-@router.get("/tabeller/{season}")
-async def season_page(season: int, panel: Panel = Depends(get_panel)):
-    results, teams = find_season(season), content.get_entries("teams", season)
-    divisions = {division: content.get_entries("teams", season, division) for division in content.divisions_of(teams)}
-    old = panel.db["season_versions"].find({"season": season}, {"results": 0})
-    return await panel.page(
-        "season.html", "Tabeller", f"Säsongen {season}", season=season, results=results, teams=teams,
-        divisions=divisions, players=content.get_entries("players", season),
-        matches=sum(team["matches_played"] for team in teams) // 2,
-        missing={what: [team for team in teams if team["team_name"] in names]
-                 for what, names in find_missing(season).items()},
-        versions=await old.sort("replaced_at", -1).to_list(),
-    )
-
-
-def find_team(season: int, team_id: str) -> dict:
-    find_season(season)
-    for team in content.get_entries("teams", season):
-        if team["team_id"] == team_id:
-            return team
-    raise PanelError(404, "Laget finns inte", f"Laget finns inte i tabellerna för {season}.")
-
-
-def color_of(shirt: dict, part: str) -> str:
-    """What the form shows, also for a part that this shirt does not have"""
-    instead = {"second": shirt["collar"], "cuffs": shirt.get("sleeves", shirt["body"])}
-    return shirt.get(part) or instead[part]
-
-
-@router.get("/tabeller/{season}/lag/{team_id}")
-async def team_page(season: int, team_id: str, panel: Panel = Depends(get_panel)):
-    team = find_team(season, team_id)
-    here = {other["team_name"] for other in content.get_entries("teams", season)}
-    other_names = sorted({other["team_name"] for year in content.current.seasons if year != season
-                          for other in content.get_entries("teams", year)} - here)
-    shirt = content.current.facts.get(team_id, {}).get("shirt", UNKNOWN)
-    is_known = any(other["team_id"] == team_id for year in content.current.seasons if year < season
-                   for other in content.get_entries("teams", year))
-    return await panel.page(
-        "team.html", "Tabeller", team["team_name"], season=season, team=team, counties=COUNTIES,
-        pattern=shirt.get("pattern", ""), patterns=PATTERNS,
-        parts=[(part, label, color_of(shirt, part)) for part, label in PARTS.items()],
-        other_names=other_names,
-        similar=[] if is_known else difflib.get_close_matches(team["team_name"], other_names, 3, 0.65),
-    )
-
-
-@router.post("/tabeller/{season}/lag/{team_id}")
-async def save_team(season: int, team_id: str, name: str = Form("", max_length=60), county: str = Form(""),
-                    short_name: str = Form("", max_length=20), town: str = Form("", max_length=40),
-                    pattern: str = Form(""), panel: Panel = Depends(get_panel)):
-    team, name = find_team(season, team_id), " ".join(name.split())
-    here = f"/admin/tabeller/{season}/lag/{team_id}"
-    if not make_team_id(name) or "/" in name:  # The slash is between the clubs of a player with two
-        return panel.go(here, "Fyll i lagets namn.")
-    if county not in COUNTIES:
-        return panel.go(here, "Välj ett län.")
-    ids = {other["team_id"] for other in content.get_entries("teams", season)} - {team_id}
-    if make_team_id(name) in ids:
-        return panel.go(here, f"Det finns redan ett lag som heter {name} i tabellerna för {season}.")
-    form = await panel.request.form()
-    chosen = {part: str(form[part]) for part in PARTS if part in form}
-    if pattern not in PATTERNS or not all(re.fullmatch("#[0-9a-f]{6}", color) for color in chosen.values()):
-        return panel.go(here, "Välj färger till tröjan.")
-    words = {key: " ".join(text.split()) for key, text in (("short_name", short_name), ("town", town)) if key in form}
-    await save_facts(panel, team, name, words, pattern, chosen)
-    if (name, county) != (team["team_name"], team["county"]):
-        await automation.edit_team(panel.db, season, team["team_name"], name, county, panel.user["name"])
-    return panel.go(f"/admin/tabeller/{season}", f"{name} är sparat, och kommer ihåg nästa gång tabellerna hämtas.")
-
-
-async def save_facts(panel: Panel, team: dict, name: str, words: dict, pattern: str, chosen: dict):
-    """The id follows the name, so a team with a new name takes everything along. If the new name is a team that we know
-    from before, nothing but what was changed in the form is changed for it."""
-    known, new_id = content.current.facts.get(team["team_id"], {}), make_team_id(name)
-    shown = known.get("shirt", UNKNOWN)
-    before = content.current.facts.get(new_id) or known
-    old = before.get("shirt", UNKNOWN)
-    # A shirt can also have things that nobody is asked about, like sleeves in a colour of their own
-    shirt = old | {part: color for part, color in chosen.items() if color != color_of(shown, part)}
-    if pattern != shown.get("pattern", ""):
-        shirt = {part: color for part, color in shirt.items() if part not in ("pattern", "stripe")}
-        shirt |= {"pattern": pattern} if pattern else {}
-    if shirt.get("pattern"):
-        shirt.setdefault("second", chosen.get("second") or color_of(shirt, "second"))
-    else:
-        shirt.pop("second", None)
-    facts = before | {key: text for key, text in words.items() if text != (team[key] or "")}
-    facts |= {"shirt": shirt} if shirt != old else {}
-    if facts == content.current.facts.get(new_id, {}):
-        return
-    # Only what is not in the file, so that a correction there still counts
-    changes = {key: value for key, value in facts.items() if value != FACTS.get(new_id, {}).get(key, "")}
-    await panel.db["settings"].update_one({"_id": "site"}, {"$set": {f"facts.{new_id}": changes}}, upsert=True)
-    await content.content_changed(panel.db)
-    if shirt != old:
-        await panel.log(f"{name} har fått en ny tröja")
-
-
-@router.post("/tabeller/{season}/tillbaka/{version_id}")
-async def undo(season: int, version_id: str, panel: Panel = Depends(get_panel)):
-    if not await automation.undo(panel.db, version_id, panel.user["name"]):
-        return panel.go(f"/admin/tabeller/{season}", "Versionen finns inte längre.")
-    return panel.go(f"/admin/tabeller/{season}", "Den äldre versionen visas nu, tills Wikipedia har något nytt.")
-
-
 # --- News ---
 
 @router.get("/nyheter")
 async def news_page(panel: Panel = Depends(get_panel)):
     state = await get_state(panel.db, JOBS["nyheter"])
+    reports, checked = {source["name"]: source for source in state["sources"]}, state["last_run"]
+
+    def describe(source: dict) -> str:
+        report = reports.get(source["name"])
+        if not source["on"]:
+            return "Avstängd"
+        if report and report["silent_since"]:
+            return f"Har inte svarat sedan {when(report['silent_since'])}"
+        return f"Svarade {when(checked['started_at'])}" if report and checked else "Inte hämtad än"
+
+    articles = await panel.db["news"].find({}).sort("published", -1).limit(60).to_list()
+    found = content.with_teams(articles, lambda article: article["title"])
     return await panel.page(
-        "news.html", "Nyheter", sources=news.get_sources(), state=state,
-        reports={source["name"]: source for source in state["sources"]},
-        articles=await panel.db["news"].find({}).sort("published", -1).limit(60).to_list(),
+        "news.html", "Nyheter", sources=[{**source, "text": describe(source)} for source in news.get_sources()],
+        articles=[{**item, "shirt": found["teams"][item["teams"][0]]["shirt"] if item["teams"] else None,
+                   "is_ours": bool(item["teams"]) or is_about_the_leagues(item["title"])} for item in found["items"]],
     )
 
 
@@ -197,19 +73,22 @@ async def add_source(name: str = Form("", max_length=40), url: str = Form("", ma
     source = {"name": name, "url": url, "on": True}
     articles = (await news.fetch_feeds([source]))[name]
     if isinstance(articles, Exception) or not articles:
-        return panel.go("/admin/nyheter", "Det finns inget nyhetsflöde (RSS) på den adressen. Inget är sparat.")
+        return panel.go("/admin/nyheter", "Det finns inget nyhetsflöde på den adressen. Inget är sparat.")
     await news.save_news(panel.db, articles)
     return await save_sources(panel, [*sources, source], f"{name} är en ny nyhetskälla")
 
 
-@router.post("/nyheter/kallor/{action}")
-async def change_source(action: str, name: str = Form(), panel: Panel = Depends(get_panel)):
-    sources = news.get_sources()
-    if action == "ta-bort":
-        return await save_sources(panel, [s for s in sources if s["name"] != name], f"{name} är borttagen")
-    on = action == "pa"
-    changed = [{**source, "on": on} if source["name"] == name else source for source in sources]
-    return await save_sources(panel, changed, f"{name} är {'på' if on else 'avstängd'}")
+@router.post("/nyheter/kallor/ta-bort")
+async def remove_source(name: str = Form(), panel: Panel = Depends(get_panel)):
+    left = [source for source in news.get_sources() if source["name"] != name]
+    return await save_sources(panel, left, f"{name} är borttagen")
+
+
+@router.post("/nyheter/kallor/{state}")
+async def switch_source(state: str, name: str = Form(), panel: Panel = Depends(get_panel)):
+    on = is_on(state)
+    changed = [{**source, "on": on} if source["name"] == name else source for source in news.get_sources()]
+    return await save_sources(panel, changed, f"{name} är {'påslagen' if on else 'avstängd'}")
 
 
 @router.post("/nyheter/artikel")
@@ -223,60 +102,84 @@ async def hide_article(article_id: str = Form(), hidden: bool = Form(), panel: P
 
 # --- The blog ---
 
-def post_status(post: dict) -> tuple[str, str]:
+CATEGORIES = ("Analys", "Nyhet", "Historia")
+
+
+def post_status(post: dict) -> tuple[str, str, str]:
+    """A text, the colour of it and an icon"""
     if post["draft"]:
-        return "Utkast", "muted"
+        return "Utkast", "warn", "pen"
     if content.is_published(post):
-        return "Publicerad", "ok"
-    return f"Publiceras {when(post['published_at'])}", "neutral"
+        return "På sajten", "ok", "check"
+    return f"Kommer {when(post['published_at'])}", "", "clock"
+
+
+def about(teams: List[dict]) -> dict[str, dict]:
+    return {team["team_id"]: team for team in teams}
 
 
 @router.get("/blogg")
 async def posts(panel: Panel = Depends(get_panel)):
-    found = await panel.db["posts"].find({}).sort("published_at", -1).to_list()
-    return await panel.page("posts.html", "Blogg", posts=[{**post, "status": post_status(post)} for post in found])
+    found = await panel.db["posts"].find({}).sort("changed_at", -1).to_list()
+    teams = content.with_teams(found, content.text_of_post)
+    return await panel.page("posts.html", "Blogg", posts=[
+        {**post, "status": post_status(post), "shirt": teams["teams"][post["teams"][0]]["shirt"] if post["teams"] else None}
+        for post in teams["items"]
+    ])
 
 
-NEW_POST = {"_id": "", "title": "", "excerpt": "", "content": "", "category": None, "draft": True, "published_at": None}
+NEW_POST = {"_id": "", "title": "", "excerpt": "", "content": "", "category": "Analys", "team": "", "draft": True,
+            "published_at": None}
+
+
+async def show_post(panel: Panel, post: dict, old: Optional[dict], error: str = "") -> HTMLResponse:
+    teams = sorted(latest_teams(), key=lambda team: alphabetical(team["team_name"]))
+    chosen = about(teams).get(post.get("team") or "")
+    return await panel.page(
+        "post.html", "Blogg", (old or {}).get("title") or "Skriv en text", 400 if error else 200,
+        back=("Blogg", "/admin/blogg"), post=post, is_new=not old, error=error, teams=teams, chosen=chosen,
+        status_now=post_status(old) if old else None,
+        categories=[(name, name) for name in dict.fromkeys([*CATEGORIES, post["category"] or "Analys"])],
+    )
 
 
 @router.get("/blogg/{post_id}")
 async def post_page(post_id: str, panel: Panel = Depends(get_panel)):
     post = NEW_POST if post_id == "nytt" else await panel.db["posts"].find_one({"_id": post_id})
     if not post:
-        raise PanelError(404, "Inlägget finns inte", "Det kan ha tagits bort.")
-    return await panel.page("post.html", "Blogg", post["title"] or "Nytt inlägg", post=post, error="",
-                            status_now=post_status(post) if post["_id"] else None)
+        raise PanelError(404, "Texten finns inte", "Den kan ha tagits bort.")
+    return await show_post(panel, post, post if post["_id"] else None)
 
 
 @router.post("/blogg/{post_id}")
 async def save_post(post_id: str, title: str = Form("", max_length=150), excerpt: str = Form("", max_length=400),
                     text: str = Form("", max_length=50_000), category: str = Form("", max_length=40),
-                    published_at: str = Form(""), action: str = Form(), panel: Panel = Depends(get_panel)):
+                    team: str = Form(""), published_at: str = Form(""), action: str = Form(),
+                    panel: Panel = Depends(get_panel)):
     old = None if post_id == "nytt" else await panel.db["posts"].find_one({"_id": post_id})
     if post_id != "nytt" and not old:
-        raise PanelError(404, "Inlägget finns inte", "Det kan ha tagits bort.")
+        raise PanelError(404, "Texten finns inte", "Den kan ha tagits bort.")
     try:
         published = datetime.fromisoformat(published_at).replace(tzinfo=STOCKHOLM)
     except ValueError:  # Nothing is chosen
         published = None if action == "draft" else now_utc()
-    title = title.strip()
+    title = " ".join(title.split())
     post = {
         "_id": post_id if old else f"{make_team_id(title)[:60]}-{secrets.token_hex(3)}",
         "title": title, "excerpt": excerpt.strip(), "content": text.replace("\r\n", "\n").strip(),
-        "category": category.strip() or None, "draft": action == "draft", "published_at": published,
-        "changed_at": now_utc(), "changed_by": panel.user["name"],
+        "category": category.strip() or None, "team": team if team in about(latest_teams()) else None,
+        "draft": action == "draft", "published_at": published, "changed_at": now_utc(),
+        "changed_by": panel.user["name"],
     }
     if not title or not (post["draft"] or post["excerpt"] and post["content"]):
-        return await panel.page(
-            "post.html", "Blogg", title or "Nytt inlägg", 400, post={**post, "_id": old["_id"] if old else ""},
-            status_now=post_status(old) if old else None,
-            error="Fyll i rubrik, ingress och text innan du publicerar." if title else "Fyll i en rubrik.")
+        return await show_post(panel, post, old, "Fyll i rubrik, ingress och text innan du publicerar." if title
+                               else "Fyll i en rubrik.")
     await panel.db["posts"].replace_one({"_id": post["_id"]}, post, upsert=True)
     await content.content_changed(panel.db)
-    status = post_status(post)[0].lower()
-    await panel.log(f"Blogginlägget ”{title}”: {status}")
-    return panel.go("/admin/blogg", f"”{title}” är sparat ({status}).")
+    what = f"Texten ”{title}” " + ("är sparad som utkast" if post["draft"] else "är publicerad"
+                                   if content.is_published(post) else f"publiceras {when(published)}")
+    await panel.log(what)
+    return panel.go("/admin/blogg", f"{what}.")
 
 
 @router.post("/blogg/{post_id}/ta-bort")
@@ -284,38 +187,44 @@ async def remove_post(post_id: str, panel: Panel = Depends(get_panel)):
     post = await panel.db["posts"].find_one_and_delete({"_id": post_id})
     if post:
         await content.content_changed(panel.db)
-        await panel.log(f"Blogginlägget ”{post['title']}” är borttaget")
-    return panel.go("/admin/blogg", "Inlägget är borttaget.")
+        await panel.log(f"Texten ”{post['title']}” är borttagen")
+    return panel.go("/admin/blogg", "Texten är borttagen.")
 
 
 # --- Ads ---
 
-def ad_status(ad: dict) -> tuple[str, str]:
-    today = now_utc().astimezone(STOCKHOLM).date().isoformat()
+def ad_status(ad: dict) -> tuple[str, str, str]:
+    today = local(now_utc()).date().isoformat()
     if not ad["on"]:
-        return "Avstängd", "muted"
+        return "Avstängd", "", "pause"
     if ad["ends_on"] and ad["ends_on"] < today:
-        return "Slut", "muted"
+        return "Slut", "", "check"
     if content.is_shown(ad):
-        return "Visas", "ok"
-    return f"Startar {ad['starts_on']}", "neutral"
-
-
-@router.get("/annonser")
-async def ads(panel: Panel = Depends(get_panel)):
-    found = await panel.db["ads"].find({}).sort("created_at", -1).to_list()
-    return await panel.page("ads.html", "Annonser", ads=[{**ad, "status": ad_status(ad)} for ad in found])
+        return "Visas", "ok", "check"
+    return f"Börjar {date_of(ad['starts_on'])}", "", "clock"
 
 
 NEW_AD = {"_id": "", "name": "", "link_url": "", "image_url": "", "on": True, "starts_on": None, "ends_on": None}
 
 
+async def show_ads(panel: Panel, ad: dict, error: str = "") -> HTMLResponse:
+    """All of them, and a form for one"""
+    found = await panel.db["ads"].find({}).sort("created_at", -1).to_list()
+    return await panel.page("ads.html", "Annonser", status_code=400 if error else 200, ad=ad, error=error,
+                            ads=[{**each, "status": ad_status(each)} for each in found])
+
+
+@router.get("/annonser")
+async def ads(panel: Panel = Depends(get_panel)):
+    return await show_ads(panel, NEW_AD)
+
+
 @router.get("/annonser/{ad_id}")
 async def ad_page(ad_id: str, panel: Panel = Depends(get_panel)):
-    ad = NEW_AD if ad_id == "ny" else await panel.db["ads"].find_one({"_id": ad_id})
+    ad = await panel.db["ads"].find_one({"_id": ad_id})
     if not ad:
         raise PanelError(404, "Annonsen finns inte", "Den kan ha tagits bort.")
-    return await panel.page("ad.html", "Annonser", ad["name"] or "Ny annons", ad=ad, error="")
+    return await show_ads(panel, ad)
 
 
 def image_type(data: bytes) -> Optional[str]:
@@ -352,7 +261,7 @@ async def save_ad(ad_id: str, name: str = Form("", max_length=80), link_url: str
     data = await image.read(IMAGE_MAX_BYTES + 1) if image else b""
     error = ""
     if not ad["name"]:
-        error = "Fyll i ett namn, så att du känner igen annonsen."
+        error = "Fyll i vem som annonserar."
     elif not is_web_address(ad["link_url"]):
         error = "Länken måste börja med https://"
     elif len(data) > IMAGE_MAX_BYTES:
@@ -362,9 +271,9 @@ async def save_ad(ad_id: str, name: str = Form("", max_length=80), link_url: str
     elif not data and not ad["image_url"]:
         error = "Välj en bild."
     elif ad["starts_on"] and ad["ends_on"] and ad["ends_on"] < ad["starts_on"]:
-        error = "Slutdatumet är före startdatumet."
+        error = "Den sista dagen är före den första."
     if error:
-        return await panel.page("ad.html", "Annonser", ad["name"] or "Ny annons", 400, ad=ad, error=error)
+        return await show_ads(panel, ad, error)
 
     if data:
         image_id = secrets.token_urlsafe(12)
@@ -376,13 +285,25 @@ async def save_ad(ad_id: str, name: str = Form("", max_length=80), link_url: str
     if data:
         await remove_image(panel.db, old["image_url"])
     await content.content_changed(panel.db)
-    status = ad_status(ad)[0].lower()
-    await panel.log(f"Annonsen {ad['name']}: {status}")
-    return panel.go("/admin/annonser", f"{ad['name']} är sparad ({status}).")
+    await panel.log(f"Annonsen {ad['name']} är sparad")
+    return panel.go("/admin/annonser", f"Annonsen {ad['name']} är sparad.")
 
 
-@router.post("/annonser/{ad_id}/ta-bort")
-async def remove_ad(ad_id: str, panel: Panel = Depends(get_panel)):
+@router.post("/annonser/{ad_id}/{state}")
+async def switch_ad(ad_id: str, state: str, panel: Panel = Depends(get_panel)):
+    if state == "ta-bort":
+        return await remove_ad(panel, ad_id)
+    on = is_on(state)
+    ad = await panel.db["ads"].find_one_and_update({"_id": ad_id}, {"$set": {"on": on}})
+    if not ad:
+        return panel.go("/admin/annonser", "Annonsen finns inte längre.")
+    await content.content_changed(panel.db)
+    what = f"Annonsen {ad['name']} är {'påslagen' if on else 'avstängd'}"
+    await panel.log(what)
+    return panel.go("/admin/annonser", f"{what}.")
+
+
+async def remove_ad(panel: Panel, ad_id: str):
     ad = await panel.db["ads"].find_one_and_delete({"_id": ad_id})
     if ad:
         await remove_image(panel.db, ad["image_url"])

@@ -28,7 +28,9 @@ Vercels schema, var 10:e minut          ──┘                              �
 | `sharing.py`, `pictures.py` | Bilden som visas när någon delar en länk och det som sökmotorerna läser |
 | `page_data.py` | Sparar siffrorna som ligger färdiga i sajtens sidor, se [Resultaten](#resultaten-i-backenddata) |
 | `accounts.py`, `notifications.py` | Besökarnas konton och notiserna till telefoner |
-| `admin.py`, `admin_content.py` | Adminpanelens sidor. Utseendet ligger i `templates/` och `static/` |
+| `admin.py`, `admin_teams.py`, `admin_content.py` | Adminpanelens sidor. Utseendet ligger i `templates/` och `static/` |
+| `questions.py` | Det som automatiken frågar ägaren om |
+| `swedish.py` | Datum, tal och uppräkningar på svenska |
 | `config.py`, `database.py` | Miljövariablerna och databasen |
 
 **Tabellerna** kommer från svenska Wikipedia och täcker Allsvenskan, Superettan, Ettan (Division 1) och Division 2.
@@ -50,7 +52,7 @@ sedan på Vercel. När laget får en ny plats eller nya färger får bilden en n
 | --- | --- |
 | Färger, typsnitt och storlekar på alla sidor | `frontend/lib/theme.ts` |
 | Det som beror på hur bred skärmen är | `frontend/lib/style.ts` |
-| Ett lags färger och korta namn | Panelen, på lagets sida under *Tabeller*. Det som gäller från början, med källor, ligger i `backend/data/teams.json` |
+| Ett lags färger och korta namn | Panelen, under *Lag och tröjor*. Det som gäller från början, med källor, ligger i `backend/data/teams.json` |
 | Hur en tröja ser ut | `backend/cloth.py`, och `backend/static/shirt.js` för den som ritas direkt i webbläsaren. Ändra båda och öka `DRAWING` i `content.py`. Kör sedan `python shirts.py`, som gör om de tröjor som är färdiga filer |
 | Bilden när någon delar en länk | `backend/sharing.py` |
 | Typsnittet Mona Sans | `frontend/scripts/fonts.py` gör de små filer som sajten och apparna laddar |
@@ -81,11 +83,12 @@ Besökare kan inte skapa konto förrän ägaren öppnar för det, under *Instäl
 | Tabeller och skytteliga | 05:30 | Hämtar resultaten från Wikipedia och räknar om rankingen. Lägger upp en ny säsong när den börjar |
 | Nyheter | Varje halvtimme | Samlar artiklar och säger till om en källa har tystnat |
 | Notiser till följare | 09:00 | Berättar för den som följer ett lag att det har spelat |
+| Säkerhetskopia | 03:30 | Sparar allt innehåll, utom det som handlar om personer. De sju senaste finns kvar |
 | Städning | 04:00 | Tar bort gammalt, så att databasen inte blir full |
 
 Schemat i `vercel.json` anropar `/api/cron/tick` var tionde minut. Då körs det som är dags enligt panelen, där tiderna
 ändras. Tabellerna publiceras direkt när siffrorna går ihop. Ser något konstigt ut, till exempel att ett lag är borta,
-ligger de gamla kvar och frågan hamnar under *Godkännanden*. De tio senaste versionerna av en säsong går att återställa.
+ligger de gamla kvar och frågan hamnar under *Godkänn*. De tio senaste versionerna av en säsong går att återställa.
 
 ### Resultaten i `backend/data/`
 
@@ -206,8 +209,9 @@ filer och backend blir en funktion i Stockholm.
 sammanslagna publiceras testsajten, https://fotbollsliv.vercel.app, från `claude/overtagande-fran-emergent` som en
 driftsättning med målet `production`.
 
-Adresser som slutar på `.vercel.app` ber sökmotorerna att hålla sig borta och räknas inte i Google Analytics. På den
-riktiga adressen börjar mätningen först när besökaren har sagt ja till kakor.
+Adresser som slutar på `.vercel.app` ber sökmotorerna att hålla sig borta, och besöken där räknas inte. På den riktiga
+adressen börjar mätningen först när besökaren har sagt ja till kakor. Mät-id:n från Google och Meta, och om frågan ska
+ställas alls, väljs under *Inställningar* i panelen.
 
 Ett inlägg i bloggen kan vara nyare än sajtens färdiga sidor. Därför får Facebook, X och andra som visar ett kort för en
 delad länk svaret direkt från servern. Reglerna för det står i `vercel.json` och i `frontend/nginx.conf.template`.
@@ -224,7 +228,8 @@ på sajten.
 På Vercel installerar du [MongoDB Atlas](https://vercel.com/marketplace/mongodbatlas), väljer gratisnivån och kopplar
 databasen till projektet. Då läggs `MONGODB_URI` in av sig själv. Publicera sedan en gång till, så börjar den gälla.
 
-Gratisnivån har inga säkerhetskopior. Ladda ner en ibland, under *Inställningar* i panelen.
+Gratisnivån har inga egna säkerhetskopior. Därför sparar en av automationerna en kopia varje natt. Den ligger i samma
+databas, så ladda ner en ibland, under *Inställningar* i panelen.
 
 ### Domänen
 
