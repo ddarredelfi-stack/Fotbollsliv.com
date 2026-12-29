@@ -5,6 +5,7 @@ import io
 import re
 import zlib
 from datetime import datetime, timezone
+from itertools import combinations
 
 import pytest
 from PIL import Image
@@ -41,6 +42,12 @@ class TestFacts:
             assert 55 < latitude < 69 and 11 < longitude < 25 and facts["town"], team_id  # In Sweden
             assert facts["place_source"].startswith("https://"), team_id
             assert ("shirt" in facts) == facts.get("shirt_source", "").startswith("https://"), team_id
+
+    def test_the_map(self):
+        """Teams from the same town are close to each other, or one of them is in the wrong place"""
+        for (one, facts), (other, others) in combinations(clubs.FACTS.items(), 2):
+            if facts["town"] == others["town"]:
+                assert clubs.distance(facts["position"], others["position"]) < 20, (one, other)
 
     @pytest.mark.parametrize("team_id", SHIRTS)
     def test_a_shirt(self, team_id):

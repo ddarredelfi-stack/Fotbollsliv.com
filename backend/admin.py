@@ -24,14 +24,15 @@ from jinja2 import Environment, FileSystemLoader, StrictUndefined
 import automation
 import content
 import news
+import social_queue
 from accounts import check_login, create_user, make_session_id, new_password, start_session
 from automation import JOBS, RETRIES, by_name, get_state, next_time, played
 from config import ADMIN_SETUP_CODE, CRON_SECRET, ROOT_DIR, STOCKHOLM
 from content import normalize_name
 from database import find_db, log_change, now_utc
 from questions import Question, about_tables, find_questions
-from swedish import (WEEKDAYS, capital, clock, county_name, date_of, day_of, decimal, in_words, listed, local, number,
-                     thousands, weekday, when)
+from swedish import (SHORT_WEEKDAYS, WEEKDAYS, capital, clock, county_name, date_of, day_of, decimal, in_words, listed,
+                     local, number, thousands, weekday, when)
 
 COOKIE = "admin_session"
 MESSAGE_COOKIE = "admin_message"
@@ -56,14 +57,15 @@ MENU = [  # Name, address and icon. Only owners see the last group in full.
     ("Innehåll", [("Tabeller", "/admin/tabeller", "table"), ("Lag och tröjor", "/admin/lag", "shirt"),
                   ("Nyheter", "/admin/nyheter", "news"), ("Blogg", "/admin/blogg", "pen"),
                   ("Annonser", "/admin/annonser", "ad")]),
-    ("Automatik", [("Automationer", "/admin/automationer", "bolt"), ("Källor", "/admin/kallor", "chain")]),
+    ("Automatik", [("Automationer", "/admin/automationer", "bolt"), ("Inlägg", "/admin/inlagg", "send"),
+                   ("Källor", "/admin/kallor", "chain")]),
     ("Styrning", [("Användare", "/admin/anvandare", "people"), ("Inställningar", "/admin/installningar", "settings"),
                   ("Ändringslogg", "/admin/logg", "log")]),
 ]
 ONLY_FOR_OWNERS = {"Användare", "Inställningar"}
 BOTTOM = [  # At the bottom of a phone: what it is called there, address, icon and name in the menu
     ("Hem", "/admin", "home", "Översikt"), ("Godkänn", "/admin/godkann", "check", "Godkänn"),
-    ("Tabeller", "/admin/tabeller", "table", "Tabeller"), ("Automatik", "/admin/automationer", "bolt", "Automationer"),
+    ("Inlägg", "/admin/inlagg", "send", "Inlägg"), ("Automatik", "/admin/automationer", "bolt", "Automationer"),
     ("Mer", "/admin/mer", "more", "Mer"),
 ]
 
@@ -116,11 +118,24 @@ def for_input(moment: Optional[datetime]) -> str:
     return f"{moment.astimezone(STOCKHOLM):%Y-%m-%dT%H:%M}" if moment else ""
 
 
+def from_input(text: str) -> Optional[datetime]:
+    """None if nothing is chosen"""
+    try:
+        return datetime.fromisoformat(text).replace(tzinfo=STOCKHOLM)
+    except ValueError:
+        return None
+
+
 def schedule_choice(schedule: dict) -> str:
     """Its key in SCHEDULES"""
     if "every" in schedule:
         return str(schedule["every"])
     return f"day-{schedule['weekday']}" if "weekday" in schedule else "day"
+
+
+def schedules_for(job: automation.Job) -> dict:
+    """The posts have times of their own, so that job has to run often"""
+    return {key: SCHEDULES[key] for key in ("10", "30", "60")} if job.asks else SCHEDULES
 
 
 def describe_schedule(schedule: dict) -> str:
@@ -206,6 +221,15 @@ async def find_todos(db) -> List[Todo]:
         if source["name"] in sources and source["silent_since"] and now - source["silent_since"] > SILENT:
             todos.append(Todo(f"{source['name']} har inte svarat sedan {when(source['silent_since'])}", "Nyheter",
                               "/admin/nyheter", "Kontrollera adressen till flödet, eller stäng av källan."))
+
+    places = social_queue.list_accounts(states["inlagg"])
+    problems = {place["name"]: place["account"]["problem"] for place in places if place["account"]}
+    for name, problem in {"Buffer": social_queue.problem_with_buffer(states["inlagg"]), **problems}.items():
+        if problem:
+            todos.append(Todo(f"{name} fungerar inte", "Källor", "/admin/kallor#konton", problem))
+    if new := [place["name"] for place in places if place["choices"] and not place["is_chosen"]]:
+        todos.append(Todo(f"Välj konto för {listed(new)}", "Källor", "/admin/kallor#konton",
+                          "Buffer är kopplat. Säg vilka konton inläggen ska skickas till."))
 
     for what, which, teams in (("färger", "farger", teams_without_colors()), ("län", "lan", teams_without_county())):
         if teams:
@@ -427,6 +451,20 @@ def how_it_runs(jobs: List[dict], stop: List[Todo]) -> str:
     return f"{capital(in_words(len(going), 'en'))} av {in_words(len(jobs))} automationer går."
 
 
+async def posts_this_week(db) -> List[dict]:
+    """The days from Monday to Sunday, with what is sent to Instagram and X"""
+    today, state = local(now_utc()).replace(hour=0, minute=0, second=0, microsecond=0), await get_state(db, JOBS["inlagg"])
+    days = [today + timedelta(days=n - today.weekday()) for n in range(7)]
+    items = await social_queue.find_items(db, {"send_at": {"$gte": days[0], "$lt": days[0] + timedelta(days=7)}})
+    posts = {day.date(): [] for day in days}
+    for item in items:
+        text, *look = social_queue.status_of(item, state)
+        status = (f"Kl. {clock(item.saved['send_at'])}", "", "clock") if text == "Planerat" else (text, *look)
+        posts[local(item.saved["send_at"]).date()].append((item, status))
+    return [{"date": day, "name": SHORT_WEEKDAYS[day.weekday()], "posts": posts[day.date()], "is_over": day < today}
+            for day in days]
+
+
 @router.get("")
 async def overview(panel: Panel = Depends(get_panel)):
     season, day_ago = content.default_season(), now_utc() - timedelta(days=1)
@@ -441,6 +479,7 @@ async def overview(panel: Panel = Depends(get_panel)):
         week=local(now_utc()).isocalendar().week, running=how_it_runs(jobs, find_stop(content.current.settings)),
         heading=f"{capital(in_words(len(waiting)))} {'sak' if len(waiting) == 1 else 'saker'} väntar på dig" if waiting
         else "Inget väntar på dig",
+        days=await posts_this_week(panel.db),
         figures=[
             ("lag i tabellen", len(teams)),
             (f"matcher {season}", sum(team["matches_played"] for team in teams) // 2),
@@ -537,7 +576,7 @@ async def automation_page(key: str, panel: Panel = Depends(get_panel)):
     state = await get_state(panel.db, job)
     return await panel.page(
         "automation.html", "Automationer", job.name, back=("Automationer", "/admin/automationer"), job=job, state=state,
-        status_now=job_status(job, state), schedules=SCHEDULES, choice_now=schedule_choice(state["schedule"]),
+        status_now=job_status(job, state), schedules=schedules_for(job), choice_now=schedule_choice(state["schedule"]),
         stuck=state["failures"] > RETRIES,
         runs=await panel.db["runs"].find({"job": key}).sort("started_at", -1).limit(20).to_list(),
     )
@@ -547,7 +586,7 @@ async def automation_page(key: str, panel: Panel = Depends(get_panel)):
 async def save_automation(key: str, on: bool = Form(False), wait_for_yes: bool = Form(False), often: str = Form(),
                           at: str = Form(""), panel: Panel = Depends(get_panel)):
     job = find_job(key)
-    if often not in SCHEDULES:
+    if often not in schedules_for(job):
         raise PanelError(400, "Det gick inte", "Välj hur ofta automationen ska köras.")
     schedule = {"every": int(often)} if often.isdigit() else {"at": at}
     if often.startswith("day-"):

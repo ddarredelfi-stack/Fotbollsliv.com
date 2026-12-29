@@ -4,11 +4,14 @@ import re
 from datetime import date
 from typing import List
 
-from fastapi import APIRouter, Depends, Form
+from fastapi import APIRouter, Depends, Form, Request
 
 import automation
+import buffer
 import content
-from admin import Panel, PanelError, get_panel, latest_teams, only_from_the_panel, teams_without_colors, teams_without_county
+import social_queue
+from admin import (Panel, PanelError, get_owner, get_panel, latest_teams, only_from_the_panel, teams_without_colors,
+                   teams_without_county)
 from automation import JOBS, get_state
 from clubs import FACTS
 from colors import INK, UNKNOWN, WHITE, contrast
@@ -294,15 +297,33 @@ async def sources_page(serie: str = "", panel: Panel = Depends(get_panel)):
     season = max(content.current.seasons)
     teams, tables = content.get_entries("teams", season), await get_state(panel.db, JOBS["tabeller"])
     today = now_utc().astimezone(STOCKHOLM).date()
-    series = series_in(teams)
-    checked = tables["last_run"] and tables["last_run"]["started_at"]
+    series, checked = series_in(teams), tables["last_run"] and tables["last_run"]["started_at"]
+    posts = await get_state(panel.db, JOBS["inlagg"])
+    places, problem = social_queue.list_accounts(posts), social_queue.problem_with_buffer(posts)
     return await panel.page(
         "sources.html", "Källor", season=season, checked=checked, is_on=tables["on"], series=series,
+        places=places, problem=problem, has_key=bool(buffer.BUFFER_API_KEY),
+        has_steps=problem == social_queue.WRONG_KEY or not any(place["choices"] for place in places),
         chosen=next((name for name in series if make_team_id(name) == serie), series[0]),
         teams={name: sorted((team for team in teams if series_name(team) == name),
                             key=lambda team: alphabetical(team["team_name"])) for name in series},
         first_day=f"{season}-01-01", last_day=min(today, date(season, 12, 31)).isoformat(),
     )
+
+
+@router.post("/kallor/konton")
+async def choose_accounts(request: Request, panel: Panel = Depends(get_owner)):
+    """Where the posts are sent"""
+    names = await social_queue.choose_accounts(panel.db, {key: str(value) for key, value in (await request.form()).items()})
+    text = f"Inläggen skickas till {listed(names)}" if names else "Inget konto är valt, så inget skickas"
+    await panel.log(text)
+    return panel.go("/admin/kallor#konton", f"{text}.")
+
+
+@router.post("/kallor/konton/kontrollera")
+async def check_accounts(panel: Panel = Depends(get_panel)):
+    """Somebody has just put something right at Buffer"""
+    return panel.go("/admin/kallor#konton", await social_queue.check_accounts(panel.db) or "Kontona är kontrollerade.")
 
 
 @router.post("/kallor/resultat")

@@ -46,15 +46,21 @@ def write(image: Image.Image, at: Tuple[float, float], text: str, size: float, c
         draw.text((x + before + i * spacing * size, y), letter, color, face, anchor="ls")
 
 
-def write_lines(image: Image.Image, left: float, bottom: float, lines: List[str], size: float, color: str):
-    """A heading that ends at "bottom", like on the site"""
-    ascent, descent = font(size).getmetrics()
-    for i, line in enumerate(reversed(lines)):
-        middle = bottom - (i + 0.5) * 0.9 * size
-        write(image, (left, middle + (ascent - descent) / 2), line, size, color, -0.02)
+def write_middle(image: Image.Image, left: float, middle: float, text: str, size: float, color: str, spacing: float = 0,
+                 width: int = 75, weight: int = 900):
+    """One line, with as much room above it as below"""
+    ascent, descent = font(size, width, weight).getmetrics()
+    write(image, (left, middle + (ascent - descent) / 2), text, size, color, spacing, width, weight)
 
 
-def logo(image: Image.Image, left: float, top: float, size: float, color: str):
+def write_lines(image: Image.Image, left: float, top: float, lines: List[str], size: float, color: str,
+                spacing: float = -0.02, height: float = 0.9):
+    """A heading, like on the site. "height" is from one line to the next, as a part of the size."""
+    for i, line in enumerate(lines):
+        write_middle(image, left, top + (i + 0.5) * height * size, line, size, color, spacing)
+
+
+def logo(image: Image.Image, left: float, top: float, size: float, color: str, year: int):
     """The shirt and the name of the site. "size" is for the letters."""
     side, sharp = round(1.37 * size), 4
     scale = side * sharp / 40
@@ -63,9 +69,7 @@ def logo(image: Image.Image, left: float, top: float, size: float, color: str):
     mark = Image.new("L", (side * sharp, side * sharp))
     draw = ImageDraw.Draw(mark)
     draw.polygon([(x * scale, y * scale) for x, y in [*curve, *LOGO[:-1]]], 255)
-    draw.text((20 * scale, 31 * scale), "26", 0, font(19 * scale), anchor="ms")
+    draw.text((20 * scale, 31 * scale), f"{year % 100:02}", 0, font(19 * scale), anchor="ms")
     mark = mark.resize((side, side), Image.Resampling.LANCZOS)
     image.paste(Image.new("RGB", mark.size, color), (round(left), round(top)), mark)
-    ascent, descent = font(size, 84).getmetrics()
-    baseline = top + side / 2 + (ascent - descent) / 2
-    write(image, (left + side + 0.37 * size, baseline), "fotbollsliv", size, color, -0.03, 84)
+    write_middle(image, left + side + 0.37 * size, top + side / 2, "fotbollsliv", size, color, -0.03, 84)

@@ -1,6 +1,6 @@
 """The parts of the admin panel for what visitors read: the news, the blog and the ads"""
 import secrets
-from datetime import date, datetime
+from datetime import date
 from typing import List, Optional
 from urllib.parse import urlsplit
 
@@ -9,10 +9,9 @@ from fastapi.responses import HTMLResponse
 
 import content
 import news
-from admin import Panel, PanelError, get_panel, is_on, latest_teams, only_from_the_panel
+from admin import Panel, PanelError, from_input, get_panel, is_on, latest_teams, only_from_the_panel
 from automation import JOBS, get_state
 from clubs import is_about_the_leagues
-from config import STOCKHOLM
 from content import make_team_id
 from database import now_utc
 from swedish import alphabetical, date_of, local, when
@@ -159,10 +158,7 @@ async def save_post(post_id: str, title: str = Form("", max_length=150), excerpt
     old = None if post_id == "nytt" else await panel.db["posts"].find_one({"_id": post_id})
     if post_id != "nytt" and not old:
         raise PanelError(404, "Texten finns inte", "Den kan ha tagits bort.")
-    try:
-        published = datetime.fromisoformat(published_at).replace(tzinfo=STOCKHOLM)
-    except ValueError:  # Nothing is chosen
-        published = None if action == "draft" else now_utc()
+    published = from_input(published_at) or (None if action == "draft" else now_utc())
     title = " ".join(title.split())
     post = {
         "_id": post_id if old else f"{make_team_id(title)[:60]}-{secrets.token_hex(3)}",

@@ -14,6 +14,7 @@ MONGO_URL = os.environ.get("MONGO_URL") or os.environ.get("MONGODB_URI")
 DB_NAME = os.environ.get("DB_NAME") or "fotbollsliv"
 CRON_SECRET = os.environ.get("CRON_SECRET")
 ADMIN_SETUP_CODE = os.environ.get("ADMIN_SETUP_CODE")
+BUFFER_API_KEY = os.environ.get("BUFFER_API_KEY")
 CORS_ORIGINS = [origin.strip() for origin in (os.environ.get("CORS_ORIGINS") or "*").split(",")]
 
 # The address of the site, for the search engines. Vercel tells which one is the main address of the project.

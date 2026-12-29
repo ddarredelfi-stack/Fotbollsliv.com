@@ -1,5 +1,5 @@
 {% extends "page.html" %}
-{% from "macros.html" import icon, status, shirt, stop_box, change_row, answer %}
+{% from "macros.html" import icon, status, shirt, post_picture, stop_box, change_row, answer %}
 {% block under %}<p class="lead">Vecka {{ week }}. {{ running }}</p>{% endblock %}
 {% block action %}
 {% if not paused %}<form method="post" action="/admin/nodstopp"><button class="button light" name="stop" value="true" data-confirm="Ska allt som går av sig självt stoppas?">{{ icon("pause", 2.4) }}Stoppa allt</button></form>{% endif %}
@@ -13,7 +13,7 @@
   <ul>
     {% for todo in waiting %}
     <li class="matter">
-      <div class="thumb">{% if todo.shirt %}{{ shirt(todo.shirt) }}{% else %}{{ icon("warning") }}{% endif %}</div>
+      <div class="thumb">{% if todo.question and todo.question.item %}{{ post_picture(todo.question.item.picture("small")) }}{% elif todo.shirt %}{{ shirt(todo.shirt) }}{% else %}{{ icon("warning") }}{% endif %}</div>
       {% if todo.question %}
       <div><h3>{{ todo.question.title }}</h3><p>{{ todo.question.text }}</p></div>
       {{ answer(todo.question, "/admin", true) }}
@@ -24,6 +24,29 @@
     </li>
     {% endfor %}
   </ul>
+  {% endif %}
+</section>
+<section class="section">
+  <div class="heading-row"><h2>Veckans inlägg</h2><a href="/admin/inlagg">Alla inlägg</a></div>
+  {% if days|selectattr("posts")|list %}
+  <div class="week">
+    {% for day in days %}
+    <div class="day{% if not day.posts %} none{% endif %}">
+      <p>{{ day.name }} <b>{{ day.date.day }}</b></p>
+      {% if day.posts %}
+      <ul>
+        {% for item, state in day.posts %}
+        <li><a class="post-link" href="/admin/inlagg/{{ item.key }}">{{ post_picture(item.picture("small")) }}<b>{{ item.post.name }}</b>{{ status(state) }}</a></li>
+        {% endfor %}
+      </ul>
+      {% elif not day.is_over %}
+      <a class="add" href="/admin/inlagg/nytt?dag={{ day.date.date() }}" aria-label="Nytt inlägg {{ day.name }} {{ day.date.day }}">{{ icon("plus", 2.4) }}</a>
+      {% endif %}
+    </div>
+    {% endfor %}
+  </div>
+  {% else %}
+  <p class="empty">Inget är planerat den här veckan. <a href="/admin/inlagg/nytt">Gör ett inlägg</a></p>
   {% endif %}
 </section>
 <div class="columns">

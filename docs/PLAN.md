@@ -28,7 +28,7 @@ styra allt utan att röra koden.
 | Notiser | Varje förmiddag | Berättar för följare att deras lag har spelat | Klar |
 | Säkerhetskopia | Varje natt | Sparar allt innehåll, utom det som handlar om personer | Klar |
 | Städning | Varje natt | Tar bort gammalt, så att gratisdatabasen räcker | Klar |
-| Inlägg | När något har hänt i tabellen | Ritar en bild med lagets tröja till Instagram, X och Facebook | Steg 5 |
+| Inlägg | När något har hänt i tabellen, och varje vecka | Ritar en bild med lagets tröja, skriver texten och frågar ägaren innan det går ut på Instagram och X | Klar. Väntar på konton |
 | Veckans krönika | Måndagar | Claude skriver ett utkast om veckans klättrare och tapp, som väntar på godkännande | Senare |
 | Morgonmejl | Varje morgon | Mejlar ägaren när något väntar | Senare |
 
@@ -40,9 +40,9 @@ Varje steg börjar med ett förslag som ägaren säger ja till. Resultatet syns 
 
 ### 1. Motorn, panelen och databasen
 
-- [x] De fem första automationerna i tabellen ovan
+- [x] Automationerna i tabellen ovan, utom de två som är till senare
 - [x] Panelen på `/admin`, för dator och mobil: Översikt, Att göra, Godkänn, Tabeller, Lag och tröjor, Nyheter, Blogg,
-      Annonser, Automationer, Källor, Användare, Inställningar och Ändringslogg
+      Annonser, Automationer, Inlägg, Källor, Användare, Inställningar och Ändringslogg
 - [x] Inloggning med roller: ägare och redaktör
 - [ ] Ägaren slår på databasen (gratis, några klick i Vercel) och skapar sitt konto i panelen
 - [ ] En källa för resultaten 2027 som vi har lov att använda, i stället för Wikipedia
@@ -75,8 +75,12 @@ Varje steg börjar med ett förslag som ägaren säger ja till. Resultatet syns 
 
 ### 5. Inläggen
 
-- [ ] Mallar med lagens tröjor, och konton för Instagram, X och Facebook
+- [x] Sju mallar med lagens tröjor, för Instagram, Story och X. En kö i panelen och en fråga före varje inlägg
+- [ ] Ägaren skapar konton på Instagram och X, kopplar dem hos Buffer och väljer dem i panelen. Det är gratis, och
+      stegen står i README
+- [ ] Ett första inlägg på riktigt, för att se att allt kommer fram
 - [ ] Ägaren godkänner varje inlägg de första veckorna. Sedan går de ut av sig själva, en sort i taget
+- [ ] Facebook, när Instagram och X har fungerat ett tag
 
 ### 6. Säsongen 2027
 
@@ -110,3 +114,5 @@ Varje steg börjar med ett förslag som ägaren säger ja till. Resultatet syns 
 - **Inga klubbmärken.** De är skyddade. Tröjan i lagets färger gör att laget känns igen ändå. Tröjorna är våra egna
   teckningar, inte klubbarnas riktiga matchtröjor.
 - **Vercels schema väcker automationerna.** Det finns ingen server att hålla igång.
+- **Buffer skickar inläggen.** Gratisnivån räcker för tre konton. Sajten ritar bilderna, skriver texterna och håller reda
+  på vad som redan är skickat.

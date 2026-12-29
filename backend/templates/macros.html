@@ -60,6 +60,9 @@
 {# The shirt of a team in a list. The name is next to it. #}
 {% macro shirt(address) %}<img class="mini" src="{{ "/api/shirts/row/" + address if address else "/shirts/empty-row.webp" }}" alt="" width="104" height="109" loading="lazy">{% endmacro %}
 
+{# The picture of a post for Instagram and X in a list. The name is next to it. #}
+{% macro post_picture(address) %}<img class="post-picture" src="{{ address }}" alt="" width="540" height="675" loading="lazy">{% endmacro %}
+
 {% macro field(label, name, value="", help="") %}
 <label class="field">{{ label }}<input name="{{ name }}" value="{{ value if value is not none }}"{{ kwargs|xmlattr }}>{% if help %}<small>{{ help }}</small>{% endif %}</label>
 {% endmacro %}
@@ -73,7 +76,7 @@
 
 {# A choice that is saved together with the rest of the form #}
 {% macro choice(label, name, is_on, help="") %}
-<label class="choice"><span>{{ label }}{% if help %}<small>{{ help }}</small>{% endif %}</span><input class="switch" type="checkbox" role="switch" name="{{ name }}" value="true"{% if is_on %} checked{% endif %}></label>
+<label class="choice"><span>{{ label }}{% if help %}<small>{{ help }}</small>{% endif %}</span><input class="switch" type="checkbox" role="switch" name="{{ name }}" value="true"{% if is_on %} checked{% endif %}{{ kwargs|xmlattr }}></label>
 {% endmacro %}
 
 {# A switch that is saved at once. "action" is the address without "pa" or "av" on the end. #}
@@ -125,6 +128,9 @@
   <button class="button{% if is_on_black %} white{% endif %}" name="answer" value="yes">{{ question.yes }}</button>
   {% if is_on_black and not question.pair %}
   <a class="button outline" href="/admin/godkann#{{ question.key|urlencode }}">Titta</a>
+  {% elif question.change_url and not is_on_black %}
+  <a class="button light" href="{{ question.change_url }}">Ändra</a>
+  <button class="button light" name="answer" value="no">{{ question.no }}</button>
   {% elif question.no_url %}
   <a class="button light" href="{{ question.no_url }}">{{ question.no }}</a>
   {% else %}

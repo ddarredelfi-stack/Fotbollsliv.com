@@ -1,0 +1,51 @@
+{# One post for Instagram and X: the picture in every format, and what is sent with it. JavaScript only changes the picture
+   and the text when somebody chooses another format or another team, see admin.js. #}
+{% extends "page.html" %}
+{% from "macros.html" import status, choice, field, select, answer %}
+{% block main %}
+{% if lead %}<p class="lead">{{ lead }}</p>{% endif %}
+{% if problem %}<p class="problem" role="alert">{{ problem }}</p>{% endif %}
+{% for question in questions %}
+<section class="again"><h2>{{ question.title }}</h2><p>{{ question.why|capital }}</p>{{ answer(question, "/admin/godkann") }}</section>
+{% endfor %}
+<form class="studio" method="post" action="/admin/inlagg/{{ item.key if item else "nytt" }}">
+  <div class="stage">
+    <div class="tabs" role="group" aria-label="Välj format">
+      {% for each in formats %}<a href="?{{ {"mall": kind.key, "vem": value, "format": each.key}|urlencode }}" data-format="{{ each.key }}" data-picture="{{ each.picture }}" data-size="{{ each.size|join(" ") }}"{% if each.key == size %} aria-current="true"{% endif %}>{{ each.name }}</a>{% endfor %}
+    </div>
+    {% for each in formats if each.key == size %}<img class="post-picture in-{{ size }}" src="{{ each.picture }}" alt="{{ description }}" width="{{ each.size[0] }}" height="{{ each.size[1] }}">{% endfor %}
+  </div>
+  <div>
+    {% if is_open %}
+    {% if not item %}{{ select("Mall", "mall", templates, kind.key) }}{% endif %}
+    {{ select(kind.label, "vem", choices.items(), value, **({"disabled": ""} if choices|length == 1 else {})) }}
+    <label class="field">Text<textarea name="text" maxlength="2200" spellcheck="false">{{ text }}</textarea></label>
+    {% for each in channels %}{{ choice(each.name, each.key, each.is_on, each.about, **({} if each.is_connected else {"disabled": ""})) }}{% endfor %}
+    {{ field("Skickas", "at", at, type="datetime-local") }}
+    <input type="hidden" name="about" value="{{ about }}"><input type="hidden" name="format" value="{{ size }}"><input type="hidden" name="new_key" value="{{ new_key }}">
+    <div class="buttons">
+      {% if needs_yes %}
+      <button class="button" name="action" value="yes" data-busy="Sparar…">Ja, skicka</button><button class="button light" formaction="/admin/inlagg/{{ item.key }}/hoppa-over">Nej, hoppa över</button>
+      {% else %}
+      <button class="button" name="action" value="save" data-busy="Sparar…">Spara</button>
+      {% if can_send %}<button class="button light" name="action" value="now" data-confirm="Ska inlägget skickas nu? Det går inte att ångra." data-busy="Skickar…">Skicka nu</button>
+      {% else %}<a class="button light" id="ladda-ner" href="{{ (formats|selectattr("key", "equalto", size)|first).picture }}" download="fotbollsliv.jpg">Ladda ner bilden</a>{% endif %}
+      {% endif %}
+    </div>
+    {% if item and not needs_yes %}<button class="link" formaction="/admin/inlagg/{{ item.key }}/hoppa-over">Hoppa över inlägget</button>{% endif %}
+    {% else %}
+    {% if deliveries %}
+    <ul class="rows">
+      {% for each in deliveries %}
+      <li>{% if each.link %}<a class="row" href="{{ each.link }}" target="_blank" rel="noopener"><span class="text"><b>{{ each.name }}</b><small>Öppna inlägget</small></span>{{ status(each.status) }}</a>
+        {% else %}<div class="row"><b class="text">{{ each.name }}</b>{{ status(each.status) }}</div>{% endif %}</li>
+      {% endfor %}
+    </ul>
+    {% endif %}
+    {% for paragraph in text.split("\n\n") %}<p class="lines">{{ paragraph }}</p>{% endfor %}
+    <div class="buttons"><a class="button" href="/admin/inlagg/nytt?{{ {"mall": kind.key, "vem": value}|urlencode }}">Gör ett liknande</a></div>
+    {% if rest %}<button class="link" formaction="/admin/inlagg/{{ item.key }}/hoppa-over">Skicka inte till {{ rest }}</button>{% endif %}
+    {% endif %}
+  </div>
+</form>
+{% endblock %}

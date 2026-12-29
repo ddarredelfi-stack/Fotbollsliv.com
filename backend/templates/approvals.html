@@ -1,5 +1,5 @@
 {% extends "page.html" %}
-{% from "macros.html" import icon, status, shirt, answer %}
+{% from "macros.html" import status, shirt, answer %}
 {% block main %}
 <p class="lead">Automatiken frågar när något ser konstigt ut eller ska skickas ut. Tills du har svarat ändras inget på sajten.</p>
 <div class="tabs" role="group" aria-label="Visa"><a href="/admin/godkann"{% if not done %} aria-current="page"{% endif %}>Väntar{% if questions %} {{ questions|length }}{% endif %}</a><a href="/admin/godkann?visa=klara"{% if done %} aria-current="page"{% endif %}>Klara</a></div>
@@ -16,7 +16,9 @@
 {% elif questions %}
 {% for question in questions %}
 <article class="question" id="{{ question.key }}">
-  {% if question.pair %}
+  {% if question.item %}
+  <div class="picture"><img class="post-picture" src="{{ question.item.picture("small") }}" alt="{{ question.item.description }}" width="540" height="675"></div>
+  {% elif question.pair %}
   <div class="two-shirts">{% for team in question.pair %}<img src="/api/shirts/large/{{ team.shirt }}" alt="Tröjan för {{ team.team_name }}, nummer {{ team.rank }}" width="900" height="946">{% endfor %}</div>
   {% elif question.teams %}
   <ul class="matches">
@@ -28,7 +30,8 @@
   {% endif %}
   <div>
     <h2>{{ question.title }}</h2>
-    {% if question.why is string %}<p class="why">Därför frågar jag: {{ question.why }}</p>
+    {% if not question.why %}{% for paragraph in question.item.text.split("\n\n") %}<p class="why lines">{{ paragraph }}</p>{% endfor %}
+    {% elif question.why is string %}<p class="why">Därför frågar jag: {{ question.why }}</p>
     {% else %}<p class="why">Därför frågar jag:</p><ul class="why">{% for reason in question.why %}<li>{{ reason }}</li>{% endfor %}</ul>{% endif %}
     {% if question.hint %}<p class="why muted">{{ question.hint }}</p>{% endif %}
     {{ answer(question, "/admin/godkann") }}

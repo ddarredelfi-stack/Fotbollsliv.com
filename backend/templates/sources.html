@@ -12,6 +12,42 @@
       <li><div><b>Senaste godkända tabellen</b> {{ status(("Kontrollerad %s"|format(checked|when), "ok", "check") if checked else ("Sparad", "ok", "check")) }}<p>Sajten visar den tills nya siffror är godkända.</p></div></li>
     </ol>
     <p class="help">En ny källa kopplas i koden. Säg till Claude när avtalet eller kontot är klart.</p>
+    <h2 id="konton">Instagram och X</h2>
+    <p class="help">Inläggen skickas genom Buffer, som har kontakten med kontona.</p>
+    {% if problem %}<p class="problem">{{ problem }}</p>{% endif %}
+    <ul class="rows">
+      {% for place in places %}
+      <li class="row"><span class="text"><b>{{ place.name }}</b>{% if place.account %}<small>{{ place.account.name }}{% if place.account.problem %}. {{ place.account.problem }}{% endif %}</small>{% endif %}</span>{{ account_status(place) }}</li>
+      {% endfor %}
+    </ul>
+    {% if has_key %}
+    {% set can_choose = is_owner and places|selectattr("choices")|list %}
+    <form method="post" action="/admin/kallor/konton">
+      {% for place in places if place.choices and is_owner %}
+      {% set current = place.account.user if place.account else place.choices[0].user if place.choices|length == 1 and not place.is_chosen else "" %}
+      <label class="field">Konto på {{ place.name }}<select name="{{ place.key }}" required>
+        {% if not current and not place.is_chosen %}<option value="">Välj konto</option>{% endif %}
+        <option value="inget">Inget</option>
+        {% for each in place.choices %}<option value="{{ each.user }}"{% if each.user == current %} selected{% endif %}>{{ each.name }}</option>{% endfor %}
+      </select></label>
+      {% endfor %}
+      {% if not is_owner and places|selectattr("choices")|list %}<p class="help">Bara ägaren kan välja konton.</p>{% endif %}
+      <div class="buttons">
+        {% if can_choose %}<button class="button" data-busy="Sparar…">Spara</button>{% endif %}
+        <button class="button light" formaction="/admin/kallor/konton/kontrollera" formnovalidate data-busy="Kontrollerar…">Kontrollera igen</button>
+      </div>
+    </form>
+    {% endif %}
+    {% if has_steps %}
+    <p class="help">Så kopplar du dem:</p>
+    <ol class="steps">
+      <li>Gör Instagram-kontot till ett professionellt konto, i Instagrams inställningar.</li>
+      <li>Skapa ett gratis konto hos <a href="https://buffer.com/signup" target="_blank" rel="noopener">Buffer</a> och lägg till Instagram och X där.</li>
+      <li>Gör <a href="https://publish.buffer.com/settings/api" target="_blank" rel="noopener">en nyckel</a> med behörigheterna account:read, posts:read, posts:write och assets:write.</li>
+      <li>Spara den i Vercel med namnet BUFFER_API_KEY, och publicera sajten en gång till. Skicka den aldrig i en chatt eller ett mejl.</li>
+      <li>Kom tillbaka hit och välj konton.</li>
+    </ol>
+    {% endif %}
   </section>
   <form id="resultat" method="post" action="/admin/kallor/resultat">
     <h2>Skriv in ett resultat</h2>
@@ -28,6 +64,11 @@
   </form>
 </div>
 {% endblock %}
+{% macro account_status(place) %}
+{% if place.account %}{{ status(("Fungerar inte", "danger", "warning") if problem or place.account.problem else ("Kopplat", "ok", "check")) }}
+{% elif not place.choices %}{{ status(("Inte kopplat än", "warn", "clock")) }}
+{% else %}{{ status(("Används inte", "", "pause") if place.is_chosen else ("Välj konto", "warn", "clock")) }}{% endif %}
+{% endmacro %}
 {% macro team_select(label, name) %}
 <label class="field">{{ label }}<select name="{{ name }}" required>
   <option value="">Välj lag</option>

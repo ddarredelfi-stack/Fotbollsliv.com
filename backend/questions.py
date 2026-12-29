@@ -1,6 +1,6 @@
 """
-What somebody has to decide before the site goes on: new tables that look strange, and what we do not know about a team.
-Each question is a line in the list of what to do, and it is gone when it is answered.
+What somebody has to decide before the site goes on: posts for Instagram and X, new tables that look strange, and what we
+do not know about a team. Each question is a line in the list of what to do, and it is gone when it is answered.
 """
 import secrets
 from collections import defaultdict
@@ -10,8 +10,11 @@ from typing import Awaitable, Callable, List, Optional, Union
 import automation
 import content
 import import_season
+import social_queue
 from automation import FEW, by_name, played
 from database import log_change, now_utc
+from social import version_of
+from social_queue import Item, names_of, when_sent
 from swedish import capital, in_words, number
 
 SHOWN = 6  # Teams in a question
@@ -32,6 +35,8 @@ class Question:
     teams: List[dict] = field(default_factory=list)  # Each with a note
     rest: Optional[tuple[str, str]] = None  # The other teams, and a note about them
     pair: List[dict] = field(default_factory=list)  # Or two teams next to each other
+    item: Optional[Item] = None  # Or a post for Instagram and X. Then its text is shown, and not the reason.
+    change_url: str = ""
     links: List[tuple[str, str]] = field(default_factory=list)
 
     @property
@@ -47,6 +52,59 @@ async def remember(db, title: str, yes: bool, by: str):
     await db["approvals"].insert_one({"_id": secrets.token_hex(8), "title": title, "status": "yes" if yes else "no",
                                       "created_at": now, "decided_at": now, "decided_by": by})
     await log_change(db, by, f"{title} {'Ja' if yes else 'Nej'}")
+
+
+# --- Posts for Instagram and X ---
+
+def about_post(item: Item, state: dict) -> Question:
+    name, where, time = item.post.name, names_of(item.saved["channels"]), when_sent(item.saved["send_at"])
+    if item.is_changed:
+        reason = "Du frågas för att tabellen har ändrats sedan texten skrevs."
+    elif item.is_unsure:
+        reason = "En ny tabell väntar på ditt svar, så siffrorna kan vara gamla."
+    elif state["ask"]:
+        reason = "Du frågas före varje inlägg."
+    else:
+        reason = f"Mallen ”{item.template.name}” frågar alltid först."
+
+    async def answer(db, yes: bool, by: str) -> Optional[str]:
+        if not await (social_queue.approve(db, item, by) if yes else social_queue.say_no(db, item, by)):
+            return None
+        await remember(db, f"Ska inlägget ”{name}” skickas?", yes, by)
+        return f"Inlägget skickas {time}." if yes else "Inlägget hoppas över."
+
+    return Question(
+        f"{item.key} {item.version}", "Ska inlägget skickas?", f"Inlägget ”{name}” väntar på ditt ja",
+        f"{name}. {where}, {time}.", "", answer,
+        yes="Ja, skicka", no="Nej, hoppa över", hint=f"Skickas till {where} {time}. {reason}", item=item,
+        change_url=f"/admin/inlagg/{item.key}",
+    )
+
+
+def about_failed_post(item: Item, channel: str) -> Question:
+    """Nobody but a person can know if it is too late to send it again"""
+    name, error, at = item.post.name, item.failed[channel], item.saved["deliveries"][channel]["at"]
+    where = {"instagram": "på Instagram", "story": "som story på Instagram", "x": "på X"}[channel]
+
+    async def answer(db, yes: bool, by: str) -> Optional[str]:
+        if not await social_queue.try_again(db, item, channel, yes, by):
+            return None
+        await remember(db, f"Ska inlägget ”{name}” skickas igen?", yes, by)
+        return "Inlägget skickas igen så snart som möjligt." if yes else "Inlägget skickas inte igen."
+
+    return Question(
+        f"{item.key} {channel} {version_of(at.isoformat())}", "Ska inlägget skickas igen?",  # Not the same as the last time
+        f"Inlägget ”{name}” kom inte ut {where}",
+        f"{name} kom inte ut {where}.", f"inlägget kom inte ut {where}. {error}", answer,
+        yes="Ja, skicka igen", no="Nej, låt bli", item=item,
+    )
+
+
+async def find_social_questions(db) -> List[Question]:
+    state = await automation.get_state(db, automation.JOBS["inlagg"])
+    items = await social_queue.find_items(db, {"status": {"$in": ["planned", "sending"]}})
+    return [*(about_post(item, state) for item in items if social_queue.is_waiting(item, state)),
+            *(about_failed_post(item, channel) for item in items for channel in item.failed)]
 
 
 # --- New tables ---
@@ -170,4 +228,4 @@ def about_second_team(team: dict, club: dict) -> Question:
 
 async def find_questions(db) -> List[Question]:
     waiting = await db["approvals"].find({"status": "waiting"}).sort("created_at", 1).to_list()
-    return [*map(about_tables, waiting), *find_uneven_tables(), *find_second_teams()]
+    return [*await find_social_questions(db), *map(about_tables, waiting), *find_uneven_tables(), *find_second_teams()]

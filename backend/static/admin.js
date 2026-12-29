@@ -46,13 +46,24 @@ $$(".todos").forEach((todos) => {
   });
 });
 
-const notice = $(".notice");
-if (notice) {  // A screen reader only says what is changed after the page has been opened
-  const text = notice.textContent;
+const notice = $(".notice") || make("p", { class: "notice", role: "status", hidden: "" });
+let hiding;
+function say(text) {  // A screen reader only says what is changed after the page has been opened
+  if (!notice.isConnected) $("main")?.prepend(notice);
+  notice.hidden = false;
   notice.textContent = "";
   setTimeout(() => { notice.textContent = text; }, 100);
-  setTimeout(() => { notice.hidden = true; }, 6000 + 60 * text.length);
+  clearTimeout(hiding);
+  hiding = setTimeout(() => { notice.hidden = true; }, 6000 + 60 * text.length);
 }
+if (notice.textContent) say(notice.textContent);
+
+/** The page that the server answers with, to take parts of it. A form is sent if there is one, also when the page is left. */
+async function getPage(address, form, signal) {
+  const response = await fetch(address, { signal, ...(form && { method: "POST", body: new FormData(form), keepalive: true }) });
+  return new DOMParser().parseFromString(await response.text(), "text/html");
+}
+const FAILED = "Det gick inte. Ladda om sidan och försök igen.";
 
 // The colours of the teams. They cannot be in the page, since the server does not allow style attributes.
 function paintWall(wall) {
@@ -240,6 +251,73 @@ $$("select[data-preview]").forEach((field) => field.addEventListener("change", (
   wall.dataset.wall = color;
   paintWall(wall);
 }));
+
+// --- An automation ---
+
+const often = $("[name=often]");
+if (often) {  // Only some of the choices have a time of their own
+  const show = () => { $("[name=at]").closest(".field").hidden = !often.value.startsWith("day"); };
+  often.addEventListener("change", show);
+  show();
+}
+
+// --- Posts for Instagram and X ---
+
+let saving = Promise.resolve();
+$$(".template-row form").forEach((form) => form.addEventListener("change", () => {
+  saving = saving.then(async () => {  // One at a time, so that the last choice is the one that is saved
+    const page = await getPage(form.action, form).catch(() => null);
+    say($(".notice", page || form)?.textContent || FAILED);
+  });
+}));
+
+const studio = $(".studio");
+if (studio) {
+  const fields = studio.elements, time = $("[name=at]", studio), stage = $(".stage", studio);
+  let request;
+
+  /** Show the picture when it has been fetched, and the old one until then */
+  const showPicture = async (link, description) => {
+    const { picture: address, size, format } = link.dataset, [width, height] = size.split(" ");
+    const old = $("img", stage), next = make("img", { class: `post-picture in-${format}`, src: address, alt: description, width, height });
+    $$(".tabs a", stage).forEach((other) => (other === link ? other.setAttribute("aria-current", "true") : other.removeAttribute("aria-current")));
+    if (fields.format) fields.format.value = format;
+    if ($("#ladda-ner")) $("#ladda-ner").href = address;
+    stage.setAttribute("aria-busy", "true");
+    await next.decode().catch(() => {});
+    if (link.getAttribute("aria-current") !== "true" || !link.isConnected) return;  // Somebody has chosen another one since
+    old.replaceWith(next);
+    stage.removeAttribute("aria-busy");
+  };
+
+  stage.addEventListener("click", (event) => {
+    const link = event.target.closest("[data-format]");
+    if (!link) return;
+    event.preventDefault();
+    showPicture(link, $("img", stage).alt);
+  });
+
+  studio.addEventListener("change", async ({ target }) => {
+    if (!["mall", "vem"].includes(target.name)) return;
+    request?.abort();
+    request = new AbortController();
+    const address = new URL(window.location.pathname, window.location.href);
+    if (fields.mall) address.searchParams.set("mall", fields.mall.value);
+    if (target.name === "vem") address.searchParams.set("vem", target.value);
+    address.searchParams.set("format", fields.format.value);
+    try {
+      const page = $(".studio", await getPage(address, null, request.signal)), next = page.elements;
+      if (target.name === "mall") fields.vem.parentElement.replaceWith(next.vem.parentElement);
+      if (time.value === time.defaultValue) time.value = time.defaultValue = $("[name=at]", page).value;
+      fields.text.value = next.text.value;
+      fields.about.value = next.about.value;
+      $(".tabs", stage).replaceWith($(".tabs", page));
+      await showPicture($("[aria-current]", stage), $(".stage img", page).alt);
+    } catch (error) {
+      if (error.name !== "AbortError") say(FAILED);
+    }
+  });
+}
 
 // --- A result that no source has ---
 

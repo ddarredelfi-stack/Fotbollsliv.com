@@ -5,6 +5,7 @@ import html
 import re
 from datetime import datetime, timedelta, timezone
 from html.parser import HTMLParser
+from urllib.parse import unquote
 
 import httpx
 import pytest
@@ -12,12 +13,14 @@ import pytest
 import accounts
 import admin
 import admin_content
+import admin_social
 import admin_teams
 import automation
 import colors
 import content
 import database
 import server
+import social
 import swedish
 from conftest import NEW_SEASON, PLAYED_SEASON
 
@@ -46,7 +49,7 @@ class Fields(HTMLParser):
         if tag == "option":
             if self.field and ("selected" in attributes or self.field not in self.values):  # The first one is chosen
                 self.values[self.field] = value
-        elif not name or "form" in attributes:  # It belongs to another form
+        elif not name or "form" in attributes or "disabled" in attributes:  # The first ones belong to another form
             return
         elif tag == "input" and (attributes.get("type") not in ("checkbox", "radio") or "checked" in attributes):
             self.values[name] = value
@@ -126,7 +129,7 @@ def pages(router, method):
 
 
 ALL_PAGES = [(method, path, route) for method in ("GET", "POST")
-             for router in (admin.router, admin_teams.router, admin_content.router)
+             for router in (admin.router, admin_teams.router, admin_content.router, admin_social.router)
              for path, route in pages(router, method)]
 
 
@@ -383,7 +386,7 @@ class TestTodo:
         assert todos() == []
         assert "Inget väntar på dig Resten sköter sig självt." in text(owner.get("/admin"))
         assert "Inget att göra" in owner.get("/admin/logg").text
-        assert "Alla fem automationer går." in text(owner.get("/admin"))
+        assert "Alla sex automationer går." in text(owner.get("/admin"))
 
     def test_the_schedule_has_stopped(self, owner, todos, clock, tick):
         clock.shift(timedelta(minutes=70))
@@ -410,7 +413,7 @@ class TestTodo:
         tick(minutes=30)
         assert todos() == [("/admin/automationer/nyheter", "Nyheter fungerar inte", "Automationer")]
         assert "Sedan i dag 06.00. Ingen av nyhetskällorna svarar." in text(owner.get("/admin"))
-        assert "Fyra av fem automationer går." in text(owner.get("/admin"))
+        assert "Fem av sex automationer går." in text(owner.get("/admin"))
         assert "Ingen av nyhetskällorna svarar." in text(owner.get("/admin/automationer/nyheter"))
         network.feeds = working
         owner.post("/admin/automationer/nyheter/kor")
@@ -737,6 +740,419 @@ class TestAutomations:
             assert ("Nyheter är av" in shown) == ("AIK mot Gais" in shown) == is_there
 
 
+# --- Posts for Instagram and X ---
+
+class TestPosts:
+    """What the automation does with them is in test_posts.py"""
+
+    @pytest.fixture
+    def studio(self, fake_buffer, known, owner):
+        """Instagram and X are connected"""
+        return owner
+
+    @pytest.fixture
+    def posts(self, call, db):
+        return lambda **query: call(db["social_posts"].find(query).sort("send_at", 1).to_list)
+
+    def make(self, client, team_id="aik", template="veckans-troja", **changes):
+        """A new post, with what is on the page and the changes"""
+        page = client.get(f"/admin/inlagg/nytt?mall={template}&vem={team_id}")
+        return client.post("/admin/inlagg/nytt", data=form_on(page) | {"action": "save"} | changes)
+
+    def test_before_anything_is_connected(self, owner, tick, posts):
+        """It is possible to look and to prepare, and the picture can be saved and sent by hand"""
+        tick()
+        page = owner.get("/admin/inlagg")
+        assert "Inget skickas förrän Instagram eller X är kopplat." in text(page) and "/admin/kallor#konton" in page.text
+        assert "Veckans tröja: " in text(page) and "Bäst " in text(page)
+        shown = owner.get(f"/admin/inlagg/{posts()[0]['_id']}")
+        assert "Inget skickas förrän Instagram eller X är kopplat." in text(shown)
+        assert "Inte kopplat" in text(shown) and "Ladda ner bilden" in text(shown) and "Skicka nu" not in text(shown)
+        assert "Inlägget är sparat." in text(self.make(owner))
+        post, = posts(by="Olga Ägare")
+        assert (post["value"], post["channels"], post["text"]) == ("aik", ["instagram", "x"], None)
+        self.make(owner, text="a" * 900)  # It does not fit on X, and that can be connected before it is sent
+        assert posts(text="a" * 900)[0]["channels"] == ["instagram"]
+        assert "Inte kopplat än" in text(owner.get("/admin/kallor"))
+
+    def test_make_a_post(self, studio, posts):
+        """What is on the page is what is sent"""
+        page = studio.get(f"/admin/inlagg/nytt?dag={NEW_SEASON}-04-14&mall=veckans-troja&vem=gais&format=story")
+        form = form_on(page)
+        assert "Veckans tröja: Gais" in form["text"] and form["at"] == f"{NEW_SEASON}-04-14T07:00"
+        assert (form["instagram"], form["x"], "story" in form) == ("true", "true", False)
+        assert 'class="post-picture in-story"' in page.text
+        form |= {"action": "save", "text": "Kolla in Gais!\r\n\r\nSnyggt.", "at": f"{NEW_SEASON}-04-14T18:30",
+                 "story": "true"}
+        response = studio.post("/admin/inlagg/nytt", data=form)
+        assert (response.url.path, "Inlägget är sparat." in text(response)) == ("/admin/inlagg", True)
+        assert "Veckans tröja: Gais 14 apr 18.30 Planerat" in text(response)
+        post, = posts(by="Olga Ägare")
+        assert (post["text"], post["channels"], post["approved_by"]) == (
+            "Kolla in Gais!\n\nSnyggt.", ["instagram", "story", "x"], "Olga Ägare")
+        assert "Inlägget är redan sparat eller skickat." in text(studio.post("/admin/inlagg/nytt", data=form))  # Two clicks
+        assert len(posts(by="Olga Ägare")) == 1
+
+        page = studio.get(f"/admin/inlagg/{post['_id']}")
+        assert "Skickas 14 apr 18.30. Du lade till det själv." in text(page)
+        assert form_on(page)["text"] == "Kolla in Gais!\n\nSnyggt."
+        form = form_on(page) | {"action": "save", "text": "Gais!"}
+        assert "Inlägget är sparat." in text(studio.post(page.url.path, data=form))
+        assert posts(by="Olga Ägare")[0]["text"] == "Gais!"
+        assert "Inlägget Veckans tröja: Gais är sparat" in text(studio.get("/admin/logg"))
+
+    def test_another_team_without_javascript(self, studio, posts):
+        """The page still has the picture and the text of the first one, so it is shown again"""
+        page = studio.get("/admin/inlagg/nytt?vem=gais")
+        response = studio.post("/admin/inlagg/nytt", data=form_on(page) | {"action": "save", "vem": "aik"})
+        assert response.status_code == 400
+        assert "Bilden och texten är nya. Läs igenom dem och spara igen." in text(response)
+        assert "Veckans tröja: AIK" in form_on(response)["text"] and posts(by="Olga Ägare") == []
+        studio.post("/admin/inlagg/nytt", data=form_on(response) | {"action": "save"})
+        assert posts(by="Olga Ägare")[0]["value"] == "aik"
+        response = self.make(studio, mall="topp-fem")
+        assert "De fem bästa lagen av 148:" in form_on(response)["text"] and response.status_code == 400
+
+    def test_save_it_twice(self, studio, posts):
+        """Nothing is new the second time, but it is still saved"""
+        self.make(studio)
+        page = f"/admin/inlagg/{posts(by='Olga Ägare')[0]['_id']}"
+        for _ in range(2):
+            assert "Inlägget är sparat." in text(studio.post(page, data=form_on(studio.get(page)) | {"action": "save"}))
+
+    @pytest.mark.parametrize("is_new", [True, False])
+    @pytest.mark.parametrize("written", [None, "Heja AIK!"])
+    def test_the_table_changes_while_somebody_reads(self, studio, posts, call, db, is_new, written):
+        """The page says 14:e and the picture would say 9:e. So it is shown again, with what they have written."""
+        page = studio.get("/admin/inlagg/nytt?vem=aik")
+        if not is_new:
+            self.make(studio)
+            page = studio.get(f"/admin/inlagg/{posts(by='Olga Ägare')[0]['_id']}")
+        form = form_on(page) | {"action": "save"} | ({"text": written} if written else {})
+        assert "AIK, 14:e" in form["text"] or written
+        play_as(call, db, "AIK", wins=16)
+        response = studio.post(page.url.path, data=form)
+        assert response.status_code == 400
+        assert "Tabellen har ändrats. Läs igenom inlägget och spara igen." in text(response)
+        assert form_on(response)["text"] == (written or social.make(social.TEMPLATES["veckans-troja"], "aik").text)
+        assert [post["text"] for post in posts(by="Olga Ägare")] == ([] if is_new else [None])
+        assert "Inlägget är sparat." in text(studio.post(page.url.path, data=form_on(response) | {"action": "save"}))
+        assert [post["text"] for post in posts(by="Olga Ägare")] == [written]
+
+    @pytest.mark.parametrize("changes, problem", [
+        ({"text": "a" * 281}, "Texten är 1 tecken för lång för X."),
+        ({"text": "a" * 2201, "x": ""}, "Texten är för lång. Den får ha högst 2 200 tecken."),
+        ({"text": " \n"}, "Skriv en text."),
+        ({"instagram": "", "x": ""}, "Välj minst ett ställe där inlägget ska synas."),
+        ({"at": f"{NEW_SEASON}-04-10T05:29"}, "Välj en tid som inte har varit."),
+        ({"at": "i morgon"}, "Välj en tid som inte har varit."),
+    ])
+    def test_problems(self, studio, posts, changes, problem):
+        """What somebody has written is still there"""
+        response = self.make(studio, **{"text": "Hej!"} | changes)
+        assert (response.status_code, problem in text(response)) == (400, True)
+        assert form_on(response)["text"].strip() == changes.get("text", "Hej!").strip()
+        assert posts(by="Olga Ägare") == []
+
+    def test_a_long_text_for_instagram(self, studio, posts):
+        """X is not chosen, so it does not matter how much fits there"""
+        assert "Inlägget är sparat." in text(self.make(studio, text="a" * 2200, x=""))
+
+    def test_send_now(self, studio, fake_buffer, posts, tick):
+        response = self.make(studio, action="now")
+        assert "Inlägget skickas nu." in text(response) and "Instagram Skickas X Skickas" in text(response)
+        assert len(fake_buffer.posts) == 2
+        tick(minutes=10)
+        page = studio.get(response.url.path)
+        assert "Skickat i dag 05.30." in text(page) and "https://example.com/post-2" in page.text
+        assert "Gör ett liknande" in text(page) and "<textarea" not in page.text
+        assert "Veckans tröja: AIK I dag 05.30" in text(studio.get("/admin/inlagg?visa=skickade"))
+        for action in "save", "now":
+            assert "Inlägget är redan skickat eller överhoppat." in text(
+                studio.post(response.url.path, data={**form_on(studio.get("/admin/inlagg/nytt?vem=aik")), "action": action}))
+        assert "Inlägget är redan skickat eller överhoppat." in text(studio.post(f"{response.url.path}/hoppa-over"))
+        assert len(fake_buffer.posts) == 2
+
+    def test_it_is_sent_while_somebody_writes(self, studio, posts, tick):
+        """What they have written is not lost"""
+        self.make(studio)
+        page = f"/admin/inlagg/{posts(by='Olga Ägare')[0]['_id']}"
+        form = form_on(studio.get(page)) | {"action": "save"}
+        tick(days=3)
+        assert "Inlägget är redan skickat eller överhoppat." in text(studio.post(page, data=form))
+        response = studio.post(page, data=form | {"text": "Min nya text"})
+        assert response.status_code == 400
+        assert "eller överhoppat. Din text finns kvar här, om du vill göra ett nytt." in text(response)
+        assert form_on(response)["text"] == "Min nya text" and 'action="/admin/inlagg/nytt"' in response.text
+        new = form_on(response) | {"action": "save", "at": f"{NEW_SEASON}-04-20T12:00"}
+        assert "Inlägget är sparat." in text(studio.post("/admin/inlagg/nytt", data=new))
+        assert [post["text"] for post in posts(by="Olga Ägare")] == [None, "Min nya text"]
+
+    @pytest.mark.parametrize("is_skipped", [True, False])
+    def test_it_stops_halfway(self, studio, fake_buffer, posts, tick, call, db, is_skipped):
+        """Instagram has got it, but not X"""
+        async def stop():
+            await db["settings"].update_one({"_id": "site"}, {"$set": {"paused": True}}, upsert=True)
+        fake_buffer.problems["createPost"] = stop
+        page = self.make(studio, action="now")
+        assert "Inlägget skickas om en stund." in text(page) and "Instagram Skickas X Väntar" in text(page)
+        assert "Automatiken är stoppad. När den är på igen skickas inlägget till X." in text(page)
+        assert "Veckans tröja: AIK I dag 05.30 Stoppat" in text(studio.get("/admin/inlagg"))
+        fake_buffer.problems = {}
+        if is_skipped:
+            assert "Skicka inte till X" in text(page)
+            page = studio.post(f"{page.url.path}/hoppa-over")
+            assert "Inlägget skickas inte till X." in text(page) and "X Skickades inte" in text(page)
+            assert "Skicka inte till" not in text(page) and "Automatiken är stoppad." not in text(page)
+        studio.post("/admin/nodstopp", data={"stop": "false"})
+        for _ in range(2):
+            tick(minutes=10)
+        assert [post["channelId"] for post in fake_buffer.posts] == (["ig"] if is_skipped else ["ig", "x"])
+        assert posts(by="Olga Ägare")[0]["status"] == "sent"
+
+    def test_send_now_when_everything_is_stopped(self, studio, fake_buffer, posts):
+        studio.post("/admin/nodstopp", data={"stop": "true"})
+        assert "Skicka nu" not in text(studio.get("/admin/inlagg/nytt"))
+        response = self.make(studio, action="now")
+        assert "Inget kan skickas just nu." in text(response)
+        assert fake_buffer.posts == posts(by="Olga Ägare") == []
+
+    @pytest.mark.parametrize("answer, said, status", [
+        ("yes", "Inlägget skickas i morgon kl. 07.00.", "Planerat"), ("no", "Inlägget hoppas över.", "Hoppas över"),
+    ])
+    def test_a_question(self, studio, todos, posts, tick, answer, said, status):
+        """It comes two days before the post"""
+        post, *_ = posts()
+        assert todos() == []
+        tick(days=1)
+        (address, title, area), = todos()
+        key = unquote(address).removeprefix("/admin/godkann#")
+        assert (key.split()[0], title, area) == (
+            post["_id"], f"Inlägget ”{post['content']['name']}” väntar på ditt ja", "Godkänn")
+        for page in "/admin/godkann", f"/admin/inlagg/{post['_id']}":
+            shown = text(studio.get(page))
+            assert "Ja, skicka" in shown and post["content"]["text"].split("\n")[0] in shown
+        hint = "Skickas till Instagram och X i morgon kl. 07.00. Du frågas före varje inlägg."
+        assert hint in text(studio.get("/admin/godkann"))
+        assert said in text(studio.post("/admin/godkann", data={"key": key, "answer": answer}))
+        assert todos() == []
+        assert f"{post['content']['name']} I morgon 07.00 {status}" in text(studio.get("/admin/inlagg"))
+        assert "Frågan är redan besvarad" in text(studio.post("/admin/godkann", data={"key": key, "answer": "yes"}))
+        assert f"Ska inlägget ”{post['content']['name']}” skickas?" in text(studio.get("/admin/godkann?visa=klara"))
+
+    @pytest.mark.parametrize("change", ["the table", "the time", "the text"])
+    def test_an_old_question(self, studio, fake_buffer, todos, posts, tick, call, db, change):
+        """The yes was about something else, so it gets a new question"""
+        play_as(call, db, "Trelleborgs FF", wins=22)
+        tick(minutes=10)
+        post, = posts(template="raketen")
+        call(db["social_posts"].delete_many, {"_id": {"$ne": post["_id"]}})
+        tick(days=3)
+
+        def questions():
+            return [unquote(address).partition("#")[2] for address, title, _ in todos() if title.startswith("Inlägget")]
+        key, = questions()
+        if change == "the table":
+            play_as(call, db, "Umeå FF", wins=24, draws=2, losses=0)
+            assert "Raketen: Umeå FF" in text(studio.get("/admin/godkann"))
+        else:
+            changes = {"send_at": post["send_at"] + timedelta(hours=1)} if change == "the time" else {
+                "text": "En annan text", "text_for": post["content"]["text"]}
+            call(db["social_posts"].update_one, {"_id": post["_id"]}, {"$set": changes})
+        answer = studio.post("/admin/godkann", data={"key": key, "answer": "yes"})
+        assert "Frågan är redan besvarad, eller ersatt av en nyare." in text(answer)
+        assert posts(template="raketen")[0]["approved_by"] is None
+        assert len(questions()) == 1 and key not in questions()
+
+    def test_say_yes_on_the_page_of_the_post(self, studio, todos, posts, tick):
+        """With a change at the same time"""
+        tick(days=1)
+        path = f"/admin/inlagg/{posts()[0]['_id']}"
+        form = form_on(studio.get(path)) | {"text": "Min egen text", "x": ""}
+        assert "Inlägget skickas i morgon kl. 07.00." in text(studio.post(path, data=form | {"action": "yes"}))
+        assert (posts()[0]["text"], posts()[0]["channels"], todos()) == ("Min egen text", ["instagram"], [])
+        assert "Inlägget hoppas över." in text(studio.post(f"{path}/hoppa-over"))
+        assert "Inlägget är redan skickat eller överhoppat." in text(studio.post(f"{path}/hoppa-over"))  # Two clicks
+        assert "Skickas inte. Olga Ägare sa nej." in text(studio.get(path))
+
+    def test_new_numbers_after_somebody_wrote_a_text(self, studio, todos, posts, call, db):
+        self.make(studio, text="AIK har elva vinster!")
+        post, = posts(by="Olga Ägare")
+        studio.post("/admin/automationer/inlagg", data={"on": "true", "often": "10"})  # It does not ask any more
+        assert todos() == []
+        play_as(call, db, "AIK", wins=12)
+        assert [title for _, title, _ in todos()] == ["Inlägget ”Veckans tröja: AIK” väntar på ditt ja"]
+        assert "Du frågas för att tabellen har ändrats sedan texten skrevs." in text(studio.get("/admin/godkann"))
+        page = studio.get(f"/admin/inlagg/{post['_id']}")
+        assert "Tabellen har ändrats sedan texten skrevs, så läs den en gång till." in text(page)
+        studio.post(page.url.path, data=form_on(page) | {"action": "yes", "text": "AIK har tolv vinster!"})
+        assert todos() == []
+
+    def test_a_new_table_waits_for_an_answer(self, studio, todos, posts, tick, call, db):
+        """The numbers can be old, so no post is sent on its own"""
+        studio.post("/admin/automationer/inlagg", data={"on": "true", "often": "10"})  # It does not ask any more
+        tick(days=1)
+        assert todos() == []
+        call(automation.ask, db, automation.only_results(content.current.results[PLAYED_SEASON]), ["Ett lag är borta."])
+        post, *_ = posts()
+        assert f"Inlägget ”{post['content']['name']}” väntar på ditt ja" in [title for _, title, _ in todos()]
+        for page in "/admin/godkann", f"/admin/inlagg/{post['_id']}":
+            assert "En ny tabell väntar på ditt svar, så siffrorna kan vara gamla." in text(studio.get(page))
+
+    @pytest.mark.parametrize("answer, said", [
+        ("yes", "Inlägget skickas igen så snart som möjligt."), ("no", "Inlägget skickas inte igen."),
+    ])
+    def test_a_post_that_did_not_come_out(self, studio, fake_buffer, todos, posts, tick, answer, said):
+        fake_buffer.problems["createPost"] = httpx.Response(200, json={
+            "data": {"createPost": {"__typename": "LimitReachedError", "message": "No room"}}})
+        response = self.make(studio, action="now", x="")
+        assert "Inlägget kom inte ut." in text(response)
+        post, = posts(by="Olga Ägare")
+        (address, title, area), = todos()
+        assert (title, area) == ("Inlägget ”Veckans tröja: AIK” kom inte ut på Instagram", "Godkänn")
+        for page in "/admin/godkann", f"/admin/inlagg/{post['_id']}":
+            assert "No room" in text(studio.get(page)) and "Ja, skicka igen" in text(studio.get(page))
+        fake_buffer.problems = {}
+        form = {"key": unquote(address).removeprefix("/admin/godkann#"), "answer": answer}
+        assert said in text(studio.post("/admin/godkann", data=form))
+        tick(minutes=10)
+        tick(minutes=10)
+        assert len(fake_buffer.posts) == (answer == "yes")
+        assert posts(by="Olga Ägare")[0]["status"] == ("sent" if answer == "yes" else "skipped")
+
+    def test_it_did_not_come_out_the_second_time_either(self, studio, fake_buffer, todos, tick):
+        """A page that has been open since the first time asks about something else"""
+        def key():
+            (address, _, _), = todos()
+            return unquote(address).removeprefix("/admin/godkann#")
+        fake_buffer.problems["createPost"] = httpx.Response(200, json={
+            "data": {"createPost": {"__typename": "LimitReachedError", "message": "No room"}}})
+        self.make(studio, action="now", x="")
+        old = {"key": key(), "answer": "yes"}
+        studio.post("/admin/godkann", data=old)
+        tick(minutes=10)
+        assert key() != old["key"]
+        assert "Frågan är redan besvarad, eller ersatt av en nyare." in text(studio.post("/admin/godkann", data=old))
+        fake_buffer.problems = {}
+        tick(minutes=10)
+        assert fake_buffer.posts == []
+
+    def test_the_rules(self, log_in, fake_buffer, tick, posts):
+        """An editor can choose them too"""
+        editor = log_in(EDITOR, "Edda", "editor")
+        content.current.results.pop(NEW_SEASON)
+        tick()
+        page = editor.get("/admin/inlagg?visa=mallar")
+        for template in social.TEMPLATES.values():
+            assert f"{template.name} {template.when}. {template.time}." in text(page)
+        assert "Just nu frågar automatiken före varje inlägg" in text(page)
+        assert "Sparat." in text(editor.post("/admin/inlagg/mallar/veckans-troja", data={"rule": "off"}))
+        assert {post["template"] for post in posts(status="planned")} == {"bast-i-lanet"}
+        skipped, = posts(status="skipped")
+        assert re.search("Veckans tröja: .*? Hoppas över", text(editor.get("/admin/inlagg")))
+        assert "Skickas inte. Mallen är avstängd." in text(editor.get(f"/admin/inlagg/{skipped['_id']}"))
+        assert "Inget är skickat än." in text(editor.get("/admin/inlagg?visa=skickade"))
+        page = editor.get("/admin/inlagg?visa=mallar")
+        assert re.search(r'Regel för Veckans tröja.*?<option value="off" selected>', page.text)
+        assert "Mallen Veckans tröja: av" in text(editor.get("/admin/logg"))
+        for path, rule in ("veckans-troja", "x"), ("x", "off"):
+            assert editor.post(f"/admin/inlagg/mallar/{path}", data={"rule": rule}).status_code == 404
+
+    def test_the_automation(self, studio, todos):
+        """It asks before every post until somebody says that it does not have to"""
+        page = "/admin/automationer/inlagg"
+        assert form_on(studio.get(page)) == {"on": "true", "wait_for_yes": "true", "often": "10", "at": ""} | {
+            "at": form_on(studio.get(page))["at"]}
+        assert "Fråga mig före varje inlägg" in text(studio.get(page))
+        studio.post(page, data={"on": "true", "often": "10"})
+        assert todos() == []
+        assert "Just nu frågar automatiken" not in text(studio.get("/admin/inlagg?visa=mallar"))
+        shown = text(studio.get(page))
+        assert "Varje timme" in shown and "Varje dag" not in shown  # Every post has a time of its own
+        assert studio.post(page, data={"on": "true", "often": "day", "at": "12:00"}).status_code == 400
+        assert "Varje dag" in text(studio.get("/admin/automationer/tabeller"))
+
+    def test_somebody_said_yes_but_it_was_not_sent(self, studio, posts, tick, call, db):
+        """It is in the list of what has been sent, so that they can see why"""
+        self.make(studio, team_id="ik-sirius", template="ny-etta")
+        play_as(call, db, "Hammarby IF", wins=30)
+        tick(hours=3)
+        post, = posts(by="Olga Ägare")
+        assert "Ny etta: IK Sirius I dag 08.00 Skickades inte" in text(studio.get("/admin/inlagg?visa=skickade"))
+        assert "Skickas inte. Stämmer inte längre." in text(studio.get(f"/admin/inlagg/{post['_id']}"))
+        other, *_ = posts(status="planned")
+        studio.post(f"/admin/inlagg/{other['_id']}/hoppa-over")  # A no is not one of them
+        assert other["content"]["name"] not in text(studio.get("/admin/inlagg?visa=skickade"))
+
+    def test_choose_the_accounts(self, owner, known, new_buffer, todos):
+        """There can be more than one, so only a person knows which is ours"""
+        new_buffer.organizations["organization"].append(new_buffer.x | {"id": "x2", "serviceId": "other", "name": "privat"})
+        page = text(owner.get("/admin/kallor"))
+        assert "Kontrollera igen" in page and "Så kopplar du dem" in page
+        assert "Kontona är kontrollerade." in text(owner.post("/admin/kallor/konton/kontrollera"))
+        assert todos() == [("/admin/kallor#konton", "Välj konto för Instagram och X", "Källor")]
+        page = owner.get("/admin/kallor")
+        assert "Instagram Välj konto X Välj konto" in text(page) and "Så kopplar du dem" not in text(page)
+        assert form_on(page) == {"instagram": "on-instagram", "x": ""}
+        assert "Inget skickas förrän Instagram eller X är kopplat." in text(owner.get("/admin/inlagg"))
+        response = owner.post("/admin/kallor/konton", data=form_on(page))
+        assert "Inläggen skickas till Instagram (fotbollsliv)." in text(response)
+        assert todos() == [("/admin/kallor#konton", "Välj konto för X", "Källor")]
+        response = owner.post("/admin/kallor/konton", data=form_on(response) | {"x": "on-x"})
+        assert "Inläggen skickas till Instagram (fotbollsliv) och X (fotbollsliv_se)." in text(response)
+        assert "Instagram fotbollsliv Kopplat X fotbollsliv_se Kopplat" in text(response) and todos() == []
+        assert form_on(response) == {"instagram": "on-instagram", "x": "on-x"}
+        response = owner.post("/admin/kallor/konton", data={"instagram": "inget", "x": "nobody"})
+        assert "Inget konto är valt, så inget skickas." in text(response) and text(response).count("Används inte") == 2
+        assert form_on(response) == {"instagram": "inget", "x": "inget"}
+        assert todos() == []
+
+    def test_an_editor_cannot_choose_the_accounts(self, log_in, new_buffer):
+        editor = log_in(EDITOR, "Edda", "editor")
+        assert "Kontona är kontrollerade." in text(editor.post("/admin/kallor/konton/kontrollera"))
+        page = editor.get("/admin/kallor")
+        assert "Instagram Välj konto" in text(page) and form_on(page) == {} and "Bara ägaren kan välja konton." in text(page)
+        assert editor.post("/admin/kallor/konton", data={"x": "on-x"}).status_code == 403
+
+    def test_something_is_wrong_with_the_accounts(self, studio, fake_buffer, todos, tick, posts):
+        post, *_ = posts()
+        fake_buffer.x["isDisconnected"] = True
+        studio.post("/admin/kallor/konton/kontrollera")
+        assert todos() == [("/admin/kallor#konton", "X fungerar inte", "Källor")]
+        page = text(studio.get("/admin/kallor"))
+        assert "X fotbollsliv_se. Buffer har tappat kontakten med kontot. Logga in på nytt hos Buffer. Fungerar inte" in page
+        shown = text(studio.get("/admin/inlagg/nytt"))
+        assert "X Fungerar inte just nu" in shown and "Instagram Bild i flödet" in shown
+        assert "Inget skickas" not in text(studio.get("/admin/inlagg"))
+        fake_buffer.problems["account"] = httpx.Response(401, text="No")
+        answer = studio.post("/admin/kallor/konton/kontrollera")
+        assert text(answer).count("Buffer godkänner inte nyckeln.") == 2 and "Så kopplar du dem" in text(answer)
+        assert ("/admin/kallor#konton", "Buffer fungerar inte", "Källor") in todos()
+        tick(days=1)
+        assert "Inget skickas förrän kontona fungerar igen. Se vad som är fel" in text(studio.get("/admin/inlagg"))
+        page = f"/admin/inlagg/{post['_id']}"  # It can still be changed and skipped
+        assert "Inget skickas förrän kontot fungerar igen." in text(studio.get(page))
+        assert "Inlägget är sparat." in text(studio.post(page, data=form_on(studio.get(page)) | {"action": "save"}))
+        assert "Inlägget hoppas över." in text(studio.post(f"{page}/hoppa-over"))
+
+    def test_the_week_on_the_start_page(self, studio, posts):
+        self.make(studio, at=f"{NEW_SEASON}-04-11T20:15")
+        page = studio.get("/admin")
+        week = text(page).partition("Veckans inlägg")[2]
+        assert "Veckans tröja: AIK Kl. 20.15" in week
+        days = re.findall(r'href="/admin/inlagg/nytt\?dag=(.*?)"', page.text)
+        assert days == [f"{NEW_SEASON}-04-10"]  # The rest of the week
+
+    def test_the_picture(self, studio, posts):
+        """Also of a post that nobody but the panel has seen"""
+        post, *_ = posts()
+        address, = {*re.findall(rf'src="(/admin/inlagg/{post["_id"]}/small.jpg\?v=\w+)"', studio.get("/admin/inlagg").text)}
+        response = studio.get(address)
+        assert (response.headers["content-type"], "private" in response.headers["cache-control"]) == ("image/jpeg", True)
+        for path in f"{post['_id']}/huge.jpg", "nobody", "nobody/small.jpg":
+            assert studio.get(f"/admin/inlagg/{path}").status_code == 404
+
+
 # --- The content ---
 
 class TestBlog:
@@ -1026,11 +1442,14 @@ def test_every_page_can_be_shown(owner, call, db):
     owner.post("/admin/lag/fc-stockholm/namn", data={"spelling": "FC Stockholm Internazionale"})
     results = automation.only_results(content.current.results[PLAYED_SEASON])
     call(automation.ask, db, {**results, "teams": results["teams"][1:]}, ["Borta ur tabellen: IK Sirius"])
-    question, post, ad = (call(db[name].find_one, {}) for name in ("approvals", "posts", "ads"))
-    paths = [path for method, path, _ in ALL_PAGES if method == "GET" and not path.endswith("/x")]
+    question, post, ad, social_post = (
+        call(db[name].find_one, {}) for name in ("approvals", "posts", "ads", "social_posts"))
+    paths = [path for method, path, _ in ALL_PAGES if method == "GET" and "/x" not in path]
     paths += [f"/admin/blogg/{post['_id']}", "/admin/blogg/nytt", f"/admin/annonser/{ad['_id']}",
               f"/admin/godkann/{question['_id']}", "/admin/godkann?visa=klara", "/admin/lag/fc-stockholm",
-              "/admin/lag?visa=nya",
+              "/admin/lag?visa=nya", f"/admin/inlagg/{social_post['_id']}", f"/admin/inlagg/{social_post['_id']}/x.jpg",
+              "/admin/inlagg?visa=skickade", "/admin/inlagg?visa=mallar",
+              *(f"/admin/inlagg/nytt?mall={key}" for key in social.TEMPLATES),
               *(f"/admin/automationer/{key}" for key in automation.JOBS)]
     assert len(paths) > 25
     for path in paths:
@@ -1047,6 +1466,9 @@ def test_dates_in_swedish(clock):
     assert when(2027, 4, 11, 3, 30) == "i morgon 05.30"
     assert when(2027, 3, 1, 12, 0) == "1 mars 13.00"
     assert when(2026, 12, 31, 12, 0) == "31 dec 2026 13.00"
+    clock.move_to(datetime(2026, 12, 29, 12, 0, tzinfo=timezone.utc))
+    assert when(2027, 1, 1, 12, 0) == "1 jan 13.00"  # Everybody knows which one
+    clock.move_to(datetime(2027, 4, 10, 3, 30, tzinfo=timezone.utc))
     assert swedish.weekday(database.now_utc()) == "Lördag 10 april"
     assert (swedish.date_of("2027-01-03"), swedish.date_of("2026-12-31")) == ("3 januari", "31 december 2026")
 

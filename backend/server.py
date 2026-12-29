@@ -5,7 +5,6 @@ import random
 from collections import Counter
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
-from itertools import combinations
 from typing import List, Optional
 
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query, Request, Response
@@ -16,6 +15,7 @@ from starlette.middleware.cors import CORSMiddleware
 import accounts
 import admin
 import admin_content
+import admin_social
 import admin_teams
 import automation
 import content
@@ -23,6 +23,7 @@ import news
 import notifications
 import sharing
 import shirts
+import social
 from clubs import distance, is_about_the_leagues
 from config import CORS_ORIGINS, CRON_SECRET, STOCKHOLM
 from content import brief, default_season, divisions_of, get_entries, make_team_id, plain, season_param
@@ -176,24 +177,17 @@ async def get_blog():
     ]}
 
 
-def position_of(team: dict) -> Optional[List[float]]:
-    return content.current.facts.get(team["team_id"], {}).get("position")
-
-
 def find_derby(teams: List[dict]) -> List[dict]:
-    """Two neighbours with as few places as possible between them"""
-    pairs = [(other["rank"] - team["rank"], team, other) for team, other in combinations(filter(position_of, teams), 2)
-             if distance(position_of(team), position_of(other)) < 15 and not content.is_same_club(team, other)]
-    _, *derby = min(pairs, key=lambda pair: (pair[0], pair[1]["rank"]), default=(0,))
-    return derby
+    """Two rivals with as few places as possible between them"""
+    return list(min(content.find_rivals(teams), default=(),
+                    key=lambda pair: (pair[1]["rank"] - pair[0]["rank"], pair[0]["rank"])))
 
 
 @api_router.get("/stats", dependencies=[Depends(cache_in_cdn)])
 async def get_stats(season: int = Depends(season_param)):
     entries = get_entries("teams", season)
     played = [e for e in entries if e["matches_played"]]
-    more_than_a_few = [e for e in played if e["matches_played"] > 5]
-    climbers = [e for e in more_than_a_few if e["last_rank"] and e["last_rank"] > e["rank"]]
+    more_than_a_few = [e for e in played if e["matches_played"] > content.ENOUGH]
 
     winners = {}  # The best team in each county
     for e in filter(lambda e: e["county"], played):
@@ -215,7 +209,7 @@ async def get_stats(season: int = Depends(season_param)):
         "best_goal_diff_team": max(played, key=lambda e: e["goal_difference"], default=None),
         "best_win_pct_team": max(more_than_a_few, key=lambda e: e["wins"] / e["matches_played"], default=None),
         # The teams that have climbed the most since last year
-        "climbers": sorted(climbers, key=lambda e: e["rank"] - e["last_rank"])[:3],
+        "climbers": content.find_climbers(more_than_a_few)[:3],
         "derby": find_derby(played[:20]),
         "county_winners": [{**brief(e), "county": county} for county, e in winners.items()],
         "week": week,
@@ -288,9 +282,9 @@ async def get_team_page(team_id: str, season: Optional[int] = None):
     first = max(0, min(position - 2, len(entries) - 5))  # Five teams, with this one in the middle if possible
 
     in_county = [e for e in entries if e["county"] and e["county"] == team["county"]]
-    here = position_of(team)
-    nearby = [{**e, "distance": round(distance(here, position_of(e)))} for e in entries
-              if here and e is not team and position_of(e)]
+    here = content.position_of(team)
+    nearby = [{**e, "distance": round(distance(here, content.position_of(e)))} for e in entries
+              if here and e is not team and content.position_of(e)]
 
     order = list(content.MULTIPLIERS)
     beaten = Counter(
@@ -333,7 +327,7 @@ async def compare_teams(team1: str = Query(...), team2: str = Query(...), season
 
 for router in (
     api_router, accounts.router, notifications.router, automation.router, sharing.router, shirts.router,
-    admin.router, admin_teams.router, admin_content.router,
+    social.router, admin.router, admin_teams.router, admin_content.router, admin_social.router,
 ):
     app.include_router(router)
 app.mount("/admin/static", admin.static_files)

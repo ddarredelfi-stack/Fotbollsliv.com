@@ -1,0 +1,36 @@
+{# The posts for Instagram and X: what is planned, what has been sent, or the templates #}
+{% extends "page.html" %}
+{% from "macros.html" import icon, status, post_picture %}
+{% block action %}<a class="button" href="/admin/inlagg/nytt">{{ icon("plus", 2.6) }}Nytt inlägg</a>{% endblock %}
+{% block main %}
+<p class="lead">Det som skickas till Instagram och X.</p>
+<div class="tabs" role="group" aria-label="Visa">
+  {% for key, name in (("", "Planerade"), ("skickade", "Skickade"), ("mallar", "Mallar")) %}
+  <a href="/admin/inlagg{{ "?visa=" + key if key }}"{% if key == chosen %} aria-current="page"{% endif %}>{{ name }}</a>
+  {% endfor %}
+</div>
+{% if not is_working and chosen != "skickade" %}<p class="help">Inget skickas förrän {{ "kontona fungerar igen" if is_connected else "Instagram eller X är kopplat" }}. <a href="/admin/kallor#konton">{{ "Se vad som är fel" if is_connected else "Så kopplar du dem" }}</a></p>{% endif %}
+{% if chosen == "mallar" %}
+{% if asks %}<p class="help">Just nu frågar automatiken före varje inlägg, vad som än står här. <a href="/admin/automationer/inlagg">Ändra det</a></p>{% endif %}
+<ul class="rows">
+  {% for each in templates %}
+  <li class="template-row">
+    <div class="thumb">{% if each.picture %}{{ post_picture(each.picture) }}{% else %}{{ icon("clock") }}{% endif %}</div>
+    <p><b>{{ each.about.name }}</b><small>{{ each.about.when }}. {{ each.about.time }}.</small></p>
+    <form method="post" action="/admin/inlagg/mallar/{{ each.about.key }}">
+      <select class="select" name="rule" aria-label="Regel för {{ each.about.name }}">{% for rule, text in rules %}<option value="{{ rule }}"{% if rule == each.rule %} selected{% endif %}>{{ text }}</option>{% endfor %}</select>
+      <noscript><button class="button light">Spara</button></noscript>
+    </form>
+  </li>
+  {% endfor %}
+</ul>
+{% elif items %}
+<div class="gallery">
+  {% for item, state in items %}
+  <a href="/admin/inlagg/{{ item.key }}">{{ post_picture(item.picture("small")) }}<b>{{ item.post.name }}</b><small>{{ item.saved.get("sent_at", item.saved.send_at)|when|capital }}</small>{% if state[0] != "Skickat" %}{{ status(state) }}{% endif %}</a>
+  {% endfor %}
+</div>
+{% else %}
+<p class="empty">{{ "Inget är skickat än." if chosen else "Inget är planerat just nu." }}</p>
+{% endif %}
+{% endblock %}

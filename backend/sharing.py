@@ -35,9 +35,9 @@ def card(team: dict, lines: List[str], text: str) -> Response:
 
     image, color = pictures.wall((WIDTH, HEIGHT), team["wall"]), team["wall_text"]
     pictures.hang(image, shirts.draw(team), left=528, top=-24, width=684)
-    pictures.logo(image, MARGIN, 36, 46, color)
+    pictures.logo(image, MARGIN, 36, 46, color, content.default_season())
     size = min(156, 528 / max(pictures.text_width(line, 1000, -0.02) / 1000 for line in lines))
-    pictures.write_lines(image, MARGIN, HEIGHT - 114, lines, size, color)
+    pictures.write_lines(image, MARGIN, HEIGHT - 114 - 0.9 * size * len(lines), lines, size, color)
     pictures.write(image, (MARGIN, HEIGHT - 52), text, 37, color, width=100, weight=700)
     data = io.BytesIO()
     image.save(data, "JPEG", quality=86, subsampling=0, optimize=True)

@@ -1,5 +1,5 @@
 """Numbers, dates and times the way they are written in Swedish"""
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from typing import List
 
 from config import STOCKHOLM
@@ -10,6 +10,7 @@ MONTHS = ("januari", "februari", "mars", "april", "maj", "juni", "juli", "august
           "december")
 SHORT_MONTHS = ("jan", "feb", "mars", "apr", "maj", "juni", "juli", "aug", "sep", "okt", "nov", "dec")
 WEEKDAYS = ("måndag", "tisdag", "onsdag", "torsdag", "fredag", "lördag", "söndag")
+SHORT_WEEKDAYS = ("mån", "tis", "ons", "tors", "fre", "lör", "sön")
 COUNTIES = {  # The ones that are also the name of a town
     "Jönköping": "Jönköpings län", "Kalmar": "Kalmar län", "Stockholm": "Stockholms län", "Uppsala": "Uppsala län",
     "Örebro": "Örebro län",
@@ -48,6 +49,11 @@ def county_name(county: str) -> str:
     return COUNTIES.get(county, county)
 
 
+def in_county(county: str) -> str:
+    """"i Skåne", but "på Gotland" since that is an island"""
+    return f"{'på' if county == 'Gotland' else 'i'} {county_name(county)}"
+
+
 def thousands(count: float) -> str:
     return f"{count:,}".replace(",", "\N{NO-BREAK SPACE}")
 
@@ -61,11 +67,25 @@ def local(moment: datetime) -> datetime:
     return moment.astimezone(STOCKHOLM)
 
 
+def next_time(schedule: dict, after: datetime) -> datetime:
+    """The times in a schedule are in Swedish time, also when the clocks change"""
+    if "every" in schedule:
+        return after + timedelta(minutes=schedule["every"])
+    hour, minute = map(int, schedule["at"].split(":"))
+    today = local(after).date()
+    for day in (today + timedelta(days=n) for n in range(8)):
+        moment = datetime(day.year, day.month, day.day, hour, minute, tzinfo=STOCKHOLM)
+        if moment > after and day.weekday() == schedule.get("weekday", day.weekday()):
+            return moment.astimezone(timezone.utc)
+    raise ValueError(f"Bad schedule: {schedule}")
+
+
 def day_of(moment: datetime) -> str:
-    """"i dag" or "3 jan" """
+    """"i dag" or "3 jan", and the year if it is another one and not around the corner"""
     day, today = local(moment).date(), local(now_utc()).date()
-    near = {-1: "i går", 0: "i dag", 1: "i morgon"}.get((day - today).days)
-    return near or f"{day.day} {SHORT_MONTHS[day.month - 1]}" + (f" {day.year}" if day.year != today.year else "")
+    days = (day - today).days
+    year = f" {day.year}" if day.year != today.year and abs(days) > 60 else ""
+    return {-1: "i går", 0: "i dag", 1: "i morgon"}.get(days) or f"{day.day} {SHORT_MONTHS[day.month - 1]}{year}"
 
 
 def date_of(day: str) -> str:

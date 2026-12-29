@@ -9,6 +9,7 @@ och lagjämförelse. Samma kod blir webbplats, iPhone-app och Android-app.
 Sajten, iPhone, Android      frontend/  ──┐                              ┌──>  backend/data/ (resultaten som grund)
 Adminpanelen                 /admin     ──┼──>  backend/ (FastAPI)  ─────┼──>  MongoDB (det som ändrats, konton, historik)
 Vercels schema, var 10:e minut          ──┘                              ├──>  Wikipedia (resultat) och RSS (nyheter)
+                                                                         ├──>  Buffer (inlägg till Instagram och X)
                                                                          └──>  Expo Push (notiser till telefoner)
 ```
 
@@ -28,7 +29,9 @@ Vercels schema, var 10:e minut          ──┘                              �
 | `sharing.py`, `pictures.py` | Bilden som visas när någon delar en länk och det som sökmotorerna läser |
 | `page_data.py` | Sparar siffrorna som ligger färdiga i sajtens sidor, se [Resultaten](#resultaten-i-backenddata) |
 | `accounts.py`, `notifications.py` | Besökarnas konton och notiserna till telefoner |
-| `admin.py`, `admin_teams.py`, `admin_content.py` | Adminpanelens sidor. Utseendet ligger i `templates/` och `static/` |
+| `social.py`, `social_pictures.py` | Mallarna för inläggen till Instagram och X: texterna och bilderna |
+| `social_queue.py`, `buffer.py` | Kön med inlägg, det som behöver ett ja och kontakten med Buffer, som skickar dem |
+| `admin.py`, `admin_teams.py`, `admin_content.py`, `admin_social.py` | Adminpanelens sidor. Utseendet ligger i `templates/` och `static/` |
 | `questions.py` | Det som automatiken frågar ägaren om |
 | `swedish.py` | Datum, tal och uppräkningar på svenska |
 | `config.py`, `database.py` | Miljövariablerna och databasen |
@@ -37,8 +40,8 @@ Vercels schema, var 10:e minut          ──┘                              �
 Skytteligan har de främsta i varje serie. Division 3 och nedåt saknas, eftersom Svenska Fotbollförbundets data kräver ett
 avtal med dem.
 
-**Utan databas** visar sajten resultaten i `backend/data/` och nyheterna. Panelen, automationerna, bloggen, annonserna,
-konton och notiser är då avstängda.
+**Utan databas** visar sajten resultaten i `backend/data/` och nyheterna. Panelen, automationerna, inläggen, bloggen,
+annonserna, konton och notiser är då avstängda.
 
 Vad appen ska kunna beskrivs i [docs/PRD.md](docs/PRD.md) och vägen framåt i [docs/PLAN.md](docs/PLAN.md).
 
@@ -55,6 +58,7 @@ sedan på Vercel. När laget får en ny plats eller nya färger får bilden en n
 | Ett lags färger och korta namn | Panelen, under *Lag och tröjor*. Det som gäller från början, med källor, ligger i `backend/data/teams.json` |
 | Hur en tröja ser ut | `backend/cloth.py`, och `backend/static/shirt.js` för den som ritas direkt i webbläsaren. Ändra båda och öka `DRAWING` i `content.py`. Kör sedan `python shirts.py`, som gör om de tröjor som är färdiga filer |
 | Bilden när någon delar en länk | `backend/sharing.py` |
+| Inläggen till Instagram och X | Texterna i `backend/social.py` och bilderna i `backend/social_pictures.py` |
 | Typsnittet Mona Sans | `frontend/scripts/fonts.py` gör de små filer som sajten och apparna laddar |
 | Hur tung sajten är att ladda | `frontend/metro.config.js` |
 
@@ -83,12 +87,32 @@ Besökare kan inte skapa konto förrän ägaren öppnar för det, under *Instäl
 | Tabeller och skytteliga | 05:30 | Hämtar resultaten från Wikipedia och räknar om rankingen. Lägger upp en ny säsong när den börjar |
 | Nyheter | Varje halvtimme | Samlar artiklar och säger till om en källa har tystnat |
 | Notiser till följare | 09:00 | Berättar för den som följer ett lag att det har spelat |
+| Inlägg till Instagram och X | Var tionde minut | Planerar inläggen, frågar ägaren och skickar det som är dags |
 | Säkerhetskopia | 03:30 | Sparar allt innehåll, utom det som handlar om personer. De sju senaste finns kvar |
 | Städning | 04:00 | Tar bort gammalt, så att databasen inte blir full |
 
 Schemat i `vercel.json` anropar `/api/cron/tick` var tionde minut. Då körs det som är dags enligt panelen, där tiderna
 ändras. Tabellerna publiceras direkt när siffrorna går ihop. Ser något konstigt ut, till exempel att ett lag är borta,
 ligger de gamla kvar och frågan hamnar under *Godkänn*. De tio senaste versionerna av en säsong går att återställa.
+
+### Inläggen till Instagram och X
+
+Sju mallar gör inlägg av tabellen, till exempel *Ny etta*, *Går om en rival* och *Veckans tröja*. Panelen visar det som är
+planerat, under *Inlägg*. Där går det också att ändra en text eller göra ett eget inlägg.
+
+Från början väntar varje inlägg på ett ja. När *Fråga mig före varje inlägg* är avstängd, under *Automationer*, gäller
+valet för varje mall, under *Mallar*. Inget skickas av sig självt så länge en ny tabell väntar på svar.
+
+Sajten skickar aldrig samma inlägg två gånger på egen hand. Går det inte att se om det kom ut frågar panelen först.
+
+Inget skickas förrän ägaren har valt vilka konton inläggen ska gå till. Så här gör du:
+
+1. Gör Instagram-kontot till ett professionellt konto, i Instagrams inställningar.
+2. Skapa ett gratis konto hos [Buffer](https://buffer.com/signup) och lägg till Instagram och X där.
+3. Gör en [nyckel](https://publish.buffer.com/settings/api) med behörigheterna `account:read`, `posts:read`, `posts:write`
+   och `assets:write`.
+4. Spara den i Vercel som `BUFFER_API_KEY` och publicera en gång till.
+5. Öppna *Källor* i panelen, tryck på *Kontrollera igen* och välj konton. Sajten byter aldrig konto på egen hand.
 
 ### Resultaten i `backend/data/`
 
@@ -166,6 +190,7 @@ Mallar finns i `backend/.env.example` och `frontend/.env.example`. Själva `.env
 | `DB_NAME` | backend | Databasens namn. Förval: `fotbollsliv` |
 | `CRON_SECRET` | backend | Hemlig nyckel för schemat som väcker automationerna. Vercel skickar med den av sig själv. Utan den körs inget |
 | `ADMIN_SETUP_CODE` | backend | Engångskod för att skapa ägarens konto. Minst 16 tecken. Kan tas bort när kontot finns |
+| `BUFFER_API_KEY` | backend | Nyckel från Buffer, som skickar [inläggen](#inläggen-till-instagram-och-x). Utan den planeras de, men inget skickas |
 | `CORS_ORIGINS` | backend | Webbadresser som får anropa API:et från en annan domän. Förval: alla |
 | `SITE_URL` | backend | Sajtens adress, till `sitemap.xml` och `robots.txt`. Behövs inte på Vercel. I `docker-compose.yml` gäller den båda delarna |
 | `PORT` | båda Docker-bilderna | Porten. Förval: 8001 för backend, 80 för webben |

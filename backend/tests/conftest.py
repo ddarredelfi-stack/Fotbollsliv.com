@@ -13,7 +13,8 @@ from datetime import datetime, timedelta, timezone
 
 # Before server is imported, so that a developer's own .env is never used in the tests
 os.environ.update(
-    MONGO_URL="", MONGODB_URI="", DB_NAME="", CRON_SECRET="test-secret", ADMIN_SETUP_CODE="test-code", CORS_ORIGINS=""
+    MONGO_URL="", MONGODB_URI="", DB_NAME="", CRON_SECRET="test-secret", ADMIN_SETUP_CODE="test-code", CORS_ORIGINS="",
+    BUFFER_API_KEY="",
 )
 
 import httpx
@@ -24,10 +25,12 @@ from fastapi.testclient import TestClient
 from pymongo import AsyncMongoClient, MongoClient
 
 import automation
+import buffer
 import content
 import import_season
 import news
 import server
+import social_queue
 from database import find_db
 
 PLAYED_SEASON = 2026
@@ -61,6 +64,7 @@ class FakeNetwork(httpx.AsyncBaseTransport):
         self.expo_down = False
         self.uninstalled = set()  # Push tokens of phones that no longer have the app
         self.push_batches = []
+        self.buffer = None  # Until somebody has connected Instagram and X
 
     async def handle_async_request(self, request):
         if request.url.host == "exp.host":
@@ -74,6 +78,9 @@ class FakeNetwork(httpx.AsyncBaseTransport):
             pages = {import_season.page_url(*page): answer for page, answer in self.wikipedia.items()}
             answer = pages.get(str(request.url), httpx.Response(404))
             return answer if isinstance(answer, httpx.Response) else httpx.Response(200, text=answer)
+
+        if self.buffer and request.url.host in ("api.buffer.com", "uploads.buffer.com"):
+            return await self.buffer.answer(request)
 
         assert request.url.host in self.feeds, f"Unexpected request to {request.url}"
         self.feed_calls += 1
@@ -90,6 +97,58 @@ class FakeNetwork(httpx.AsyncBaseTransport):
     @property
     def pushes(self):
         return [message for batch in self.push_batches for message in batch]
+
+
+class FakeBuffer:
+    """Has an account on Instagram and one on X, and remembers what it gets"""
+
+    def __init__(self):
+        works = {"isDisconnected": False, "isLocked": False}
+        self.instagram = {"id": "ig", "serviceId": "on-instagram", "name": "fotbollsliv", "service": "instagram",
+                          "type": "business", **works}
+        self.x = {"id": "x", "serviceId": "on-x", "name": "fotbollsliv_se", "service": "twitter", "type": "profile", **works}
+        self.organizations = {"organization": [self.instagram, self.x]}
+        self.asked, self.pictures, self.posts = [], [], []
+        # Part -> what it says instead: a response, or an exception after it has done what it should. Or a function, for
+        # something that happens at the same time.
+        self.problems = {}
+
+    async def answer(self, request):
+        assert request.headers["authorization"] == "Bearer test-key"
+        body = await request.aread()
+        asked = {"query": "upload"} if request.url.host == "uploads.buffer.com" else json.loads(body)
+        part = next(part for part in ("upload", "createPost", "posts", "channels", "account") if part in asked["query"])
+        self.asked.append(part)
+        problem = self.problems.get(part)
+        if isinstance(problem, httpx.Response):
+            return problem
+        answer = getattr(self, f"answer_{part}")(body if part == "upload" else asked.get("variables"))
+        if callable(problem):
+            await problem()
+        elif problem:
+            raise problem
+        return httpx.Response(200, json=answer)
+
+    def answer_upload(self, picture):
+        self.pictures.append(picture)
+        return {"id": f"picture-{len(self.pictures)}", "status": "ready"}
+
+    def answer_createPost(self, variables):
+        self.posts.append({"id": f"post-{len(self.posts) + 1}", "status": "sent", "error": None, **variables["post"]})
+        return {"data": {"createPost": {"__typename": "PostActionSuccess", "post": {"id": self.posts[-1]["id"]}}}}
+
+    def answer_posts(self, variables):
+        account, = variables["posts"]["filter"]["channelIds"]
+        return {"data": {"posts": {"edges": [{"node": {
+            "id": post["id"], "text": post["text"], "status": post["status"], "error": post["error"],
+            "externalLink": f"https://example.com/{post['id']}", "metadata": post.get("metadata", {}).get("instagram"),
+        }} for post in self.posts if post["channelId"] == account]}}}
+
+    def answer_channels(self, variables):
+        return {"data": {"channels": self.organizations[variables["id"]]}}
+
+    def answer_account(self, variables):
+        return {"data": {"account": {"organizations": [{"id": each} for each in self.organizations]}}}
 
 
 class AsyncCursor:
@@ -156,6 +215,22 @@ def network(monkeypatch):
     monkeypatch.setattr(news, "_news", {})
     monkeypatch.setattr(news, "_news_cached_at", 0.0)
     return fake
+
+
+@pytest.fixture
+def new_buffer(network, monkeypatch):
+    """Somebody has made a key, but not said which accounts to use"""
+    monkeypatch.setattr(buffer, "BUFFER_API_KEY", "test-key")
+    network.buffer = FakeBuffer()
+    return network.buffer
+
+
+@pytest.fixture
+def fake_buffer(new_buffer, call, db):
+    """The posts are sent to Instagram and X"""
+    call(social_queue.check_accounts, db)
+    call(social_queue.choose_accounts, db, {"instagram": "on-instagram", "x": "on-x"})
+    return new_buffer
 
 
 @pytest.fixture(autouse=True)

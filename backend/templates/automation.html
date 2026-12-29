@@ -5,12 +5,13 @@
 <div class="with-side">
   <form method="post" action="/admin/automationer/{{ job.key }}">
     {{ choice("Påslagen", "on", state.on) }}
-    {% if job.can_ask %}{{ choice("Fråga mig alltid först", "wait_for_yes", state.ask, "Annars bara när något ser konstigt ut.") }}{% endif %}
+    {% if job.can_ask %}{{ choice("Fråga mig före varje inlägg" if job.asks else "Fråga mig alltid först", "wait_for_yes", state.ask, "Annars bestämmer varje mall själv." if job.asks else "Annars bara när något ser konstigt ut.") }}{% endif %}
     <div class="two">
       {{ select("Hur ofta", "often", schedules.items(), choice_now) }}
       {{ field("Klockan", "at", state.schedule.at if state.schedule.at is defined else job.schedule.at if job.schedule.at is defined else "06:00", type="time") }}
     </div>
     <div class="buttons"><button class="button" data-busy="Sparar…">Spara</button><button class="button light" form="kor" data-busy="Kör…">Kör nu</button></div>
+    {% if job.asks %}<a class="link" href="/admin/inlagg?visa=mallar">Tider och regler för varje mall</a>{% endif %}
   </form>
   <form id="kor" method="post" action="/admin/automationer/{{ job.key }}/kor" hidden></form>
   <section class="section">

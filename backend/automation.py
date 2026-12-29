@@ -10,7 +10,7 @@ import logging
 import secrets
 import time
 from dataclasses import dataclass, field
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, timedelta
 from typing import Awaitable, Callable, Dict, List, Optional
 
 import httpx
@@ -19,10 +19,11 @@ from fastapi import APIRouter, Depends, Header, HTTPException
 import content
 import import_season
 import news
+import social_queue
 from config import CRON_SECRET, STOCKHOLM
 from database import find_db, log_change, now_utc
 from notifications import PushError, send_push_notifications
-from swedish import MONTHS, number
+from swedish import MONTHS, next_time, number
 
 logger = logging.getLogger(__name__)
 
@@ -47,6 +48,7 @@ class Result:
     summary: str
     details: List[str] = field(default_factory=list)
     waiting: bool = False  # Somebody has to approve it
+    is_quiet: bool = False  # Nothing has happened, so it does not have to be in the list of runs
 
 
 @dataclass(frozen=True)
@@ -57,19 +59,7 @@ class Job:
     run: Callable[..., Awaitable[Result]]  # Gets the database and what we remember about the job
     schedule: dict  # {"every": minutes}, {"at": "05:30"} or {"at": "05:30", "weekday": 0} for Mondays
     can_ask: bool = False  # Can wait for an approval every time
-
-
-def next_time(schedule: dict, after: datetime) -> datetime:
-    """The times in a schedule are in Swedish time, also when the clocks change"""
-    if "every" in schedule:
-        return after + timedelta(minutes=schedule["every"])
-    hour, minute = map(int, schedule["at"].split(":"))
-    today = after.astimezone(STOCKHOLM).date()
-    for day in (today + timedelta(days=n) for n in range(8)):
-        moment = datetime(day.year, day.month, day.day, hour, minute, tzinfo=STOCKHOLM)
-        if moment > after and day.weekday() == schedule.get("weekday", day.weekday()):
-            return moment.astimezone(timezone.utc)
-    raise ValueError(f"Bad schedule: {schedule}")
+    asks: bool = False  # It does that until somebody has chosen something else
 
 
 # --- Changes that somebody has to look at ---
@@ -263,6 +253,7 @@ async def same_team(db, spelling: str, name: str, by: str):
         if spelling in names_in(results):
             await publish_season(db, correct(results), by, f"{spelling} räknas som {name}")
     await move_followers(db, old_id, new_id)
+    await social_queue.move_team(db, old_id, new_id)
 
 
 async def forget_spelling(db, spelling: str, by: str):
@@ -393,6 +384,11 @@ async def notify_followers(db, state: dict) -> Result:
                   f"{number(sent['devices'], 'telefon', 'telefoner')}.")
 
 
+async def send_posts(db, state: dict) -> Result:
+    done = await social_queue.run(db, state)
+    return Result(" ".join(done) or "Inget att skicka.", is_quiet=not done)
+
+
 async def write_backup(db) -> bytes:
     """What nobody can fetch again. The files in data/seasons are included, so that everything is in one place."""
     settings = await db["settings"].find_one({"_id": "site"}) or {}
@@ -400,6 +396,7 @@ async def write_backup(db) -> bytes:
     text = json.dumps({
         "saved_at": now_utc(), "posts": content.current.posts, "ads": content.current.ads, "settings": settings,
         "automations": await db["automations"].find({}).to_list(),
+        "social_posts": await db["social_posts"].find({}).to_list(),
         "seasons": [content.current.results[season] for season in sorted(content.current.results)],
     }, ensure_ascii=False, indent=1, default=str)
     return text.encode()
@@ -422,6 +419,7 @@ async def clean_up(db, state: dict) -> Result:
         "news": {"published": {"$lt": now - timedelta(days=60)}},
         "approvals": {"decided_at": {"$lt": now - timedelta(days=365)}},
         "changes": {"at": {"$lt": now - timedelta(days=365)}},
+        "social_posts": {"status": "skipped", "send_at": {"$lt": now - timedelta(days=60)}},
     }
     removed = sum([(await db[name].delete_many(query)).deleted_count for name, query in too_old.items()])
     return Result(f"{number(removed, 'gammal rad är borttagen', 'gamla rader är borttagna')}."
@@ -439,6 +437,10 @@ JOBS = {job.key: job for job in (
     Job("notiser", "Notiser till följare",
         "Berättar för dem som följer ett lag att det har spelat, och var i tabellen det ligger nu.",
         notify_followers, {"at": "09:00"}),
+    Job("inlagg", "Inlägg till Instagram och X",
+        "Gör bilden och texten när något händer i tabellen och skickar på den tid du har valt. Skickar aldrig samma "
+        "inlägg två gånger på egen hand.",
+        send_posts, {"every": 10}, can_ask=True, asks=True),
     Job("kopia", "Säkerhetskopia",
         "Sparar en kopia av tabeller, texter och inställningar varje natt.",
         save_backup, {"at": "03:30"}),
@@ -453,7 +455,7 @@ JOBS = {job.key: job for job in (
 async def get_state(db, job: Job) -> dict:
     """What we remember about a job, and how it is set in the panel"""
     saved = await db["automations"].find_one({"_id": job.key}) or {}
-    return {"on": True, "ask": False, "schedule": job.schedule, "failures": 0, "next_run_at": None, "last_run": None,
+    return {"on": True, "ask": job.asks, "schedule": job.schedule, "failures": 0, "next_run_at": None, "last_run": None,
             "failing_since": None, "sources": [], **saved}
 
 
@@ -487,8 +489,10 @@ async def run_job(db, job: Job, by: Optional[str] = None) -> Optional[dict]:
         "_id": secrets.token_hex(8), "job": job.key, "started_at": started_at, "ended_at": ended_at, "by": by,
         "status": status, "summary": result.summary, "details": result.details[:50],
     }
-    await db["runs"].insert_one(run)
     failures = state["failures"] + 1 if status == "failed" else 0
+    is_known = failures > 1 and not by and result.summary == state["last_run"]["summary"]  # The list has it already
+    if not (result.is_quiet or is_known):
+        await db["runs"].insert_one(run)
     next_run_at = next_time(state["schedule"], ended_at)
     if 0 < failures <= RETRIES:
         next_run_at = min(next_run_at, ended_at + RETRY)

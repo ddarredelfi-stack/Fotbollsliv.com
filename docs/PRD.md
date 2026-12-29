@@ -8,7 +8,8 @@ Build a mobile application for Swedish football statistics, mirroring fotbollsli
 - **Backend**: FastAPI (Python). The seasons in `backend/data/` come from Swedish Wikipedia
 - **News**: RSS from Fotbolldirekt, Bollsvenskan and SVT
 - **Database**: MongoDB (what the automations and the admin panel have changed, accounts, push tokens)
-- **Automations**: results, news, notifications and cleaning, started by a schedule on Vercel
+- **Automations**: results, news, notifications, posts and cleaning, started by a schedule on Vercel
+- **Instagram and X**: posts that the server writes and draws, sent through Buffer
 - **Admin panel**: `/admin`, in Swedish, for the owner and editors
 - **Notifications**: Expo Push Notifications + local notifications
 
@@ -43,6 +44,13 @@ Build a mobile application for Swedish football statistics, mirroring fotbollsli
 - Every automation has a switch, a schedule, a history and a button to run it now. An emergency stop for all of them
 - Results with the ten latest versions, team names, counties and colours, news sources, blog, ads, division weights
 - Two roles, a log of all changes, and a backup to download
+
+### Posts for Instagram and X (Dec 2026)
+- Seven templates with the shirts of the teams: a new leader, a team that passes a rival, the climber of the week, the top
+  five, the top scorer, the shirt of the week and the best team of a county
+- A picture for the feed, for a story and for X, and a text with the numbers of today
+- A queue in the admin panel. From the start every post waits for a yes, and each template can be set to go out by itself
+- The site never sends the same post twice on its own. When it cannot tell if a post came out, the panel asks
 
 ### Push Notifications (Mar 2026)
 - Backend: /api/notifications/register, update-teams, check-updates. An automation sends them every day

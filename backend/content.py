@@ -13,13 +13,14 @@ import unicodedata
 from collections import Counter
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
+from itertools import combinations
 from typing import Callable, List, Optional
 
 import pymongo
 from fastapi import Depends, Query
 from pymongo.errors import PyMongoError
 
-from clubs import FACTS, short_name, surname, teams_in
+from clubs import FACTS, distance, short_name, surname, teams_in
 from colors import UNKNOWN, text_on, wall_behind
 from config import DATA_DIR, STOCKHOLM
 from database import find_db
@@ -27,6 +28,8 @@ from database import find_db
 logger = logging.getLogger(__name__)
 
 CONTENT_TTL = 30
+ENOUGH = 5  # Matches. A team that has not played more than this can be anywhere in the table.
+NEARBY = 15  # Kilometres between two rivals
 DRAWING = 1  # Add one when cloth.py draws the shirts in another way, so that browsers fetch them again
 
 # From the top division down. The weights can be changed in the admin panel.
@@ -270,6 +273,22 @@ def is_same_club(one: dict, other: dict) -> bool:
     """A club can have a second team in the ranking"""
     clubs = [current.facts.get(team["team_id"], {}).get("second_team_of") or team["team_id"] for team in (one, other)]
     return clubs[0] == clubs[1]
+
+
+def position_of(team: dict) -> Optional[List[float]]:
+    return current.facts.get(team["team_id"], {}).get("position")
+
+
+def find_rivals(teams: List[dict]) -> List[tuple[dict, dict]]:
+    """Teams from different clubs that are close to each other on the map. The best one is first in each pair."""
+    return [(team, other) for team, other in combinations(filter(position_of, teams), 2)
+            if distance(position_of(team), position_of(other)) < NEARBY and not is_same_club(team, other)]
+
+
+def find_climbers(teams: List[dict]) -> List[dict]:
+    """The ones that have climbed since last year, the fastest one first"""
+    climbers = [team for team in teams if team["last_rank"] and team["last_rank"] > team["rank"]]
+    return sorted(climbers, key=lambda team: team["rank"] - team["last_rank"])
 
 
 def brief(team: dict) -> dict:
