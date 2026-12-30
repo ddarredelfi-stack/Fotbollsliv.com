@@ -47,6 +47,9 @@ Varje steg börjar med ett förslag som ägaren säger ja till. Resultatet syns 
 - [ ] Ägaren slår på databasen (gratis, några klick i Vercel) och skapar sitt konto i panelen
 - [x] Resultaten från 2027 hämtas inte från Wikipedia. Tabellen för 2026 visas tills en ny källa är kopplad
 - [x] En gräns för hur många telefoner som kan anmälas till notiserna, så att ingen kan fylla databasen
+- [x] Klubbregistret. Varje lag har ett eget id, så att historik, följare och länkar följer med när det byter namn eller går
+      ihop med ett annat. Automatiken frågar ägaren när ett lag är borta
+- [ ] Ägaren svarar på frågorna om IF Sylvia, IF Karlstad 2 och Umeå FC Akademi, när databasen är på
 - [ ] En källa för resultaten 2027 som vi har lov att använda
 
 ### 2. Det nya utseendet
@@ -112,7 +115,8 @@ Varje steg börjar med ett förslag som ägaren säger ja till. Resultatet syns 
   tjänst att sköta.
 - **MongoDB är databasen.** Koden använder den redan, och gratisnivån räcker långt.
 - **Resultaten i `backend/data/` är grunden.** Databasen har det som ändrats sedan dess. Utan databas visas filerna.
-- **Wikipedia är ingen källa för resultat framöver.** Där hämtas bara det som hör till lagsidorna, till exempel färger.
+- **Wikipedia är ingen källa för resultat framöver.** Där hämtas bara det som hör till lagsidorna, till exempel färger,
+  och tips om vad ett nytt lag har hetat. Ägaren avgör om tipset stämmer.
 - **Inga klubbmärken.** De är skyddade. Tröjan i lagets färger gör att laget känns igen ändå. Tröjorna är våra egna
   teckningar, inte klubbarnas riktiga matchtröjor.
 - **Vercels schema väcker automationerna.** Det finns ingen server att hålla igång.

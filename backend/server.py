@@ -14,6 +14,7 @@ from starlette.middleware.cors import CORSMiddleware
 
 import accounts
 import admin
+import admin_clubs
 import admin_content
 import admin_social
 import admin_teams
@@ -145,7 +146,9 @@ async def get_measuring():
 
 @api_router.get("/seasons", dependencies=[Depends(cache_in_cdn)])
 async def get_seasons():
-    return {"seasons": sorted(content.current.seasons, reverse=True), "default_season": default_season()}
+    """"moved" has the teams that somebody can have begun to follow when they had another id"""
+    return {"seasons": sorted(content.current.seasons, reverse=True), "default_season": default_season(),
+            "moved": content.current.register.moved()}
 
 
 @api_router.get("/divisions", dependencies=[Depends(cache_in_cdn)])
@@ -232,16 +235,31 @@ def how_well(team: dict, query: str) -> int:
     return fits.index(True)
 
 
+def latest_name(team_id: str) -> str:
+    """Also one that begins next season. Empty if it is what the results say."""
+    return content.current.facts.get(team_id, {}).get("name") or content.current.register.names_of(team_id)[-1].name
+
+
+def with_other_name(team: dict, query: str) -> Optional[dict]:
+    """The team, if it is an old name that fits, or one that it got after this season"""
+    names = [name.name for name in content.current.register.former(team["team_id"])]
+    found = next((name for name in [latest_name(team["team_id"]), *names] if f" {query}" in f" {plain(name)}"), None)
+    return found and ({**team, "former": found} if found in names else team)
+
+
 @api_router.get("/search-teams", dependencies=[Depends(cache_in_cdn)])
 async def search_teams(
     q: str = Query(..., min_length=1, max_length=100),
     division: Optional[str] = None,
     season: int = Depends(season_param)
 ):
-    """By name or town, the best match first"""
-    query = plain(q.strip())
-    found = [(how_well(team, query), team["rank"], team) for team in get_entries("teams", season, division)]
-    results = [team for fit, _, team in sorted(found, key=lambda each: each[:2]) if fit < 5] if query else []
+    """By name or town, the best match first, and then the teams that have it in other seasons"""
+    query, teams = plain(q.strip()), get_entries("teams", season, division)
+    if not query:
+        return {"results": [], "total": 0, "query": q}
+    found = sorted(((how_well(team, query), team["rank"], team) for team in teams), key=lambda each: each[:2])
+    results = [team for fit, _, team in found if fit < 5]
+    results += filter(None, (with_other_name(team, query) for fit, _, team in found if fit == 5))
     return {"results": results[:20], "total": len(results), "query": q}
 
 
@@ -263,9 +281,50 @@ async def get_team(name: str = Query(...), season: int = Depends(season_param)):
 async def get_teams(ids: str = Query(..., max_length=5000)):
     """Some teams, best first, each as it was in the latest season it has: /teams?ids=aik,hammarby-if. With "look" a
     browser can draw the shirt by itself, see static/shirt.js."""
-    teams = [content.latest_entry(team_id) for team_id in dict.fromkeys(ids.split(","))]
+    team_ids = map(content.current.register.followed_as, ids.split(","))
+    teams = [content.latest_entry(team_id) for team_id in dict.fromkeys(team_ids)]
     found = [{**team, "season": season, "look": shirts.shirt_of(team)} for season, team in filter(None, teams)]
     return {"teams": sorted(found, key=lambda team: (-team["season"], team["rank"]))}
+
+
+def about_the_club(team: dict, season: int) -> dict:
+    """What it has been called before, and the clubs that it belongs together with. Most teams have nothing of this."""
+    register, team_id = content.current.register, team["team_id"]
+
+    def other(link: dict, key: str) -> Optional[dict]:
+        found = content.latest_entry(link[key])
+        return found and {"team_id": found[1]["team_id"], "team_name": found[1]["team_name"], "season": link["season"]}
+
+    former = [{"name": name.name, "until": name.until} for name in register.former(team_id) if name.until < season]
+    joined = sorted(filter(None, (other(link, "old") for link in register.joined(team_id))),
+                    key=lambda club: (-club["season"], club["team_name"]))
+    merged, latest = register.merged.get(team_id), register.names_of(team_id)[-1]
+    about = {
+        "former": former, "joined": joined,
+        "merged": other(merged, "new") if merged and merged["season"] > season else None,
+        # If it has another name now than in the latest season that it was in the table
+        "renamed": {"name": latest_name(team_id), "season": latest.since}
+        if (latest.since or 0) > season else None,
+    }
+    return {key: value for key, value in about.items() if value}
+
+
+def year_by_year(team: dict) -> List[dict]:
+    """Without a rank for the years when the team was not in the table. A club that has gone into this one can have its
+    years here too. "name" is what it was called then, if that was something else."""
+    keys = ("rank", "division", "league_group", "wins", "draws", "losses", "points", "weighted_points", "shirt")
+    register, history = content.current.register, []
+    merged = register.merged.get(team["team_id"])
+    others = {register.now(link["old"]): link["season"] for link in register.joined(team["team_id"]) if link["years"]}
+    for year in sorted(content.current.seasons, reverse=True):
+        teams = [e for e in get_entries("teams", year) if e["matches_played"]]
+        found = [e for e in teams if e["team_id"] == team["team_id"] or others.get(e["team_id"], year) > year]
+        if not found and merged and merged["season"] < year:
+            continue  # There was no such club that year
+        for then in found or [{}] if teams else []:
+            name = {"name": then["team_name"]} if then and then["team_name"] != team["team_name"] else {}
+            history.append({"season": year, "total": len(teams), **name, **{key: then.get(key) for key in keys}})
+    return history
 
 
 @api_router.get("/teams/{team_id}", dependencies=[Depends(cache_in_cdn)])
@@ -292,16 +351,10 @@ async def get_team_page(team_id: str, season: Optional[int] = None):
     )
     highest = min(beaten, key=order.index, default=None)
 
-    history = []
-    for year in sorted(content.current.seasons, reverse=True):
-        teams = [e for e in get_entries("teams", year) if e["matches_played"]]
-        then = next((e for e in teams if e["team_id"] == team_id), None)
-        keys = ("rank", "division", "league_group", "wins", "draws", "losses", "points", "weighted_points", "shirt")
-        if teams:
-            history.append({"season": year, "total": len(teams), **{key: then and then[key] for key in keys}})
     return {
         "season": season,
         "team": team,
+        **about_the_club(team, season),
         "total": len(entries),
         "arena": content.current.facts.get(team_id, {}).get("arena"),
         "neighbours": entries[first:first + 5],
@@ -309,7 +362,7 @@ async def get_team_page(team_id: str, season: Optional[int] = None):
         "nearby": sorted(nearby, key=lambda e: (e["distance"], e["rank"]))[:4],
         # Teams in a higher division that this one is ahead of: the best thing a small club can read about itself
         "ahead_of": {"division": highest, "teams": beaten[highest]} if highest else None,
-        "history": history,  # Without a rank for the years when the team was not in the table
+        "history": year_by_year(team),
         "scorers": [player for player in get_entries("players", season) if player["team_id"] == team_id],
     }
 
@@ -327,7 +380,7 @@ async def compare_teams(team1: str = Query(...), team2: str = Query(...), season
 
 for router in (
     api_router, accounts.router, notifications.router, automation.router, sharing.router, shirts.router,
-    social.router, admin.router, admin_teams.router, admin_content.router, admin_social.router,
+    social.router, admin.router, admin_teams.router, admin_clubs.router, admin_content.router, admin_social.router,
 ):
     app.include_router(router)
 app.mount("/admin/static", admin.static_files)

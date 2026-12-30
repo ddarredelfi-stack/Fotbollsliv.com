@@ -11,6 +11,7 @@ MONTHS = ("januari", "februari", "mars", "april", "maj", "juni", "juli", "august
 SHORT_MONTHS = ("jan", "feb", "mars", "apr", "maj", "juni", "juli", "aug", "sep", "okt", "nov", "dec")
 WEEKDAYS = ("måndag", "tisdag", "onsdag", "torsdag", "fredag", "lördag", "söndag")
 SHORT_WEEKDAYS = ("mån", "tis", "ons", "tors", "fre", "lör", "sön")
+PLACES = ("etta", "tvåa", "trea", "fyra", "femma", "sexa", "sjua", "åtta", "nia", "tia", "elva", "tolva")
 COUNTIES = {  # The ones that are also the name of a town
     "Jönköping": "Jönköpings län", "Kalmar": "Kalmar län", "Stockholm": "Stockholms län", "Uppsala": "Uppsala län",
     "Örebro": "Örebro län",
@@ -30,6 +31,11 @@ def alphabetical(name: str) -> str:
 def in_words(count: int, one: str = "en") -> str:
     """"tre", but "13". "one" is "ett" for some words: "ett lag"."""
     return one if count == 1 else WORDS[count] if count < len(WORDS) else thousands(count)
+
+
+def placed(place: int, of: int) -> str:
+    """What comes after "laget kom": "trea", "sist" or "på plats 13" """
+    return "sist" if place == of else PLACES[place - 1] if place <= len(PLACES) else f"på plats {place}"
 
 
 def capital(text: str) -> str:
@@ -86,6 +92,11 @@ def day_of(moment: datetime) -> str:
     days = (day - today).days
     year = f" {day.year}" if day.year != today.year and abs(days) > 60 else ""
     return {-1: "i går", 0: "i dag", 1: "i morgon"}.get(days) or f"{day.day} {SHORT_MONTHS[day.month - 1]}{year}"
+
+
+def in_year(year: int) -> str:
+    """"i år" or "2026" """
+    return "i år" if year == local(now_utc()).year else str(year)
 
 
 def date_of(day: str) -> str:

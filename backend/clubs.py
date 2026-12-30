@@ -1,12 +1,14 @@
 """What we know about the clubs, apart from their results: what they are called, where they are and how they are dressed"""
 import json
 import re
+import unicodedata
 from math import asin, cos, radians, sin, sqrt
 from typing import List
 
 from config import DATA_DIR
 
-# Team id -> what we know, and the web pages that it is from. All of it can be changed in the admin panel.
+# Team id -> what we know, and the web pages that it is from. All of it can be changed in the admin panel, except the id of
+# the club. A new team gets the next one, see recognize.py, and nobody else ever gets it.
 FACTS = json.loads((DATA_DIR / "teams.json").read_text("utf-8"))
 
 CLUB = {"aif", "aik", "bk", "fc", "ff", "fk", "gif", "goif", "if", "ifk", "ik", "is", "sk"}
@@ -17,6 +19,12 @@ LEAGUES = re.compile(r"\b(allsvensk|superettans?\b|ettans?\b|svenska cupens?\b|d
 # What can be written together with a name: "Häckens", "AIK:s" and "Häckenprofilen", but "Kalmarsund" is something else
 ENDING = (r"(?:s|:s)?(?:(?:anfallar|back|fans|ikon|kapten|lagkapten|legend|mittback|mittfältar|målvakt|profil|spelar|stjärn"
           r"|support|talang|tränar|ytter)\w*)?(?!\w)")
+
+
+def make_slug(text: str) -> str:
+    """"Örgryte IS" becomes "orgryte-is", which can be an address"""
+    ascii_text = unicodedata.normalize("NFD", text).encode("ascii", "ignore").decode()
+    return re.sub(r"[^a-z0-9]+", "-", ascii_text.lower()).strip("-")
 
 
 def short_name(name: str) -> str:

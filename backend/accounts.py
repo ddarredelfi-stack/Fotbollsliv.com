@@ -11,7 +11,7 @@ from pydantic import BaseModel, Field
 from pymongo.errors import DuplicateKeyError
 
 import content
-from content import get_entries, normalize_name
+from content import normalize_name
 from database import get_db
 
 router = APIRouter(prefix="/api", dependencies=[Depends(content.fresh_content)])
@@ -156,14 +156,17 @@ async def get_followed_teams(user: dict = Depends(get_user)):
 
 @router.post("/user/follow-team")
 async def follow_team(body: FollowTeamRequest, user: dict = Depends(get_user), db=Depends(get_db)):
-    teams = (team for season in content.current.seasons for team in get_entries("teams", season))
-    if not any(team["team_id"] == body.team_id for team in teams):
+    team_id = content.current.register.followed_as(body.team_id)
+    if team_id not in content.current.ids:
         raise HTTPException(404, "Laget hittades inte")
-    await db["users"].update_one({"_id": user["_id"]}, {"$addToSet": {"followed_teams": body.team_id}})
+    await db["users"].update_one({"_id": user["_id"]}, {"$addToSet": {"followed_teams": team_id}})
     return {"status": "ok"}
 
 
 @router.post("/user/unfollow-team")
 async def unfollow_team(body: FollowTeamRequest, user: dict = Depends(get_user), db=Depends(get_db)):
-    await db["users"].update_one({"_id": user["_id"]}, {"$pull": {"followed_teams": body.team_id}})
+    """Also if the user began to follow it when it had another name"""
+    now = content.current.register.followed_as
+    same = [team_id for team_id in user["followed_teams"] if now(team_id) == now(body.team_id)]
+    await db["users"].update_one({"_id": user["_id"]}, {"$pull": {"followed_teams": {"$in": same}}})
     return {"status": "ok"}

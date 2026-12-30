@@ -24,10 +24,11 @@ from config import ROOT_DIR
 SIZES = {"large": 900, "small": 220, "row": 104}
 
 BLACK = {**dict.fromkeys(("body", "collar", "cuffs"), "#17191d"), "text": WHITE}
+WHITE_ONE = {"body": WHITE, "collar": "#17191d", "cuffs": "#17191d", "text": "#17191d"}
 EMPTY = {**UNKNOWN, "body": "#dcdfe2", "collar": "#cfd3d7", "cuffs": "#cfd3d7"}
 READY = {
     "question": (BLACK, "?", "Ditt lag"), "gone": (BLACK, "404", "Utbytt"), "own": (BLACK, "12", "Fotbollsliv"),
-    "yours": (BLACK, "12", "Ditt namn"),
+    "yours": (BLACK, "12", "Ditt namn"), "missing": (WHITE_ONE, "?", ""),
     "empty": (EMPTY, "", ""), "empty-row": (EMPTY, "", ""),
 }
 
@@ -54,7 +55,7 @@ def draw(entry: dict, size: str = "large") -> Image.Image:
 
 
 def find_entry(season: int, name: str) -> Optional[dict]:
-    kind = "players" if name.startswith("scorers/") else "teams"
+    kind, name = "players" if name.startswith("scorers/") else "teams", content.id_now(name)
     return next((entry for entry in content.get_entries(kind, season)
                  if entry["shirt"].startswith(f"{season}/{name}.webp")), None)
 

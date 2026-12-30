@@ -21,17 +21,25 @@ import { useAuth } from '../../lib/auth';
 import { SITE_URL } from '../../lib/config';
 import { errorMessage, errorStatus } from '../../lib/errors';
 import {
-  countyName, divisionName, inWords, newsOfTheYear, number, place, placeAmong, points, seriesName, signed,
+  countyName, divisionInText, divisionName, inWords, newsOfTheYear, number, place, placeAmong, points, seriesName, signed,
 } from '../../lib/format';
 import { useSeason } from '../../lib/seasons';
 import { share } from '../../lib/share';
 import { comparePath, teamPath, type Player, type Team } from '../../lib/teams';
 import { colors, css, heading, text, vw } from '../../lib/theme';
 
-type Year = { season: number; total: number } & (
+type Year = {
+  season: number;
+  total: number;
+  /** What the team was called then, if that was something else */
+  name?: string;
+} & (
   | Pick<Team, 'rank' | 'division' | 'league_group' | 'wins' | 'draws' | 'losses' | 'weighted_points' | 'shirt'>
   | { rank: null } // The team was not in the table
 );
+
+/** Another club, and the season that the two of them became one */
+type OtherClub = Pick<Team, 'team_id' | 'team_name'> & { season: number };
 
 interface TeamPage {
   /** The latest season that the team was in the table */
@@ -49,6 +57,14 @@ interface TeamPage {
   ahead_of: { division: string; teams: number } | null;
   history: Year[];
   scorers: Player[];
+  /** What it has been called before, with the last season that it was. Most teams have nothing of this. */
+  former?: { name: string; until: number }[];
+  /** What it is called now, if that is something else than in its latest season */
+  renamed?: { name: string; season: number };
+  /** The clubs that have gone into this one */
+  joined?: OtherClub[];
+  /** The club that this one has gone into */
+  merged?: OtherClub;
 }
 
 /** One page for each team when the site is built. The others, like new teams, use the page for "[slug]". */
@@ -88,12 +104,12 @@ export default function TeamScreen() {
     );
   }
 
-  const { team, season, total, arena, neighbours, county, nearby, ahead_of: ahead, history, scorers } = data;
+  const { team, season, total, arena, neighbours, county, nearby, ahead_of: ahead, history, scorers, merged } = data;
   const isLatest = season === latest;
   const position = neighbours.findIndex(({ team_id }) => team_id === teamId);
   const home = [arena, team.town && !arena?.includes(team.town) && team.town].filter(Boolean).join(', ');
   const inCounty = county && `${county.rank === 1 && county.total > 1 ? ' och bäst' : `, ${place(county.rank)}`} i ${countyName(team.county)}`;
-  const news = [
+  const news = merged ? `Gick ihop med ${merged.team_name} inför ${merged.season}.` : [
     isLatest ? newsOfTheYear(team, season) : `Laget är inte med i tabellen ${latest}`,
     ahead && `Före ${inWords(ahead.teams)} lag i ${divisionName(ahead.division)}`,
   ].filter(Boolean).join('. ');
@@ -141,6 +157,7 @@ export default function TeamScreen() {
         <Inner style={[styles.content, css('team-content')]}>
           <Title style={styles.name}>{team.team_name}</Title>
           <Text style={[text(16, 400, colors.muted, 1.5), styles.series]}>{seriesName(team)}{home && `. ${home}`}</Text>
+          <AboutTheClub {...data} />
           <Text style={[text(21, 800, colors.ink, 1.25), styles.rank, css('team-rank balance')]} testID="team-rank">
             {placeAmong(team.rank, total)}{isLatest ? '' : ` ${season}`}{inCounty}
           </Text>
@@ -149,6 +166,7 @@ export default function TeamScreen() {
             team={team}
             about={`${team.team_name} ${isLatest ? 'har' : 'hade'} nummer ${team.rank} bland ${number(total)} lag${isLatest ? '' : ` ${season}`}.`}
             opponent={nearby[0] ?? neighbours.find(({ team_id }) => team_id !== teamId)}
+            merged={merged}
           />
 
           {!!team.matches_played && (
@@ -194,7 +212,9 @@ export default function TeamScreen() {
 
             <Part>
               <SectionTitle>År för år</SectionTitle>
-              {history.map((year) => <YearRow key={year.season} {...year} />)}
+              {history.map((year) => (
+                <YearRow key={`${year.season} ${year.name}`} year={year} merged={merged?.season === year.season ? merged : undefined} />
+              ))}
             </Part>
 
             {!!nearby.length && (
@@ -242,11 +262,23 @@ function Neighbour({ team, isBefore }: { team?: Team; isBefore?: boolean }) {
   );
 }
 
-function Actions({ team, about, opponent }: {
+/** Other names, and other clubs that have gone into this one */
+function AboutTheClub({ former = [], renamed, joined = [] }: TeamPage) {
+  const about = [
+    former.length && `Hette ${former.map(({ name, until }) => `${name} till och med ${until}`).join(' och ')}.`,
+    renamed && `Heter ${renamed.name} från och med ${renamed.season}.`,
+    ...joined.map((club) => `${club.team_name} gick in i klubben inför ${club.season}.`),
+  ].filter(Boolean).join(' ');
+  return about ? <Text style={text(16, 400, colors.muted, 1.5)} testID="about-the-club">{about}</Text> : null;
+}
+
+function Actions({ team, about, opponent, merged }: {
   team: Team;
   /** What is sent together with the link */
   about: string;
   opponent?: Team;
+  /** Nobody can begin to follow a club that has gone into another one */
+  merged?: OtherClub;
 }) {
   const { followed, follow } = useAuth();
   const [isWaiting, setIsWaiting] = useState(false);
@@ -265,22 +297,26 @@ function Actions({ team, about, opponent }: {
 
   return (
     <View style={[styles.actions, css('actions')]}>
+      {merged && <Button title={`Till ${merged.team_name}`} href={teamPath(merged.team_id)} style={styles.first} testID="merged-btn" />}
       <Button
         title="Dela tröjan"
         icon="share"
+        kind={merged ? 'light' : 'dark'}
         onPress={async () => notify(await share(about, teamPath(team.team_id)))}
-        style={styles.first}
+        style={merged ? styles.action : styles.first}
         testID="share-btn"
       />
-      <Button
-        title={isFollowed ? 'Du följer laget' : 'Följ laget'}
-        kind="light"
-        onPress={toggle}
-        isWaiting={isWaiting}
-        isOn={isFollowed}
-        style={styles.action}
-        testID="follow-team-btn"
-      />
+      {!merged && (
+        <Button
+          title={isFollowed ? 'Du följer laget' : 'Följ laget'}
+          kind="light"
+          onPress={toggle}
+          isWaiting={isWaiting}
+          isOn={isFollowed}
+          style={styles.action}
+          testID="follow-team-btn"
+        />
+      )}
       <Button
         title="Jämför"
         kind="light"
@@ -313,8 +349,9 @@ function TeamNews({ teamId }: { teamId: string }) {
   );
 }
 
-function YearRow(year: Year) {
+function YearRow({ year, merged }: { year: Year; merged?: OtherClub }) {
   const isIn = year.rank !== null;
+  const series = isIn && (year.name ? `Som ${year.name} i ${divisionInText(seriesName(year))}` : seriesName(year));
   return (
     <View style={styles.year} testID={`year-${year.season}`}>
       <Shirt
@@ -326,7 +363,8 @@ function YearRow(year: Year) {
       <View style={styles.yearText}>
         <Text style={text(17, 700, colors.ink, 1.2)}>{year.season}</Text>
         <Text style={text(14, 400, colors.muted)}>
-          {isIn ? `${seriesName(year)}, ${year.wins}–${year.draws}–${year.losses}` : 'Spelade i en serie som inte var med'}
+          {isIn ? `${series}, ${year.wins}–${year.draws}–${year.losses}`
+            : merged ? `Gick ihop med ${merged.team_name}` : 'Spelade i en serie som inte var med'}
         </Text>
       </View>
       <Text style={heading(22)}>{isIn ? points(year.weighted_points) : '–'}</Text>

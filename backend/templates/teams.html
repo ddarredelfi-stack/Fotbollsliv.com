@@ -1,7 +1,7 @@
 {% extends "page.html" %}
 {% from "macros.html" import icon, shirt, search_teams %}
 {% block main %}
-<p class="lead">Namn, län och färger. Det du ändrar här ligger kvar när nya siffror hämtas.</p>
+<p class="lead">Namn, färger och klubb-id. Det du ändrar här ligger kvar när nya siffror hämtas. Sökningen hittar även gamla namn.</p>
 <div class="narrow">{{ search_teams(q, everybody) }}</div>
 <div class="chips" role="group" aria-label="Visa">
   {% for key, text in lists %}<a href="/admin/lag?visa={{ key }}"{% if key == chosen %} aria-current="page"{% endif %}>{{ text }}</a>{% endfor %}
@@ -9,10 +9,9 @@
 {% if teams %}
 <div class="rows narrow">
   {% for team in teams %}
-  <a class="row" href="/admin/lag/{{ team.team_id }}">{{ shirt(team.shirt) }}<span class="text"><b>{{ team.team_name }}</b><small>{{ team.series }}{% if team.county %}, {{ team.county|county }}{% endif %}</small></span>{{ icon("next", 2.2) }}</a>
+  <a class="row" href="/admin/lag/{{ team.team_id }}">{{ shirt(team.shirt) }}<span class="text"><b>{{ team.team_name }}</b><small>{{ team.about }}</small></span>{{ icon("next", 2.2) }}</a>
   {% endfor %}
 </div>
 {% if total > teams|length %}<div class="buttons"><a class="button light" href="/admin/lag?{% if q %}q={{ q|urlencode }}{% else %}visa={{ chosen }}{% endif %}&amp;hela=1">Visa alla {{ total }}</a></div>{% endif %}
-{% elif q %}<p class="empty narrow">Inget lag i tabellen heter så.</p>
-{% else %}<p class="empty narrow">{{ "Alla lag har färger." if chosen == "farger" else "Alla lag har ett län." if chosen == "lan" else "Inga lag är nya i år." }}</p>{% endif %}
+{% else %}<p class="empty narrow">{{ empty }}</p>{% endif %}
 {% endblock %}

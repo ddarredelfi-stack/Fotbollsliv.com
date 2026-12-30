@@ -12,6 +12,8 @@ import pytest
 import automation
 import content
 import database
+import recognize
+import register
 import server
 from conftest import FEED, NEW_SEASON
 from test_import_season import standings, table
@@ -178,6 +180,14 @@ class Wikipedia:
             page += table(["Rank", "Spelare", "Lag", "Mål"], players)
         self.pages[division, NEW_SEASON] = page
 
+    def change_names(self, names):
+        for division, rows in self.rows.items():
+            self.rows[division] = {names.get(team, team): numbers for team, numbers in rows.items()}
+            if division in self.scorers:
+                self.scorers[division] = [(name, names.get(team, team), goals)
+                                          for name, team, goals in self.scorers[division]]
+            self.write(division)
+
 
 class TestTables:
 
@@ -228,6 +238,7 @@ class TestTables:
             text = f"Ingen källa är kopplad för säsongen {year}. Tabellen för 2026 visas."
             assert (answer["status"], answer["summary"]) == ("ok", text)
         assert network.wikipedia_calls == len(TEAMS)
+        assert len(network.asked_articles) == 1  # Once about IF Sylvia, see test_clubs.py
         assert max(content.current.results) == 2026
 
     def test_a_season_that_comes_in_parts(self, api_client, wikipedia, network, run):
@@ -468,6 +479,53 @@ class TestTables:
         assert names == {"ÖSK": "ÖSK Fotboll", "Örebro SK": "ÖSK Fotboll"}
         assert run("tabeller")["summary"] == "Inget nytt sedan förra gången."
         assert "Örebro SK" not in self.points(api_client)
+
+    @pytest.mark.parametrize("matches, names, is_known", [
+        (3, {"Örebro SK": "ÖSK Fotboll"}, True),
+        (2, {"Örebro SK": "ÖSK Fotboll"}, False),  # That can be a coincidence
+        (3, {"AIK": "AIK Fotboll", "Malmö FF": "MFF"}, False),  # Which is which?
+        (3, {"Örebro SK": "Varbergs BoIS"}, False),  # Another club
+    ])
+    def test_the_source_changes_a_name(self, api_client, wikipedia, run, call, db, matches, names, is_known):
+        """The team has the same numbers in the same series as the one that is gone, and nobody else has"""
+        for _ in range(matches):
+            for home, away in ("AIK", "Gais"), ("Malmö FF", "IFK Göteborg"), ("Örebro SK", "GIF Sundsvall"):
+                wikipedia.play(home, away, 1, 0)
+            run("tabeller")
+        before = self.points(api_client)
+        wikipedia.change_names(names)
+        answer = run("tabeller")
+        assert self.points(api_client) == before
+        saved = content.current.settings.get("spellings", [])
+        if not is_known:
+            assert (answer["status"], saved) == ("waiting", [])
+            assert f"Borta ur tabellen: {', '.join(names)}" in self.approvals(call, db)[0]["reasons"]
+            return
+        assert answer["summary"] == "Inget nytt sedan förra gången."
+        assert saved == [{"spelling": "ÖSK Fotboll", "name": "Örebro SK", "by_numbers": True}]
+        assert call(db["changes"].find_one, {"text": "ÖSK Fotboll räknas som Örebro SK, som hade samma siffror"})
+        wikipedia.play("ÖSK Fotboll", "GIF Sundsvall", 1, 0)
+        assert run("tabeller")["status"] == "ok"
+        assert self.points(api_client)["Örebro SK"] > before["Örebro SK"]
+
+    def test_a_new_name_that_we_know_already(self, api_client, wikipedia, run, call, db):
+        """The source begins to use it one day, when the team has played too. Then there is nothing to ask about."""
+        link = register.new_name("orebro-sk", "Örebro SK", "Örebro", "osk-fotboll", "ÖSK Fotboll", "ÖSK", NEW_SEASON)
+        call(recognize.save, db, f"links.orebro-sk-{NEW_SEASON}", link)
+        for name in "Örebro SK", "ÖSK Fotboll", "Örebro SK":
+            wikipedia.change_names({"Örebro SK": name, "ÖSK Fotboll": name})
+            if content.current.results.get(NEW_SEASON):
+                assert run("tabeller")["summary"] == "Inget nytt sedan förra gången."
+            for _ in range(4):
+                wikipedia.play(name, "GIF Sundsvall", 1, 0)
+                assert run("tabeller")["status"] == "ok"
+        points = self.points(api_client)
+        assert ("ÖSK Fotboll" in points, "Örebro SK" in points, len(points)) == (True, False, 10)
+        assert "ÖSK Fotboll" in {player["team_name"] for player in content.get_entries("players", NEW_SEASON)}
+        assert "spellings" not in content.current.settings
+        page = api_client.get("/api/teams/orebro-sk").json()
+        assert [(year["season"], year.get("name")) for year in page["history"]] == [
+            (2027, None), (2026, "Örebro SK"), (2025, "Örebro SK")]
 
     def test_the_followers_of_a_team_with_a_new_name(self, wikipedia, run, call, db):
         """They follow the same team as before"""

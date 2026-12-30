@@ -121,8 +121,11 @@
 <li><time datetime="{{ change.at.isoformat() }}">{{ change.at|day|capital }}</time><span>{{ change.text }}<small>{{ change.by }}, {{ change.at|clock }}</small></span></li>
 {% endmacro %}
 
-{# The buttons under a question. "back" is where to go after the answer. #}
+{# The buttons under a question. "back" is where to go after the answer. Some questions have a page of their own. #}
 {% macro answer(question, back, is_on_black=false) %}
+{% if question.page %}
+<div class="buttons"><a class="button{% if is_on_black %} white{% endif %}" href="{{ question.page }}">Svara<span class="spoken"> på frågan {{ question.title }}</span></a></div>
+{% else %}
 <form class="buttons" method="post" action="/admin/godkann">
   <input type="hidden" name="key" value="{{ question.key }}"><input type="hidden" name="back" value="{{ back }}">
   <button class="button{% if is_on_black %} white{% endif %}" name="answer" value="yes">{{ question.yes }}</button>
@@ -132,7 +135,7 @@
   <a class="button light" href="{{ question.change_url }}">Ändra</a>
   <button class="button light" name="answer" value="no">{{ question.no }}</button>
   {% elif question.no_url %}
-  <a class="button light" href="{{ question.no_url }}">{{ question.no }}</a>
+  <a class="button {{ "outline" if is_on_black else "light" }}" href="{{ question.no_url }}">{{ question.no }}</a>
   {% else %}
   <button class="button {{ "outline" if is_on_black else "light" }}" name="answer" value="no">{{ question.no }}</button>
   {% endif %}
@@ -140,9 +143,15 @@
   {% for text, url in question.links %}<a class="button light" href="{{ url }}"{% if url.startswith("http") %} target="_blank" rel="noopener"{% endif %}>{{ text }}</a>{% endfor %}
   {% endif %}
 </form>
+{% endif %}
 {% endmacro %}
 
-{% macro search_teams(q, teams, action="/admin/lag", label="Sök lag", button="Öppna") %}
+{# The shirt of a team on its wall. It is a picture, and "live_shirt" is one that can be changed. #}
+{% macro large_shirt(team) %}
+<div class="shirt"><img class="shadow" src="/shirts/shadow.webp" alt=""><img class="cloth" src="/api/shirts/large/{{ team.shirt }}" alt="{{ team.team_name }}, tröja nummer {{ team.rank }}" width="900" height="946"></div>
+{% endmacro %}
+
+{% macro search_teams(q, teams, action="/admin/lag", label="Sök lag, även på gamla namn", button="Öppna") %}
 <form class="search" role="search" method="get" action="{{ action }}">
   <div class="search-field"><input type="search" name="q" value="{{ q }}" aria-label="{{ label }}" placeholder="Skriv lag eller ort" autocomplete="off" data-teams="lagen"><button class="button">{{ button }}</button></div>
 </form>

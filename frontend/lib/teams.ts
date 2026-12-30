@@ -33,6 +33,8 @@ export interface Team extends TeamShirt {
   points: number;
   multiplier: number;
   weighted_points: number;
+  /** Only when somebody has searched for a name that the team had before */
+  former?: string;
 }
 
 export interface Player {

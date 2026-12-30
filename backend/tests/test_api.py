@@ -179,7 +179,7 @@ class TestSeasons:
     def test_default_season_is_the_latest_one_with_played_matches(self, api_client, play):
         """The app opens on last season until the new one has started"""
         data = api_client.get("/api/seasons").json()
-        assert data == {"seasons": [NEW_SEASON, PLAYED_SEASON, 2025], "default_season": PLAYED_SEASON}
+        assert (data["seasons"], data["default_season"]) == ([NEW_SEASON, PLAYED_SEASON, 2025], PLAYED_SEASON)
 
         play("aik")
         assert api_client.get("/api/seasons").json()["default_season"] == NEW_SEASON

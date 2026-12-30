@@ -11,8 +11,7 @@ import content
 import news
 from admin import Panel, PanelError, from_input, get_panel, is_on, latest_teams, only_from_the_panel
 from automation import JOBS, get_state
-from clubs import is_about_the_leagues
-from content import make_team_id
+from clubs import is_about_the_leagues, make_slug
 from database import now_utc
 from swedish import alphabetical, date_of, local, when
 
@@ -133,7 +132,7 @@ NEW_POST = {"_id": "", "title": "", "excerpt": "", "content": "", "category": "A
 
 async def show_post(panel: Panel, post: dict, old: Optional[dict], error: str = "") -> HTMLResponse:
     teams = sorted(latest_teams(), key=lambda team: alphabetical(team["team_name"]))
-    chosen = about(teams).get(post.get("team") or "")
+    chosen = about(teams).get(content.id_now(post.get("team") or ""))
     return await panel.page(
         "post.html", "Blogg", (old or {}).get("title") or "Skriv en text", 400 if error else 200,
         back=("Blogg", "/admin/blogg"), post=post, is_new=not old, error=error, teams=teams, chosen=chosen,
@@ -161,7 +160,7 @@ async def save_post(post_id: str, title: str = Form("", max_length=150), excerpt
     published = from_input(published_at) or (None if action == "draft" else now_utc())
     title = " ".join(title.split())
     post = {
-        "_id": post_id if old else f"{make_team_id(title)[:60]}-{secrets.token_hex(3)}",
+        "_id": post_id if old else f"{make_slug(title)[:60]}-{secrets.token_hex(3)}",
         "title": title, "excerpt": excerpt.strip(), "content": text.replace("\r\n", "\n").strip(),
         "category": category.strip() or None, "team": team if team in about(latest_teams()) else None,
         "draft": action == "draft", "published_at": published, "changed_at": now_utc(),

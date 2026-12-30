@@ -63,6 +63,8 @@ class FakeNetwork(httpx.AsyncBaseTransport):
         self.feed_calls = 0
         self.wikipedia = {}  # (Division, year) -> the page, or a response. The others do not exist.
         self.wikipedia_calls = 0
+        self.articles = {}  # Title -> the text of an article about a team, or a response for all of them
+        self.asked_articles = []  # The titles, for each time that somebody has asked for some
         self.expo_down = False
         self.uninstalled = set()  # Push tokens of phones that no longer have the app
         self.push_batches = []
@@ -75,6 +77,9 @@ class FakeNetwork(httpx.AsyncBaseTransport):
             batch = json.loads(await request.aread())
             self.push_batches.append(batch)
             return httpx.Response(200, json={"data": [self.ticket(message) for message in batch]})
+
+        if request.url.host == "sv.wikipedia.org" and request.url.path == "/w/api.php":
+            return self.find_articles(request.url.params["titles"].split("|"))
 
         if request.url.host == "sv.wikipedia.org":
             self.wikipedia_calls += 1
@@ -91,6 +96,14 @@ class FakeNetwork(httpx.AsyncBaseTransport):
         if isinstance(answer, Exception):
             raise answer
         return answer if isinstance(answer, httpx.Response) else httpx.Response(200, text=answer)
+
+    def find_articles(self, titles):
+        self.asked_articles.append(titles)
+        if isinstance(self.articles, httpx.Response):
+            return self.articles
+        pages = [{"title": title, "revisions": [{"slots": {"main": {"content": self.articles[title]}}}]}
+                 if title in self.articles else {"title": title, "missing": True} for title in titles]
+        return httpx.Response(200, json={"query": {"pages": pages}})
 
     def ticket(self, message):
         if message["to"] in self.uninstalled:

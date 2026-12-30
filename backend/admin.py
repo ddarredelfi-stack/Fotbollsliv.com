@@ -1,6 +1,6 @@
 """
 The admin panel: log in, see what is going on, answer questions and control the automations. The teams are in
-admin_teams.py, and the rest of what visitors read is in admin_content.py.
+admin_teams.py and admin_clubs.py, and the rest of what visitors read is in admin_content.py.
 
 The pages are made here on the server and work without JavaScript. An owner can do everything, an editor everything but
 settings and people.
@@ -31,7 +31,7 @@ from automation import JOBS, RETRIES, by_name, get_state, next_time, played
 from config import ADMIN_SETUP_CODE, CRON_SECRET, ROOT_DIR, STOCKHOLM
 from content import normalize_name
 from database import find_db, log_change, now_utc
-from questions import Question, about_tables, find_questions
+from questions import Question, about_tables, can_undo, find_questions, undo_answer
 from swedish import (SHORT_WEEKDAYS, WEEKDAYS, capital, clock, county_name, date_of, day_of, decimal, in_words, listed,
                      local, number, thousands, weekday, when)
 
@@ -208,8 +208,7 @@ async def find_todos(db) -> List[Todo]:
     settings, now = content.current.settings, now_utc()
     todos = find_stop(settings)
     for question in await find_questions(db):
-        todos.append(Todo(question.todo, "Godkänn", f"/admin/godkann#{quote(question.key)}", shirt=question.shirt,
-                          question=question))
+        todos.append(Todo(question.todo, "Godkänn", question.url, shirt=question.shirt, question=question))
 
     states = {job.key: await get_state(db, job) for job in JOBS.values()}
     for key, state in states.items():
@@ -524,18 +523,27 @@ async def more(panel: Panel = Depends(get_panel)):
 
 @router.get("/godkann")
 async def approvals(visa: str = "", panel: Panel = Depends(get_panel)):
-    answered = panel.db["approvals"].find({"decided_at": {"$exists": True}, "is_undone": {"$exists": False}}, {"results": 0})
+    answered = {"decided_at": {"$exists": True}, "is_undone": {"$exists": False}}
+    answers = await panel.db["approvals"].find(answered, {"results": 0}).sort("decided_at", -1).limit(100).to_list()
     return await panel.page("approvals.html", "Godkänn", done=visa == "klara", questions=await find_questions(panel.db),
-                            answers=await answered.sort("decided_at", -1).limit(100).to_list())
+                            number_done=await panel.db["approvals"].count_documents(answered),
+                            answers=[{**answer, "can_undo": can_undo(answer)} for answer in answers])
 
 
 @router.post("/godkann")
 async def answer_question(key: str = Form(), answer: str = Form(), back: str = Form(""),
                           panel: Panel = Depends(get_panel)):
-    question = next((each for each in await find_questions(panel.db) if each.key == key), None)
+    question = next((each for each in await find_questions(panel.db) if each.key == key and each.answer), None)
     done = question and await question.answer(panel.db, answer == "yes", panel.user["name"])
     return panel.go("/admin" if back == "/admin" else "/admin/godkann",
                     done or "Frågan är redan besvarad, eller ersatt av en nyare.")
+
+
+@router.post("/godkann/angra")
+async def take_back(approval_id: str = Form(), panel: Panel = Depends(get_panel)):
+    """What somebody has said about a team"""
+    done = await undo_answer(panel.db, approval_id, panel.user["name"])
+    return panel.go("/admin/godkann?visa=klara", done or "Det går inte att ångra längre. Ändra på lagets sida i stället.")
 
 
 def compare(old: Optional[dict], new: dict) -> List[dict]:

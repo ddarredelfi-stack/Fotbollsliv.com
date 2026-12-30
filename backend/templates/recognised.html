@@ -1,0 +1,22 @@
+{% extends "page.html" %}
+{% from "macros.html" import shirt %}
+{% block main %}
+<p class="lead">Så kände automatiken igen lagen i tabellerna för {{ season }}. {% if unknown %}Svara på frågorna under <a href="/admin/godkann">Godkänn</a>, så blir de sista också kända.{% else %}Du behöver inte göra något.{% endif %}</p>
+<dl class="figures three">
+  <div><dt>samma namn</dt><dd>{{ same_name }}</dd></div>
+  <div><dt>samma siffror</dt><dd>{{ total }}</dd></div>
+  <div><dt>okända</dt><dd>{{ unknown }}</dd></div>
+</dl>
+{% if teams %}
+<section class="section">
+  <h2>Stavas annorlunda i källan</h2>
+  <p class="lead">De här kändes igen på siffrorna: samma serie och lika många vinster, förluster och mål.</p>
+  <div class="rows narrow">
+    {% for team in teams %}
+    <a class="row" href="/admin/lag/{{ team.team_id }}">{{ shirt(team.shirt) }}<span class="text"><b>{{ team.team_name }}</b><small>I källan: {{ team.in_source }}</small></span></a>
+    {% endfor %}
+  </div>
+  {% if total > teams|length %}<div class="buttons"><a class="button light" href="/admin/kallor/lag?hela=1">Visa alla {{ total }}</a></div>{% endif %}
+</section>
+{% endif %}
+{% endblock %}

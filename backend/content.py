@@ -7,7 +7,6 @@ from the files in data/seasons. A server notices a change within CONTENT_TTL sec
 import hashlib
 import json
 import logging
-import re
 import time
 import unicodedata
 from collections import Counter
@@ -20,10 +19,11 @@ import pymongo
 from fastapi import Depends, Query
 from pymongo.errors import PyMongoError
 
-from clubs import FACTS, distance, short_name, surname, teams_in
+from clubs import FACTS, distance, make_slug, short_name, surname, teams_in
 from colors import UNKNOWN, text_on, wall_behind
 from config import DATA_DIR, STOCKHOLM
 from database import find_db
+from register import KNOWN, Register
 
 logger = logging.getLogger(__name__)
 
@@ -48,21 +48,17 @@ MULTIPLIERS = {
 # What counts the visits. Nothing is loaded before the visitor has said yes. Can be changed in the admin panel.
 MEASURING = {"ask": True, "google": "G-YF6Y4F8S4R", "meta": ""}
 
-# Clubs with a new name. Old id -> new id, so that they keep their history and their followers.
-RENAMED = {
-    "ariana-fc": "afc-malmo",
-    "stockholm-internazionale": "fc-stockholm",
-    "team-tg": "umea-ff",
-}
-
 
 # --- The seasons ---
 
 def make_team_id(name: str) -> str:
-    """"Örgryte IS" becomes "orgryte-is", so that a team keeps its id from season to season."""
-    ascii_name = unicodedata.normalize("NFD", name).encode("ascii", "ignore").decode()
-    team_id = re.sub(r"[^a-z0-9]+", "-", ascii_name.lower()).strip("-")
-    return RENAMED.get(team_id, team_id)
+    """"Örgryte IS" is "orgryte-is" in every season. The name can also be one that the club had before."""
+    return id_now(make_slug(name))
+
+
+def id_now(team_id: str) -> str:
+    """The id that the club has today. An address, or what somebody has saved, can be from before it changed its name."""
+    return current.register.now(team_id)
 
 
 def divisions_of(entries: List[dict]) -> List[str]:
@@ -82,28 +78,36 @@ def series_name(team: dict) -> str:
     return f"{team['division']} {team['league_group']}"
 
 
+def in_text(series: str) -> str:
+    """"Division 2 Norrland" in the middle of a sentence"""
+    return series.replace("Division", "division")
+
+
 def shirt_address(path: str, *look) -> str:
     """Where shirts.py has the picture. A shirt that looks different has a new address, so a browser can keep it for ever."""
     return f"{path}.webp?v={hashlib.sha1(json.dumps([DRAWING, *look]).encode()).hexdigest()[:8]}"
 
 
-def compute_season(data: dict, multipliers: dict, facts: dict) -> dict:
+def compute_season(data: dict, multipliers: dict, facts: dict, register: Register = Register({}, {}, {})) -> dict:
     """Work out everything that follows from the results of a season: points, ranking and weighted goals. The teams get
     their shirts too, since the number on the back is the place in the table. A team can be called something else than
-    in the results. It is still the same team, since the id comes from the results."""
+    in the results. It is still the same team, since the id comes from the results. If the club has changed its name
+    since then, the season has the old one."""
     by_name, season = {}, data["season"]
     for team in data["teams"]:
         points = 3 * team["wins"] + team["draws"] - team.get("deducted", 0)
         multiplier = multipliers[team["division"]]
-        team_id = make_team_id(team["team_name"])
-        known = facts.get(team_id, {})
-        name = known.get("name") or team["team_name"]
+        team_id = register.in_season(make_slug(team["team_name"]), season)
+        known, then = facts.get(team_id, {}), register.name_in(team_id, season)
+        if then.until:
+            known = known | {"name": then.name, "short_name": then.short_name}
+        name = known.get("name") or then.name or team["team_name"]
         wall = wall_behind(known.get("shirt", UNKNOWN))
         by_name[team["team_name"]] = {
             **team,
             "team_id": team_id,
             "team_name": name,
-            "short_name": known.get("short_name") or short_name(name),
+            "short_name": known.get("short_name") or then.short_name or short_name(name),
             "town": known.get("town") or None,
             "county": known.get("county") or team["county"],
             "wall": wall,  # The colour behind the shirt, and what can be read on it
@@ -146,13 +150,14 @@ def compute_season(data: dict, multipliers: dict, facts: dict) -> dict:
         player["rank"] = players[i - 1]["rank"] if same_as_above else i + 1
         shirt = facts.get(player["team_id"], {}).get("shirt", UNKNOWN)
         player["shirt"] = shirt_address(
-            f"{season}/scorers/{make_team_id(f'{player["player_name"]} {player["team_name"]}')}",
+            f"{season}/scorers/{make_slug(f'{player["player_name"]} {player["team_name"]}')}",
             shirt, player["rank"], surname(player["player_name"]),
         )
         player["wall"] = wall_behind(shirt)
         player["wall_text"] = text_on(player["wall"])
 
-    return {"teams": teams, "players": players, "sources": data["source"]}
+    return {"teams": teams, "players": players, "sources": data["source"],
+            "ids": {name: team["team_id"] for name, team in by_name.items()}}  # The names are the ones in the results
 
 
 def add_last_rank(teams: List[dict], before: List[dict]):
@@ -175,14 +180,52 @@ class Content:
     ads: List[dict] = field(default_factory=list)
     settings: dict = field(default_factory=dict)
     seasons: dict[int, dict] = field(init=False)  # Season -> teams and players with points and ranking
+    register: Register = field(init=False)  # The clubs that have changed their names or gone into another one
+    facts: dict[str, dict] = field(init=False)  # Team id -> what we know about the club, if we know something
+    ids: set[str] = field(init=False)  # Of every team in every season
 
     def __post_init__(self):
+        self.register = self.register_with({})
+        changed = self.settings.get("facts", {})
+        self.facts = FACTS | {team_id: FACTS.get(team_id, {}) | facts for team_id, facts in changed.items()}
+        renamed = {self.register.now(team_id) for team_id in self.register.clubs}
+        self.facts |= {team_id: self.known_before(team_id) | self.facts.get(team_id, {}) for team_id in renamed}
         self.seasons = {
-            season: compute_season(data, self.multipliers_for(season), self.facts)
+            season: compute_season(data, self.multipliers_for(season), self.facts, self.register)
             for season, data in self.results.items()
         }
         for season, data in self.seasons.items():
             add_last_rank(data["teams"], self.seasons[season - 1]["teams"] if season - 1 in self.seasons else [])
+        entries = [team for season in sorted(self.seasons) for team in self.seasons[season]["teams"]]
+        self.ids = {team["team_id"] for team in entries}
+        # The source of the county can have the old name of the club
+        counties = {team["team_id"]: team["county"] for team in entries if team["county"]}
+        for team in entries:
+            if not team["county"] and team["team_id"] in renamed:
+                team["county"] = counties.get(team["team_id"], "")
+
+    def register_with(self, links: dict) -> Register:
+        """As it would be with these links too"""
+        return Register(
+            KNOWN | self.settings.get("links", {}) | links,
+            {make_slug(each["spelling"]): make_slug(each["name"]) for each in self.settings.get("spellings", [])},
+            {season: {make_slug(team["team_name"]) for team in data["teams"]} for season, data in self.results.items()},
+        )
+
+    def known_before(self, team_id: str) -> dict:
+        """What we know from when the club had another name, except for the name"""
+        before = {}
+        for name in self.register.names_of(team_id)[:-1]:
+            before |= self.facts.get(name.team_id, {}) if name.team_id != team_id else {}
+        return {key: value for key, value in before.items() if key not in ("name", "short_name")}
+
+    def club_id(self, team_id: str) -> str:
+        """It is the same for ever, whatever the club is called. Empty until the club has got one, see recognize.py. If two
+        names have had one each before somebody said that it is the same club, the first one counts."""
+        given = self.settings.get("club_ids", {})
+        ids = (given.get(name.team_id) or FACTS.get(name.team_id, {}).get("club_id")
+               for name in self.register.names_of(team_id))
+        return min(filter(None, ids), default="")
 
     def multipliers_for(self, season: int) -> dict:
         """The weights can be changed for all seasons, or from one season and on: {"2027": {"Division 3": 1.2}}"""
@@ -195,12 +238,6 @@ class Content:
     @property
     def measuring(self) -> dict:
         return MEASURING | self.settings.get("measuring", {})
-
-    @property
-    def facts(self) -> dict:
-        """Team id -> what we know about the club, for those that we know something about"""
-        changed = self.settings.get("facts", {})
-        return FACTS | {team_id: FACTS.get(team_id, {}) | facts for team_id, facts in changed.items()}
 
 
 files = Content(
@@ -262,6 +299,7 @@ def latest_seasons() -> List[int]:
 
 def latest_entry(team_id: str) -> Optional[tuple[int, dict]]:
     """The latest season of a team, and how it went"""
+    team_id = id_now(team_id)
     for season in latest_seasons():
         for team in get_entries("teams", season):
             if team["team_id"] == team_id:
@@ -272,7 +310,7 @@ def latest_entry(team_id: str) -> Optional[tuple[int, dict]]:
 def is_same_club(one: dict, other: dict) -> bool:
     """A club can have a second team in the ranking"""
     clubs = [current.facts.get(team["team_id"], {}).get("second_team_of") or team["team_id"] for team in (one, other)]
-    return clubs[0] == clubs[1]
+    return id_now(clubs[0]) == id_now(clubs[1])
 
 
 def position_of(team: dict) -> Optional[List[float]]:
@@ -301,15 +339,15 @@ def with_teams(items: List[dict], text_of: Callable[[dict], str]) -> dict:
     have a team that somebody has chosen, which is first."""
     season = default_season()
     teams = {team["team_id"]: team for team in get_entries("teams", season)}
-    sources = [team["team_name"] for team in current.results[season]["teams"]]
-    names = {name: make_team_id(name) for name in sources}
-    names |= {each["spelling"]: make_team_id(each["name"]) for each in current.settings.get("spellings", [])
-              if make_team_id(each["name"]) in teams}
+    names = {each["spelling"]: make_team_id(each["name"]) for each in current.settings.get("spellings", [])
+             if make_team_id(each["name"]) in teams}
+    names |= {name.name: team_id for team_id in teams for name in current.register.former(team_id) if name.name}
+    names |= current.seasons[season]["ids"]
     names |= {name: team_id for team_id, team in teams.items() for name in (
         team["team_name"], team["short_name"], *current.facts.get(team_id, {}).get("also", [])
     )}
     found = [list(dict.fromkeys([
-        *filter(teams.__contains__, [item.get("team")]),
+        *filter(teams.__contains__, [id_now(item.get("team") or "")]),
         *(team_id for line in text_of(item).split("\n") for team_id in teams_in(line, names)),
     ])) for item in items]
     mentioned = dict.fromkeys(team_id for team_ids in found for team_id in team_ids)
@@ -320,13 +358,12 @@ def with_teams(items: List[dict], text_of: Callable[[dict], str]) -> dict:
 def find_team_id(text: str) -> Optional[str]:
     """Which team an address is about. The old site had more or less in them: "helsingborgs-if-superettan" and
     "sleipner" instead of "ik-sleipner"."""
-    known = {team["team_id"] for season in current.seasons for team in get_entries("teams", season)}
-    wanted = make_team_id(text)
+    wanted = make_slug(text)
     words = wanted.split("-")
-    for team_id in [wanted, *(make_team_id("-".join(words[:end])) for end in range(len(words) - 1, 1, -1))]:
-        if team_id in known:
+    for part in [wanted, *("-".join(words[:end]) for end in range(len(words) - 1, 1, -1))]:
+        if (team_id := id_now(part)) in current.ids:
             return team_id
-    similar = [team_id for team_id in known if f"-{wanted}" in f"-{team_id}"]
+    similar = [team_id for team_id in current.ids if f"-{wanted}" in f"-{team_id}"]
     return similar[0] if len(similar) == 1 else None
 
 

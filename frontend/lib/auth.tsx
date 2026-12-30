@@ -1,6 +1,6 @@
-import React, { createContext, useContext, useEffect, useState } from 'react';
+import React, { createContext, useContext, useEffect, useMemo, useState } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { api } from './api';
+import { api, useApi } from './api';
 import { errorStatus, isRejected } from './errors';
 
 interface User {
@@ -31,16 +31,21 @@ export function useAuth() {
 const TOKEN_KEY = 'session_token';
 const FOLLOWED_KEY = 'followed_teams';
 
-const withTeam = (teams: string[], teamId: string, on: boolean) => [
-  ...teams.filter((id) => id !== teamId),
-  ...(on ? [teamId] : []),
-];
-
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [token, setToken] = useState<string | null>(null);
   const [savedTeams, setSavedTeams] = useState<string[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+
+  // What is saved is from when somebody began to follow the team. Since then the club can have changed its name, or gone
+  // into another one. The server knows what it is now.
+  const moved = useApi<{ moved?: Record<string, string> }>('/seasons').data?.moved;
+  const chosen = user?.followed_teams ?? savedTeams;
+  const followed = useMemo(() => [...new Set(chosen.map((id) => moved?.[id] ?? id))], [chosen, moved]);
+  const withTeam = (teams: string[], teamId: string, on: boolean) => [
+    ...teams.filter((id) => (moved?.[id] ?? id) !== teamId),
+    ...(on ? [teamId] : []),
+  ];
 
   const saveTeams = async (teams: string[]) => {
     setSavedTeams(teams);
@@ -112,7 +117,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       value={{
         user,
         isKnown: !isLoading && (!!user || !token),
-        followed: user?.followed_teams ?? savedTeams,
+        followed,
         follow,
         login,
         register,

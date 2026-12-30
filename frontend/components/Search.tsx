@@ -190,7 +190,9 @@ export function TeamSearch({
             <Shirt of={team.shirt} size="row" label={`Plats ${team.rank}.`} style={styles.shirt} />
             <View style={[styles.names, css('result-names')]}>
               <Text style={text(16, 650, colors.ink, 1.25)} numberOfLines={1}>{team.team_name}</Text>
-              <Text style={[text(14, 400, colors.muted, 1.25), css('result-series')]} numberOfLines={1}>{seriesName(team)}</Text>
+              <Text style={[text(14, 400, colors.muted, 1.25), css('result-series')]} numberOfLines={1}>
+                {team.former ? `Hette ${team.former}` : seriesName(team)}
+              </Text>
             </View>
           </Press>
         ))}

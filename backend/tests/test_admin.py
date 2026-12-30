@@ -12,6 +12,7 @@ import pytest
 
 import accounts
 import admin
+import admin_clubs
 import admin_content
 import admin_social
 import admin_teams
@@ -20,6 +21,7 @@ import colors
 import content
 import database
 import notifications
+import register
 import server
 import social
 import swedish
@@ -130,7 +132,8 @@ def pages(router, method):
 
 
 ALL_PAGES = [(method, path, route) for method in ("GET", "POST")
-             for router in (admin.router, admin_teams.router, admin_content.router, admin_social.router)
+             for router in (admin.router, admin_teams.router, admin_clubs.router, admin_content.router,
+                            admin_social.router)
              for path, route in pages(router, method)]
 
 
@@ -363,7 +366,9 @@ def known(owner, call, db, tick, monkeypatch):
     monkeypatch.setattr(content, "FACTS", facts)
     monkeypatch.setattr(admin_teams, "FACTS", facts)
     checked = sorted({f"{PLAYED_SEASON} {content.series_name(team)}" for team in teams})
-    call(db["settings"].update_one, {"_id": "site"}, {"$set": {"checked_tables": checked}}, True)
+    link = register.gone("if-sylvia", PLAYED_SEASON)  # The only one that was not relegated
+    call(db["settings"].update_one, {"_id": "site"}, {"$set": {
+        "checked_tables": checked, f"links.{register.link_key('if-sylvia', PLAYED_SEASON)}": link}}, True)
     tick()
     return facts
 
@@ -530,9 +535,10 @@ class TestQuestions:
         """The answer counts for next year too"""
         known["aik-2"] = {"shirt": known["aik"]["shirt"]}
         play_as(call, db, "Gais", team_name="AIK 2")
-        assert todos() == [("/admin/godkann#andralag%20aik-2", "Är AIK 2 ett andralag?", "Godkänn")]
+        gone = ("/admin/godkann/lag/gais", "Vart tog Gais vägen?", "Godkänn")  # See test_clubs.py
+        assert todos() == [gone, ("/admin/godkann#andralag%20aik-2", "Är AIK 2 ett andralag?", "Godkänn")]
         owner.post("/admin/godkann", data={"key": "andralag aik-2", "answer": answer})
-        assert todos() == []
+        assert todos() == [gone]
         assert content.current.facts["aik-2"]["second_team_of"] == second_team_of
         assert content.is_same_club({"team_id": "aik"}, {"team_id": "aik-2"}) == (answer == "yes")
 
@@ -547,7 +553,8 @@ class TestTeams:
     def test_a_new_team(self, owner, todos, call, db):
         """We do not know yet where it is from, and what it looks like"""
         play_as(call, db, "Bodens BK", team_name="Nya Laget", county="")
-        assert todos() == [("/admin/lag?visa=farger", "Ett lag saknar färger", "Lag och tröjor"),
+        gone = ("/admin/godkann/lag/bodens-bk", "Vart tog Bodens BK vägen?", "Godkänn")  # See test_clubs.py
+        assert todos() == [gone, ("/admin/lag?visa=farger", "Ett lag saknar färger", "Lag och tröjor"),
                            ("/admin/lag?visa=lan", "Ett lag saknar län", "Lag och tröjor")]
         page = "/admin/lag/nya-laget"
         assert "Laget har ingen färg än." in text(owner.get(page))
@@ -556,7 +563,7 @@ class TestTeams:
                                ({"name": "Aik"}, "Det finns redan ett lag som heter Aik.")):
             assert problem in text(owner.post(page, data=form | wrong))
         assert "Nya Laget är sparat." in text(owner.post(page, data=form | {"body": "#208040"}))
-        assert todos() == []
+        assert todos() == [gone]
         assert self.shirt_of(owner, "nya-laget")["county"] == "Norrbotten"
 
     def test_teams_without_colors(self, owner, known, todos):
@@ -566,7 +573,7 @@ class TestTeams:
         content.current.__post_init__()
         assert todos() == [("/admin/lag?visa=farger", "Två lag saknar färger", "Lag och tröjor")]
         assert "AIK och Bodens BK." in text(owner.get("/admin"))
-        assert "Saknar färger, 2" in text(owner.get("/admin/lag"))
+        assert "Saknar färger 2" in text(owner.get("/admin/lag"))
 
         page = "/admin/lag/bodens-bk"
         grey, form = self.shirt_of(owner, "bodens-bk"), form_on(owner.get(page))
@@ -641,21 +648,6 @@ class TestTeams:
         team = self.shirt_of(owner, "fc-stockholm")
         assert (team["short_name"], team["town"]) == ("Stockholm", None)
 
-    def test_a_new_team_is_an_old_one(self, owner, known, call, db):
-        """Its numbers move there, in every season, and so do those who follow it"""
-        call(db["users"].insert_one, {"_id": "anna@example.com", "followed_teams": ["bodens-bollklubb"]})
-        play_as(call, db, "Bodens BK", team_name="Bodens Bollklubb")
-        page = "/admin/lag/bodens-bollklubb"
-        assert f"Liknar Bodens BK , som var med {PLAYED_SEASON - 1}." in text(owner.get(page))
-        assert f"Bodens Bollklubb och AIK finns båda i tabellen för {PLAYED_SEASON}, så de är två lag." in text(
-            owner.post(page, data=form_on(owner.get(page)) | {"same_as": "aik"}))
-        response = owner.post(page, data=form_on(owner.get(page)) | {"same_as": "bodens-bk"})
-        assert (response.url.path, "räknas nu som Bodens BK" in text(response)) == ("/admin/lag/bodens-bk", True)
-        assert owner.get(page).status_code == 404
-        assert content.current.facts["bodens-bk"] == known["bodens-bk"]
-        assert content.latest_entry("bodens-bk")[0] == PLAYED_SEASON
-        assert call(db["users"].find_one, {"_id": "anna@example.com"})["followed_teams"] == ["bodens-bk"]
-
     def test_another_way_to_write_a_name(self, owner):
         page = "/admin/lag/fc-stockholm"
         for spelling, answer in (("", "Skriv namnet så som det står i källan."),
@@ -663,7 +655,7 @@ class TestTeams:
                                  ("FC Stockholm", "är namnet som tabellerna har redan"),
                                  ("FC Stockholm Internazionale", "räknas som FC Stockholm.")):
             assert answer in text(owner.post(f"{page}/namn", data={"spelling": spelling}))
-        assert "FC Stockholm Internazionale Ta bort" in text(owner.get(page))
+        assert "FC Stockholm Internazionale En annan stavning Ta bort" in text(owner.get(page))
         results = {"teams": [{"team_name": "FC Stockholm Internazionale"}],
                    "scorers": [{"team_name": "AIK/FC Stockholm Internazionale"}]}
         assert automation.correct(results) == {"teams": [{"team_name": "FC Stockholm"}],
@@ -677,12 +669,326 @@ class TestTeams:
         assert owner.get("/admin/lag?q=Hällevik").url.path == "/admin/lag/mjallby-aif"
         several = text(owner.get("/admin/lag?q=ifk"))
         assert "IFK Göteborg" in several and "BK Häcken" not in several
-        assert "Inget lag i tabellen heter så." in text(owner.get("/admin/lag?q=zzz"))
+        assert "Inget lag heter eller har hetat så." in text(owner.get("/admin/lag?q=zzz"))
 
     def test_the_lists(self, owner):
         everybody = len(content.get_entries("teams", NEW_SEASON))
         assert text(owner.get("/admin/lag?visa=alla")).endswith(f"Visa alla {everybody}")
         assert owner.get("/admin/lag?visa=alla&hela=1").text.count('class="row"') == everybody
+
+
+# --- The clubs behind the teams ---
+
+class TestClubs:
+    """The teams are the ones on the site today: IF Sylvia is gone, and nobody has said why. See test_clubs.py too."""
+    QUESTION = "Vart tog IF Sylvia vägen?"
+
+    @pytest.fixture
+    def panel(self, owner):
+        content.current.results.pop(NEW_SEASON)
+        content.current.__post_init__()
+        return owner
+
+    @pytest.fixture
+    def answer(self, panel):
+        """What somebody answers about IF Sylvia, and what the panel says then"""
+        def send(**form):
+            response = panel.post("/admin/godkann/lag/if-sylvia", data=form)
+            return response.url.path, text(response)
+        return send
+
+    @pytest.fixture
+    def save(self, panel):
+        """Something on the page of a team"""
+        def send(address, **form):
+            response = panel.post(f"/admin/lag/{address}", data=form)
+            return response.url.path.removeprefix("/admin/lag/"), text(response)
+        return send
+
+    def names(self, client, team_id):
+        """What visitors see: the name and what is on the back, the latest season first"""
+        history = client.get(f"/api/teams/{team_id}").json()["history"]
+        teams = [client.get(f"/api/teams/{team_id}?season={year['season']}").json()["team"] for year in history if year["rank"]]
+        return [(team["team_name"], team["short_name"]) for team in teams]
+
+    def test_the_question(self, panel):
+        for page in ("/admin", "/admin/godkann", "/admin/lag/if-sylvia"):
+            shown = panel.get(page)
+            assert self.QUESTION in text(shown) and 'href="/admin/godkann/lag/if-sylvia">Svara' in shown.text
+        gone = "Frågan är redan besvarad, eller ersatt av en nyare."
+        assert gone in text(panel.post("/admin/godkann", data={"key": "borta if-sylvia", "answer": "yes"}))
+        page = text(panel.get("/admin/godkann/lag/if-sylvia"))
+        assert f"Kom trea i division 2 Södra Svealand 2025. Finns inte i tabellerna för {PLAYED_SEASON}." in page
+        near = [page.index(name) for name in ("Lindö FF Division 2 Södra Svealand, 5 km bort", "Karlslunds IF", "Fittja IF")]
+        assert near == sorted(near) and "Säsongen" not in page
+        assert gone in text(panel.get("/admin/godkann/lag/aik"))
+        assert panel.get("/admin/godkann/lag/x").status_code == 404
+
+    def test_it_has_gone_into_another_club(self, panel, answer, call, db):
+        """And somebody can say that it was wrong"""
+        call(db["users"].insert_one, {"_id": "anna@example.com", "followed_teams": ["if-sylvia"]})
+        assert answer(what="ihop", other="lindo-ff", followers="true")[0] == "/admin/godkann"
+        page = text(panel.get("/admin/godkann?visa=klara"))
+        assert f"Klara 1 {self.QUESTION} Gick ihop med Lindö FF. Olga Ägare, i dag 05.30 Gått ihop Ångra" in page
+        assert "IF Sylvia har gått ihop med Lindö FF" in text(panel.get("/admin/logg"))
+        assert self.QUESTION not in text(panel.get("/admin/godkann"))
+        assert "Lindö FF Gick ihop inför 2026" in text(panel.get("/admin/lag/if-sylvia"))
+        assert "IF Sylvia Gick in i klubben inför 2026" in text(panel.get("/admin/lag/lindo-ff"))
+        assert "Gick ihop med Lindö FF inför 2026" in text(panel.get("/admin/lag?visa=borta"))
+        assert panel.get("/api/seasons").json()["moved"]["if-sylvia"] == "lindo-ff"
+
+        undo = form_on(panel.get("/admin/godkann?visa=klara"))
+        response = panel.post("/admin/godkann/angra", data=undo)
+        assert "Ångrat. Frågan om IF Sylvia väntar igen." in text(response) and "Ångra svaret" not in text(response)
+        assert self.QUESTION in text(panel.get("/admin/godkann"))
+        assert "if-sylvia" not in panel.get("/api/seasons").json()["moved"]
+        assert call(db["users"].find_one, {"_id": "anna@example.com"})["followed_teams"] == ["if-sylvia"]  # All the time
+        assert f"Svaret på frågan ”{self.QUESTION}” är ångrat" in text(panel.get("/admin/logg"))
+        assert "Det går inte att ångra längre." in text(panel.post("/admin/godkann/angra", data=undo))
+
+    def test_what_comes_with_it(self, panel, answer):
+        """Only what somebody has chosen"""
+        assert "Klart. IF Sylvia har gått ihop med Lindö FF." in answer(what="ihop", other="lindo-ff", years="true")[1]
+        assert "if-sylvia" not in panel.get("/api/seasons").json()["moved"]
+        assert "IF Sylvia" in [year.get("name") for year in panel.get("/api/teams/lindo-ff").json()["history"]]
+
+    def test_it_has_a_new_name(self, panel, answer):
+        """Written by hand, as when there is no JavaScript. What is chosen above does not count then."""
+        where, said = answer(what="namn", other="fittja-if", another=" lindö  ff ")
+        assert (where, "Klart. IF Sylvia heter Lindö FF från 2026." in said) == ("/admin/godkann", True)
+        assert "Heter Lindö FF. Olga Ägare, i dag 05.30 Bytt namn Ångra" in text(panel.get("/admin/godkann?visa=klara"))
+        page = panel.get("/admin/lag/if-sylvia")
+        assert page.url.path == "/admin/lag/lindo-ff"
+        assert ("Lindö FF Från och med 2026. På ryggen: Lindö Används nu IF Sylvia Till och med 2025. På ryggen: Sylvia Ändra"
+                in text(page))
+        assert self.names(panel, "lindo-ff") == [("Lindö FF", "Lindö"), ("IF Sylvia", "Sylvia")]
+
+    def test_it_plays_somewhere_else(self, panel, answer):
+        assert "Klart. Sidan för IF Sylvia ligger kvar." in answer(what="borta")[1]
+        assert "Olga Ägare, i dag 05.30 Spelar inte Ångra" in text(panel.get("/admin/godkann?visa=klara"))
+        assert "IF Sylvia spelar inte i de här serierna 2026" in text(panel.get("/admin/logg"))
+        assert self.QUESTION not in text(panel.get("/admin/godkann"))
+
+        # Later somebody finds out more. Then there is no question, and it can have happened in another year.
+        page = panel.get("/admin/godkann/lag/if-sylvia?vad=ihop&lag=ik-sleipner")
+        assert "Säsongen 2026 Säsongen 2027" in text(page) and form_on(page)["other"] == "ik-sleipner"
+        where, said = answer(what="ihop", other="ik-sleipner", season="2027")
+        assert (where, "Klart." in said) == ("/admin/lag/if-sylvia", True)
+        assert "IK Sleipner Gick ihop inför 2027" in said
+        assert "Det går inte att ångra längre." not in text(panel.get("/admin/godkann?visa=klara"))
+
+    @pytest.mark.parametrize("form, problem", [
+        ({}, "Välj vad som har hänt med laget."), ({"what": "x", "other": "lindo-ff"}, "Välj vad som har hänt med laget."),
+        ({"what": "namn"}, "Välj vilket lag det är."), ({"what": "ihop", "other": "if-sylvia"}, "Välj vilket lag det är."),
+        ({"what": "namn", "another": "zzz"}, "Inget lag heter eller har hetat så."),
+        ({"what": "ihop", "another": "umeå"}, "Skriv hela namnet."),
+        ({"what": "namn", "other": "aik"}, "IF Sylvia och AIK finns båda i tabellen för 2025, så de är två lag."),
+        ({"what": "namn", "another": "team tg"}, "IF Sylvia och Umeå FF finns båda i tabellen för 2025, så de är två lag."),
+    ])
+    def test_an_answer_that_is_not_right(self, panel, answer, call, db, form, problem):
+        where, said = answer(**form)
+        assert (where, problem in said) == ("/admin/godkann/lag/if-sylvia", True)
+        assert call(db["approvals"].count_documents, {}) == 0
+        assert set(register.KNOWN) == set(content.current.register.links)
+
+    def test_a_question_with_the_new_name(self, panel):
+        """They are from the same town. A yes is enough, and a no leads to the other answers."""
+        page = "/admin/lag/lindo-ff"
+        panel.post(page, data=form_on(panel.get(page)) | {"town": "Norrköping"})
+        title = "Heter IF Sylvia numera Lindö FF?"
+        start, questions = panel.get("/admin"), panel.get("/admin/godkann")
+        assert f"{title} Laget är nytt 2026 och kommer från samma ort. Ja, samma lag Nej, något annat" in text(start)
+        assert "Lindö FF är nytt 2026 och kommer också från Norrköping." in text(questions)
+        assert 'href="/admin/godkann/lag/if-sylvia">Nej, något annat' in questions.text
+        assert title in text(panel.get(page)) and title in text(panel.get("/admin/lag/if-sylvia"))
+        page = text(panel.get("/admin/godkann/lag/if-sylvia"))
+        assert "Lindö FF Division 2 Södra Svealand, samma ort Karlslunds IF Division 2 Södra Svealand, 94 km bort" in page
+
+        form = {"key": "namn if-sylvia", "back": "/admin"}
+        panel.post("/admin/godkann", data=form | {"answer": "no"})  # Somebody without the link. There is more to say then.
+        assert title in text(panel.get("/admin/godkann"))
+        response = panel.post("/admin/godkann", data=form | {"answer": "yes"})
+        assert (response.url.path, "Klart. IF Sylvia heter Lindö FF från 2026." in text(response)) == ("/admin", True)
+        assert f"{title} Olga Ägare, i dag 05.30 Ja Ångra" in text(panel.get("/admin/godkann?visa=klara"))
+        panel.post("/admin/godkann/angra", data=form_on(panel.get("/admin/godkann?visa=klara")))
+        assert title in text(panel.get("/admin/godkann"))
+
+    def test_a_second_team(self, panel):
+        """That answer can be undone too"""
+        form = {"key": "andralag umea-fc-akademi", "answer": "yes"}
+        assert "Umeå FC Akademi räknas som andralag till Umeå FC." in text(panel.post("/admin/godkann", data=form))
+        assert "Umeå FC Akademi Andralag" in text(panel.get("/admin/lag/umea-fc"))
+        assert "Umeå FC Det här är andralaget" in text(panel.get("/admin/lag/umea-fc-akademi"))
+        panel.post("/admin/godkann/angra", data=form_on(panel.get("/admin/godkann?visa=klara")))
+        assert "Är Umeå FC Akademi andralaget till Umeå FC?" in text(panel.get("/admin/godkann"))
+        assert "second_team_of" not in content.current.facts["umea-fc-akademi"]
+
+    def test_a_name_from_next_season(self, panel, save):
+        where, said = save("aik/nytt-namn", new_name=" AIK  Solna ", new_short_name="Solna", season="2027")
+        assert (where, "Klart. AIK heter AIK Solna från 2027." in said) == ("aik-solna", True)
+        assert ("AIK Solna Från och med 2027. På ryggen: Solna Börjar gälla 2027 AIK Till och med 2026. På ryggen: AIK Används nu"
+                in said)
+        assert self.names(panel, "aik") == [("AIK", "AIK"), ("AIK", "AIK")]
+        assert "/lag/aik-solna Används nu /lag/aik Skickas vidare" in said
+        assert "AIK heter AIK Solna från 2027" in text(panel.get("/admin/logg"))
+        assert "Inget var ändrat." in text(panel.post("/admin/lag/aik", data=form_on(panel.get("/admin/lag/aik"))))
+
+    def test_a_name_from_this_season(self, panel, save):
+        assert save("aik/nytt-namn", new_name="AIK Solna", season="2026")[0] == "aik-solna"
+        assert self.names(panel, "aik") == [("AIK Solna", "Solna"), ("AIK", "AIK")]
+
+    @pytest.mark.parametrize("team_id, name, season, problem", [
+        ("aik", " ", "2027", "Skriv det nya namnet."), ("aik", "AIK/Solna", "2027", "Skriv det nya namnet."),
+        ("aik", "Aik", "2027", "Aik är bara en annan stavning."),
+        ("aik", "AIK Solna", "2025", "Välj från vilken säsong"), ("aik", "AIK Solna", "", "Välj från vilken säsong"),
+        ("umea-ff", "Umeå", "2026", "Välj från vilken säsong"),  # It has had this one since then
+        ("aik", "Gais", "2027", "AIK och Gais finns båda i tabellen för 2026, så de är två lag."),
+        ("if-sylvia", "Team TG", "2026", "finns båda i tabellen för 2025"),
+        ("karlslunds-if", "Ariana FC", "2027", "finns båda i tabellen för 2026"),
+        ("if-sylvia", "Umeå FF", "2027", "finns båda i tabellen för 2025"),
+    ])
+    def test_a_new_name_that_is_not_right(self, save, team_id, name, season, problem):
+        where, said = save(f"{team_id}/nytt-namn", new_name=name, season=season)
+        assert (where, problem in said, set(content.current.register.links)) == (team_id, True, set(register.KNOWN)), said
+
+    def test_somebody_has_said_something_else_already(self, answer, save):
+        answer(what="borta")
+        assert "Du har redan sagt vad som hände med laget inför 2026." in save("if-sylvia/nytt-namn", new_name="Sylvia", season="2026")[1]
+
+    def test_the_old_name(self, panel, save):
+        """What it was, and when it ended"""
+        path, form = "umea-ff/gammalt-namn", {"link": "team-tg-2026", "old_name": "Team TG", "old_short_name": "Team TG", "until": "2025"}
+        for wrong, problem in (({"link": "aik-2026"}, "Namnet är redan borttaget."), ({"old_name": " "}, "Skriv vad laget hette."),
+                               ({"until": "1999"}, "Välj den sista säsongen med det gamla namnet."), ({}, "Inget var ändrat.")):
+            assert problem in save(path, **form | wrong)[1]
+        assert "Klart. Umeå FF hette Team TG FF till och med 2025." in save(path, **form | {"old_name": "Team TG FF", "old_short_name": "TG"})[1]
+        assert self.names(panel, "umea-ff") == [("Umeå FF", "Umeå FF"), ("Team TG FF", "TG")]
+        save(path, **form | {"until": "2026"})
+        assert self.names(panel, "umea-ff") == [("Team TG", "Team TG"), ("Team TG", "Team TG")]
+        assert content.current.club_id("umea-ff") == "c00153"
+
+    def test_it_was_never_the_same_club(self, panel, save):
+        """Also when the site has known it from the beginning. Then there is something to ask about."""
+        where, said = save("umea-ff/gammalt-namn/ta-bort", link="team-tg-2026")
+        assert (where, "Klart. Team TG och Umeå FF är två olika lag." in said) == ("umea-ff", True)
+        assert "Vart tog Team TG vägen?" in text(panel.get("/admin/godkann"))
+        assert panel.get("/api/teams/team-tg").json()["team"]["team_name"] == "Team TG"
+        assert "Namnet är redan borttaget." in save("umea-ff/gammalt-namn/ta-bort", link="team-tg-2026")[1]
+        form = {"what": "namn", "other": "umea-ff"}
+        assert "Klart. Team TG heter Umeå FF från 2026." in text(panel.post("/admin/godkann/lag/team-tg", data=form))
+        assert self.names(panel, "umea-ff") == [("Umeå FF", "Umeå FF"), ("Team TG", "Team TG")]
+
+    def test_a_new_name_that_was_wrong(self, save):
+        """It has not been in any table yet, so there is only one team left"""
+        save("aik/nytt-namn", new_name="AIK Solna", season="2027")
+        where, said = save("aik-solna/gammalt-namn/ta-bort", link="aik-2027")
+        assert (where, "Klart. Laget heter AIK." in said, set(content.current.register.links)) == ("aik", True, set(register.KNOWN))
+
+    def test_find_it_by_a_name_that_begins_next_season(self, panel, answer, save):
+        save("aik/nytt-namn", new_name="Solna Fotboll", season="2027")
+        assert panel.get("/admin/lag?q=solna+fotboll").url.path == "/admin/lag/solna-fotboll"
+        found = panel.get("/api/search-teams?q=solna fotboll").json()["results"]
+        assert [(team["team_name"], "former" in team) for team in found] == [("AIK", False)]
+        assert "IF Sylvia har gått ihop med Solna Fotboll." in answer(what="ihop", another="Solna Fotboll")[1]
+
+    def test_what_belongs_to_a_name_that_was_wrong(self, panel, answer, save):
+        """It belongs to the club, and not to the name"""
+        save("aik/nytt-namn", new_name="Solna Fotboll", season="2027")
+        answer(what="ihop", other="solna-fotboll", followers="true")
+        save("solna-fotboll/hor-ihop", other="gais", how="second")
+        save("solna-fotboll/gammalt-namn/ta-bort", link="aik-2027")
+        assert "Gick ihop med AIK inför 2026" in text(panel.get("/admin/lag?visa=borta"))
+        assert "Andralag till AIK" in text(panel.get("/admin/lag?visa=alla&hela=true"))
+        assert panel.get("/api/seasons").json()["moved"]["if-sylvia"] == "aik"
+
+    def test_what_belongs_to_a_spelling(self, panel, answer, save):
+        """Lindö FF turns out to be another way to write a team from last year"""
+        answer(what="ihop", other="lindo-ff", followers="true")
+        save("lindo-ff/hor-ihop", other="gais", how="second")
+        gone = next(team["team_id"] for team in content.get_entries("teams", PLAYED_SEASON - 1)
+                    if team["team_id"] not in content.current.seasons[PLAYED_SEASON]["ids"].values() and team["team_id"] != "if-sylvia")
+        save(f"{gone}/namn", spelling="Lindö FF")
+        assert panel.get("/api/seasons").json()["moved"]["if-sylvia"] == gone
+        assert content.current.facts["gais"]["second_team_of"] == gone
+        assert panel.get("/admin/lag?visa=borta").status_code == 200
+
+    def test_a_second_team_with_a_new_name(self, panel, save):
+        save("aik/hor-ihop", other="gais", how="second")
+        save("gais/nytt-namn", new_name="AIK Ungdom", season="2027")
+        paths = re.findall(r'name="path" value="(.*?)"', panel.get("/admin/lag/aik").text)
+        assert paths == ["facts.aik-ungdom.second_team_of"]
+        assert "hör inte längre ihop" in save("aik/hor-ihop/ta-bort", path=paths[0])[1]
+        assert 'name="path"' not in panel.get("/admin/lag/aik").text
+
+    def test_it_can_only_go_into_one_club(self, panel, answer, save):
+        answer(what="ihop", other="lindo-ff")
+        problem = "IF Sylvia har redan gått ihop med Lindö FF, inför 2026. Ta bort det först."
+        assert problem in answer(what="ihop", other="ifk-norrkoping", season="2027")[1]
+        assert problem in save("if-sylvia/nytt-namn", new_name="Sylvia", season="2027")[1]
+        assert "IF Sylvia Gick in i klubben inför 2026" in text(panel.get("/admin/lag/lindo-ff"))
+
+    def test_put_two_teams_together(self, panel, save):
+        assert "Klart. Gais är andralag till AIK." in save("aik/hor-ihop", other="gais", how="second")[1]
+        assert content.is_same_club({"team_id": "aik"}, {"team_id": "gais"})
+        assert "AIK är andralag till Gais. Ta bort det först." not in save("aik/hor-ihop", other="gais", how="second")[1]
+        assert "Gais är andralag till AIK. Ta bort det först." in save("aik/hor-ihop", other="gais", how="first")[1]
+        path = re.search(r'name="path" value="(.*?)"', panel.get("/admin/lag/aik").text)[1]
+        assert "Klart. AIK och Gais hör inte längre ihop." in save("aik/hor-ihop/ta-bort", path=path)[1]
+        assert "Det är redan borttaget." in save("aik/hor-ihop/ta-bort", path=path)[1]
+        assert "Klart. AIK är andralag till Gais." in save("aik/hor-ihop", other="gais", how="first")[1]
+        for form in ({"other": "aik", "how": "second"}, {"other": "x", "how": "second"}):
+            assert "Välj det andra laget." in save("aik/hor-ihop", **form)[1]
+        assert "Välj hur lagen hör ihop." in save("aik/hor-ihop", other="gais", how="x")[1]
+
+    @pytest.mark.parametrize("one, other", [("if-sylvia", "lindo-ff"), ("lindo-ff", "if-sylvia")])
+    def test_two_clubs_that_have_become_one(self, panel, one, other):
+        """It does not matter on which page somebody says so. There is more to choose on the next one."""
+        response = panel.post(f"/admin/lag/{one}/hor-ihop", data={"other": other, "how": "merged"})
+        assert str(response.url).endswith("/admin/godkann/lag/if-sylvia?vad=ihop&lag=lindo-ff")
+        form = form_on(response)
+        assert (form["what"], form["other"], form["followers"], "years" in form) == ("ihop", "lindo-ff", "true", False)
+        panel.post("/admin/godkann/lag/if-sylvia", data=form)
+        path = re.search(r'name="path" value="(.*?)"', panel.get(f"/admin/lag/{one}").text)[1]
+        assert "hör inte längre ihop" in text(panel.post(f"/admin/lag/{one}/hor-ihop/ta-bort", data={"path": path}))
+        assert self.QUESTION in text(panel.get("/admin/godkann"))
+
+    def test_two_teams_that_both_play(self, save):
+        said = save("aik/hor-ihop", other="gais", how="merged")[1]
+        assert "AIK och Gais finns båda i tabellerna för 2026, så de är två lag." in said
+
+    def test_a_spelling_that_is_another_club(self, answer, save):
+        answer(what="ihop", other="lindo-ff")
+        save("orebro-sk/namn", spelling="ÖSK")
+        for spelling, problem in (("Team TG", "Team TG är ett namn som Umeå FF har haft."),
+                                  ("Umeå FF", "Umeå FF är ett eget lag i tabellen för 2026."),
+                                  ("IF Sylvia", "IF Sylvia är ett eget lag i tabellen för 2025."),
+                                  ("ÖSK", "ÖSK räknas redan som Örebro SK. Ta bort det där först.")):
+            assert problem in save("aik/namn", spelling=spelling)[1]
+        assert "IF Sylvia är en egen klubb, som gick ihop med Lindö FF." in save("lindo-ff/namn", spelling="IF Sylvia")[1]
+        assert "Team TG är ett namn som laget har haft. Det känns igen ändå." in save("umea-ff/namn", spelling="Team TG")[1]
+
+    def test_the_lists(self, panel):
+        page = text(panel.get("/admin/lag?visa=bytt"))
+        assert "Spelade 2026 148 Borta 2026 16 Har bytt namn 3 Nya 2026 16" in page
+        assert "Umeå FF Hette Team TG till och med 2025" in page
+        assert "IF Sylvia Division 2 Södra Svealand 2025" in text(panel.get("/admin/lag?visa=borta"))
+        assert "Lindö FF" in text(panel.get("/admin/lag?visa=nya"))
+        assert "Umeå FF" not in text(panel.get("/admin/lag?visa=nya"))
+
+    def test_find_it_by_an_old_name(self, panel):
+        for address in ("/admin/lag?q=team+tg", "/admin/lag?q=TEAM+TG", "/admin/lag/team-tg"):
+            assert panel.get(address).url.path == "/admin/lag/umea-ff"
+        assert panel.get("/admin/lag?q=sylvia").url.path == "/admin/lag/if-sylvia"
+        assert panel.get("/admin/lag/x").status_code == 404
+
+    def test_how_the_teams_were_recognised(self, panel, call, db):
+        assert "148 av 148 lag är igenkända" in text(panel.get("/admin/kallor"))
+        assert "148 samma namn" in text(panel.get("/admin/kallor/lag")) or "samma namn 148" in text(panel.get("/admin/kallor/lag"))
+        call(automation.remember_names, db, {"AIK Fotboll": "AIK", "Sylvia IF": "IF Sylvia"})
+        page = text(panel.get("/admin/kallor/lag"))
+        assert "samma namn 147 samma siffror 1 okända 0" in page and "AIK I källan: AIK Fotboll" in page
+        assert "AIK Fotboll Kändes igen på siffrorna Ta bort" in text(panel.get("/admin/lag/aik"))
+        assert "AIK Fotboll räknas som AIK, som hade samma siffror" in text(panel.get("/admin/logg"))
 
 
 # --- Results that somebody writes ---

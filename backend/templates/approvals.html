@@ -1,13 +1,13 @@
 {% extends "page.html" %}
-{% from "macros.html" import status, shirt, answer %}
+{% from "macros.html" import icon, status, shirt, answer %}
 {% block main %}
 <p class="lead">Automatiken frågar när något ser konstigt ut eller ska skickas ut. Tills du har svarat ändras inget på sajten.</p>
-<div class="tabs" role="group" aria-label="Visa"><a href="/admin/godkann"{% if not done %} aria-current="page"{% endif %}>Väntar{% if questions %} {{ questions|length }}{% endif %}</a><a href="/admin/godkann?visa=klara"{% if done %} aria-current="page"{% endif %}>Klara</a></div>
+<div class="tabs" role="group" aria-label="Visa"><a href="/admin/godkann"{% if not done %} aria-current="page"{% endif %}>Väntar{% if questions %} {{ questions|length }}{% endif %}</a><a href="/admin/godkann?visa=klara"{% if done %} aria-current="page"{% endif %}>Klara{% if number_done %} {{ number_done }}{% endif %}</a></div>
 {% if done %}
 {% if answers %}
 <ul class="rows">
   {% for each in answers %}
-  <li class="row"><span class="text"><b>{{ each.title }}</b><small>{{ each.decided_by }}, {{ each.decided_at|when }}</small></span>{{ status(("Ja", "ok", "check") if each.status == "yes" else ("Nej", "", "close")) }}</li>
+  <li class="row"><span class="text"><b>{{ each.title }}</b><small>{% if each.get("text") %}{{ each.text }} {% endif %}{{ each.decided_by }}, {{ each.decided_at|when }}</small></span>{{ status((each.get("label") or "Ja", "ok", "check") if each.status == "yes" else ("Nej", "", "close")) }}{% if each.can_undo %}<form method="post" action="/admin/godkann/angra"><input type="hidden" name="approval_id" value="{{ each._id }}"><button class="link">Ångra<span class="spoken"> svaret på {{ each.title }}</span></button></form>{% endif %}</li>
   {% endfor %}
 </ul>
 {% else %}
@@ -19,7 +19,7 @@
   {% if question.item %}
   <div class="picture"><img class="post-picture" src="{{ question.item.picture("small") }}" alt="{{ question.item.description }}" width="540" height="675"></div>
   {% elif question.pair %}
-  <div class="two-shirts">{% for team in question.pair %}<img src="/api/shirts/large/{{ team.shirt }}" alt="Tröjan för {{ team.team_name }}, nummer {{ team.rank }}" width="900" height="946">{% endfor %}</div>
+  <div class="two-shirts">{% for team in question.pair %}<img src="/api/shirts/large/{{ team.shirt }}" alt="Tröjan för {{ team.team_name }}, nummer {{ team.rank }}" width="900" height="946">{% endfor %}{% if question.pair|length == 1 %}<img src="/shirts/missing.webp" alt="En vit tröja med ett frågetecken" width="900" height="946">{% endif %}{% for year in question.years %}<p>{{ year }}</p>{% endfor %}</div>
   {% elif question.teams %}
   <ul class="matches">
     {% for team in question.teams %}<li{% if team.is_odd %} class="odd"{% endif %}>{{ shirt(team.shirt) }}<span>{{ team.name }}</span><span>{{ team.note }}</span></li>{% endfor %}
@@ -32,7 +32,7 @@
     <h2>{{ question.title }}</h2>
     {% if not question.why %}{% for paragraph in question.item.text.split("\n\n") %}<p class="why lines">{{ paragraph }}</p>{% endfor %}
     {% elif question.why is string %}<p class="why">Därför frågar jag: {{ question.why }}</p>
-    {% else %}<p class="why">Därför frågar jag:</p><ul class="why">{% for reason in question.why %}<li>{{ reason }}</li>{% endfor %}</ul>{% endif %}
+    {% else %}<p class="why">Därför frågar jag:</p><ul class="why{% if question.pair %} ticks{% endif %}">{% for reason in question.why %}<li>{% if question.pair %}{{ icon("check", 2.6) }}{% endif %}{{ reason }}</li>{% endfor %}</ul>{% endif %}
     {% if question.hint %}<p class="why muted">{{ question.hint }}</p>{% endif %}
     {{ answer(question, "/admin/godkann") }}
   </div>

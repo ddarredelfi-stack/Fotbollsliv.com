@@ -16,6 +16,9 @@ function make(tag, attributes = {}, ...children) {
 const plain = (text) => text.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "").trim().split(/\s+/).join(" ");
 const shirtPicture = (address) => make("img", { class: "mini", src: `/api/shirts/row/${address}`, alt: "" });
 
+const chip = $(".chips [aria-current]");
+if (chip) chip.parentElement.scrollLeft = chip.offsetLeft - 20;  // It can be outside of the screen on a phone
+
 // --- On every page ---
 
 document.addEventListener("submit", (event) => {
@@ -86,11 +89,12 @@ $$("input[type=file]").forEach((field) => field.addEventListener("change", () =>
 
 // --- Search for a team ---
 
+// It opens the page of the team, unless something else on the page wants to know which one it was
 $$("input[data-teams]").forEach((field) => {
   const teams = JSON.parse($(`#${field.dataset.teams}`).textContent);
-  const form = field.form, list = make("ul", { id: "forslag", role: "listbox", "aria-label": "Lag", hidden: "" });
+  const box = field.closest(".search"), list = make("ul", { id: "forslag", role: "listbox", "aria-label": "Lag", hidden: "" });
   let found = [], chosen = -1;
-  form.append(list);
+  box.append(list);
   Object.entries({ role: "combobox", "aria-expanded": "false", "aria-controls": "forslag", "aria-autocomplete": "list" })
     .forEach(([name, value]) => field.setAttribute(name, value));
 
@@ -100,17 +104,23 @@ $$("input[data-teams]").forEach((field) => {
     return wanted.length < 2 ? [] : teams.filter(([, , , , words]) => words.includes(wanted))
       .sort((one, other) => place(one) - place(other)).slice(0, 7);
   };
-  const open = ([id]) => { window.location.href = `/admin/lag/${id}`; };
+  const open = (team) => {
+    const isFree = field.dispatchEvent(new CustomEvent("choose", { detail: team, cancelable: true }));
+    if (isFree) window.location.href = `/admin/lag/${team[0]}`;
+    else { found = []; chosen = -1; close(); }
+  };
   const show = () => {
+    const wanted = plain(field.value);
     list.replaceChildren(...found.map((team, i) => {
-      const [, name, series, shirt] = team;
+      const [, name, series, shirt, , former] = team;
+      const old = !plain(name).includes(wanted) && former.find((each) => plain(each).includes(wanted));
       const option = make("li", { id: `forslag-${i}`, role: "option", "aria-selected": String(i === chosen) },
-        shirtPicture(shirt), make("b", {}, name), make("small", {}, series));
+        shirtPicture(shirt), make("b", {}, name), make("small", {}, old ? `Hette ${old}` : series));
       option.addEventListener("mousedown", (event) => { event.preventDefault(); open(team); });
       return option;
     }));
     if (!found.length && plain(field.value).length > 1) {
-      list.append(make("li", { class: "none" }, "Inget lag i tabellen heter så."));
+      list.append(make("li", { class: "none" }, "Inget lag heter eller har hetat så."));
     }
     list.hidden = !list.children.length;
     field.setAttribute("aria-expanded", String(!list.hidden));
@@ -123,17 +133,53 @@ $$("input[data-teams]").forEach((field) => {
   field.addEventListener("blur", close);
   field.addEventListener("keydown", (event) => {
     if (event.key === "Escape") { found = []; chosen = -1; close(); }
+    if (event.key === "Enter" && box !== field.form) {  // The rest of the form is not ready to be sent
+      event.preventDefault();
+      if (found.length) open(found[Math.max(chosen, 0)]);
+    }
     if (!["ArrowDown", "ArrowUp"].includes(event.key) || !found.length) return;
     event.preventDefault();
     chosen = (chosen + (event.key === "ArrowDown" ? 1 : -1) + found.length) % found.length;
     show();
   });
-  form.addEventListener("submit", (event) => {
+  box.addEventListener("submit", (event) => {
     if (!found.length) return;
     event.preventDefault();
     open(found[Math.max(chosen, 0)]);
   });
 });
+
+// --- What has happened to a team that is gone ---
+
+const missing = $("#vart");
+if (missing) {
+  const picks = $("#lagval"), words = missing.elements.another, save = $(".save-bar .button", missing);
+  const followers = $("[data-other]", missing), help = $("small", followers.closest(".choice")), before = help.textContent;
+  const show = () => {
+    const what = $("[name=what]:checked", missing)?.value, team = $("[name=other]:checked", missing)?.closest(".pick");
+    save.disabled = !what || (what !== "borta" && !team && !words.value.trim());
+    help.textContent = team && !words.value.trim() ? followers.dataset.other.replace("{lag}", $("b", team).textContent) : before;
+  };
+  words.addEventListener("choose", (event) => {
+    event.preventDefault();
+    const [id, name, series, shirt] = event.detail;
+    if (!$(`[value="${id}"]`, picks)) {
+      picks.append(make("label", { class: "pick team" }, make("input", { type: "radio", name: "other", value: id }),
+        shirtPicture(shirt), make("span", {}, make("b", {}, name), make("small", {}, series))));
+    }
+    const choice = $(`[value="${id}"]`, picks);
+    choice.checked = true;
+    words.value = "";
+    show();
+    choice.focus();
+  });
+  words.addEventListener("input", show);
+  missing.addEventListener("change", (event) => {
+    if (event.target.name === "other") words.value = "";  // What was written would count, and not this
+    show();
+  });
+  show();
+}
 
 // --- The table of a season ---
 
@@ -193,7 +239,7 @@ function wallBehind({ body, second, collar }) {
 
 // --- The shirt of a team ---
 
-const workshop = $(".workshop");
+const workshop = $("#laget");
 if (workshop) {
   const picture = $(".cloth", workshop), wall = $(".wall", workshop), fields = workshop.elements;
   const { shirt: saved, number, name } = picture.dataset;

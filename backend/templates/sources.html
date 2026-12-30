@@ -7,7 +7,7 @@
     <ol class="chain">
       <li><div><b>Everysport</b> {{ status(("Inte kopplad än", "warn", "clock")) }}<p>Alla serier och skytteligor. Väntar på pris och avtal.</p></div></li>
       <li><div><b>Highlightly</b> {{ status(("Inte kopplad än", "warn", "clock")) }}<p>Allsvenskan och Superettan säkert. Ettan och division 2 ska provas. Gratis upp till 100 frågor om dagen.</p></div></li>
-      <li><div><b>Wikipedia</b> {{ status(("Används för %s"|format(last_season), "ok", "check") if is_on else ("Avstängd", "", "pause")) }}<p>Härifrån kom säsongen {{ last_season }}. Från {{ last_season + 1 }} hämtas inga resultat här.</p></div></li>
+      <li><div><b>Wikipedia</b> {{ status(("Används för %s"|format(last_season), "ok", "check") if is_on else ("Avstängd", "", "pause")) }}<p>Härifrån kom säsongen {{ last_season }}. Från {{ last_season + 1 }} hämtas inga resultat här.</p><a class="link" href="/admin/kallor/lag">{{ total - unknown }} av {{ total }} lag är igenkända</a></div></li>
       <li><div><b>Du själv</b> {{ status(("Klar att använda", "ok", "check")) }}<p>Skriv in ett resultat när ingen källa har det.</p></div></li>
       <li><div><b>Senaste godkända tabellen</b> {{ status(("Kontrollerad %s"|format(checked|when), "ok", "check") if checked else ("Sparad", "ok", "check")) }}<p>Sajten visar den tills nya siffror är godkända.</p></div></li>
     </ol>

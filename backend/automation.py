@@ -9,6 +9,7 @@ import json
 import logging
 import secrets
 import time
+from collections import defaultdict
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from typing import Awaitable, Callable, Dict, List, Optional
@@ -19,11 +20,12 @@ from fastapi import APIRouter, Depends, Header, HTTPException
 import content
 import import_season
 import news
+import recognize
 import social_queue
 from config import CRON_SECRET, STOCKHOLM
 from database import find_db, log_change, now_utc
 from notifications import PushError, send_push_notifications
-from swedish import MONTHS, next_time, number
+from swedish import MONTHS, capital, in_words, next_time, number
 
 logger = logging.getLogger(__name__)
 
@@ -37,6 +39,7 @@ RETRIES = 3
 KEEP_VERSIONS = 10  # Of each season
 KEEP_BACKUPS = 7
 FEW = 3  # Matches. In a team or a division that is new, nobody has played more than this.
+NUMBERS = ("division", "league_group", "wins", "draws", "losses", "goals_for", "goals_against")  # Of a team
 
 
 class JobError(Exception):
@@ -122,8 +125,9 @@ async def save_season(db, results: dict, by: str, what: str):
 
 async def publish_season(db, results: dict, by: str, what: str):
     """Show these results, and keep the old ones so that it can be undone. "what" is for the list of changes."""
-    season = results["season"]
-    if season in content.current.results:
+    season, known, compared = results["season"], content.current.ids, recognize.compared_season()
+    is_new = season not in content.current.results
+    if not is_new:
         old = content.current.results[season]
         await db["season_versions"].insert_one({
             "_id": secrets.token_hex(8), "season": season, "results": only_results(old), "replaced_at": now_utc(),
@@ -133,7 +137,14 @@ async def publish_season(db, results: dict, by: str, what: str):
         too_many = [version["_id"] for version in (await versions.to_list())[KEEP_VERSIONS:]]
         await db["season_versions"].delete_many({"_id": {"$in": too_many}})
     await save_season(db, results, by, what)
-    await log_change(db, by, f"Tabellerna för {season}: {what}")
+    if is_new:
+        teams = content.get_entries("teams", season)
+        found = sum(team["team_id"] in known for team in teams)
+        what = f"Säsongen {season} är upplagd. {found} av {len(teams)} lag kändes igen på namnet."
+    await log_change(db, by, what if is_new else f"Tabellerna för {season}: {what}")
+    if compared != season and recognize.compared_season() == season and (gone := recognize.gone_teams(season)[0]):
+        out = f"{capital(in_words(len(gone), 'ett'))} lag åkte ur {gone[0]['division'].lower()}."
+        await log_change(db, "Automatiken", f"{out} {'Lagets sida' if len(gone) == 1 else 'Deras sidor'} ligger kvar.")
 
 
 # --- The tables ---
@@ -211,15 +222,47 @@ def names_of_spellings() -> Dict[str, str]:
     return {each["spelling"]: each["name"] for each in content.current.settings.get("spellings", [])}
 
 
-def correct(results: dict) -> dict:
-    """The sources do not always write a team in the same way. Here they get the name that somebody has chosen."""
-    ours = names_of_spellings()
+def change_names(results: dict, names: Dict[str, str]) -> dict:
     return {
         **results,
-        "teams": [{**team, "team_name": ours.get(team["team_name"], team["team_name"])} for team in results["teams"]],
-        "scorers": [{**player, "team_name": "/".join(ours.get(name, name) for name in player["team_name"].split("/"))}
+        "teams": [{**team, "team_name": names.get(team["team_name"], team["team_name"])} for team in results["teams"]],
+        "scorers": [{**player, "team_name": "/".join(names.get(name, name) for name in player["team_name"].split("/"))}
                     for player in results["scorers"]],
     }
+
+
+def correct(results: dict, old: Optional[dict] = None) -> dict:
+    """The sources do not always write a team in the same way. Here they get the name that somebody has chosen. A club that
+    is called by another one of its names than in the old results for the season keeps the one that it had there."""
+    results = change_names(results, names_of_spellings())
+    before, after = by_name(old), by_name(results)
+    gone = {content.make_team_id(name): name for name in before if name not in after}
+    added = {name: content.make_team_id(name) for name in after if name not in before}
+    return change_names(results, {name: gone[club] for name, club in added.items() if club in gone})
+
+
+def recognise(old: Optional[dict], new: dict) -> Dict[str, str]:
+    """The names that the source has begun to write in another way, and what they were before. One name is gone and another
+    one is new, in the same series and with exactly the same numbers. After a few matches that is no coincidence."""
+    before, after = by_name(old), by_name(new)
+    same = defaultdict(lambda: ([], []))
+    for team in [*before.values(), *after.values()]:
+        name = team["team_name"]
+        if played(team) > FEW and (name in before) != (name in after):
+            same[tuple(team[key] for key in NUMBERS)][name in after].append(name)
+    return {
+        added[0]: gone[0] for gone, added in same.values() if len(gone) == len(added) == 1
+        and content.make_team_id(added[0]) not in content.current.ids
+    }
+
+
+async def remember_names(db, found: Dict[str, str]):
+    """The next time the source writes them like that, we know who they are"""
+    spellings = [{"spelling": spelling, "name": name, "by_numbers": True} for spelling, name in found.items()]
+    await db["settings"].update_one({"_id": "site"}, {"$push": {"spellings": {"$each": spellings}}}, upsert=True)
+    await content.content_changed(db)
+    for spelling, name in found.items():
+        await log_change(db, "Automatiken", f"{spelling} räknas som {name}, som hade samma siffror")
 
 
 async def move_followers(db, old_id: str, new_id: str):
@@ -237,6 +280,15 @@ def seasons_with_both(one: str, other: str) -> List[int]:
     return [season for season, results in content.current.results.items() if {one, other} <= set(by_name(results))]
 
 
+def point_at(old_id: str, new_id: str) -> dict:
+    """What to change where somebody has said that another team belongs to the one with the old id"""
+    settings = content.current.settings
+    links = {f"links.{key}.new": new_id for key, link in settings.get("links", {}).items()
+             if link and link["kind"] == "merged" and link["new"] == old_id}
+    return links | {f"facts.{team_id}.second_team_of": new_id for team_id, facts in settings.get("facts", {}).items()
+                    if facts.get("second_team_of") == old_id and team_id not in (old_id, new_id)}
+
+
 async def same_team(db, spelling: str, name: str, by: str):
     """"spelling" is another way to write "name". It is changed in every season, and the next time the tables are
     fetched. Both are names in the results. What the team is called on the site is one of the facts about it."""
@@ -247,6 +299,7 @@ async def same_team(db, spelling: str, name: str, by: str):
     changes = {"$set": {"spellings": [*others, {"spelling": spelling, "name": name}]}}
     if old_id != new_id:
         changes["$unset"] = {f"facts.{old_id}": ""}
+        changes["$set"] |= point_at(old_id, new_id)
     await db["settings"].update_one({"_id": "site"}, changes, upsert=True)
     await content.content_changed(db)
     for season, results in sorted(content.current.results.items()):
@@ -268,7 +321,7 @@ async def add_result(db, day: date, home: str, away: str, home_goals: int, away_
     goals = {home: (home_goals, away_goals), away: (away_goals, home_goals)}
 
     def after(team: dict) -> dict:
-        team_id = content.make_team_id(team["team_name"])
+        team_id = content.current.seasons[day.year]["ids"][team["team_name"]]
         if team_id not in goals:
             return team
         scored, conceded = goals[team_id]
@@ -289,6 +342,19 @@ def has_source(season: int) -> bool:
 
 
 async def update_tables(db, state: dict) -> Result:
+    """The teams are looked at too, also when there is a division that cannot be read, or no source at all"""
+    try:
+        result, problem = await fetch_tables(db, state), None
+    except JobError as e:
+        result, problem = None, e
+    await recognize.look_up(db)
+    await recognize.give_club_ids(db)
+    if problem:
+        raise problem
+    return result
+
+
+async def fetch_tables(db, state: dict) -> Result:
     season = now_utc().astimezone(STOCKHOLM).year
     if not has_source(season):
         return Result(f"Ingen källa är kopplad för säsongen {season}. Tabellen för {content.default_season()} visas.")
@@ -325,9 +391,11 @@ async def update_tables(db, state: dict) -> Result:
     if not divisions:
         raise JobError(" ".join([f"Säsongen {season} går inte att läsa.", *problems]))
 
-    counties = import_season.known_counties([content.current.results[year] for year in sorted(content.current.results)])
-    counties |= {spelling: counties.get(name, "") for spelling, name in names_of_spellings().items()}
-    new = correct(import_season.build_season(season, divisions, counties))
+    new = correct(import_season.build_season(season, divisions), old)
+    if found := recognise(old, new):
+        await remember_names(db, found)
+        new = correct(new)
+    import_season.add_counties(new, [content.current.results[year] for year in sorted(content.current.results)])
     result = await save_tables(db, old, new, state["ask"])
     if problems:
         raise JobError(" ".join(["De här serierna går inte att läsa just nu, så de gamla siffrorna ligger kvar.",

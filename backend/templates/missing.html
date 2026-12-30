@@ -1,0 +1,42 @@
+{% extends "page.html" %}
+{% from "macros.html" import icon, shirt, choice, large_shirt %}
+{% set name = team.team_name %}
+{% block main %}
+<p class="lead">{{ lead }}</p>
+<form class="workshop" id="vart" method="post" action="/admin/godkann/lag/{{ team.team_id }}">
+  <div class="wall small" data-wall="{{ team.wall }}" data-on-wall="{{ team.wall_text }}">{{ large_shirt(team) }}</div>
+  <div>
+    <h2 id="vad">Vad har hänt med laget?</h2>
+    <div class="picks" role="radiogroup" aria-labelledby="vad">
+      {% for value, text, help in [
+        ("namn", "Det har bytt namn", "Samma klubb. Historiken, följarna och de gamla länkarna följer med."),
+        ("ihop", "Det har gått ihop med ett annat lag", "Åren som %s ligger kvar på lagets egen sida."|format(name)),
+        ("borta", "Det spelar inte i de här serierna", "Sidan ligger kvar. Kommer laget tillbaka fortsätter historiken."),
+      ] %}
+      <label class="pick"><input type="radio" name="what" value="{{ value }}"{% if value == what %} checked{% endif %} required><span><b>{{ text }}</b><small>{{ help }}</small></span></label>
+      {% endfor %}
+    </div>
+    <div class="which">
+      <h2 id="vilket"><span class="if-name">Vad heter laget nu?</span><span class="if-merged">Vilket lag gick det ihop med?</span></h2>
+      {% if new %}<p class="help">De nya lagen i {{ tables }}{% if new|selectattr("away")|list %}, det närmaste först{% endif %}.</p>{% endif %}
+      <div class="picks" role="radiogroup" aria-labelledby="vilket" id="lagval">
+        {% for each in picks %}
+        <label class="pick team"><input type="radio" name="other" value="{{ each.team_id }}"{% if each.team_id == other %} checked{% endif %}>{{ shirt(each.shirt) }}<span><b>{{ each.team_name }}</b><small>{{ each.series }}{% if each.away %}, {{ each.away }}{% endif %}</small></span></label>
+        {% endfor %}
+      </div>
+      <label class="field" for="annat-lag">Ett annat lag</label>
+      <div class="search"><div class="search-field">{{ icon("search") }}<input type="search" id="annat-lag" name="another" placeholder="Skriv lag eller ort" autocomplete="off" data-teams="lagen"></div></div>
+      {% if seasons|length > 1 %}
+      <label class="field">Från och med<select name="season">{% for season in seasons %}<option value="{{ season }}">Säsongen {{ season }}</option>{% endfor %}</select></label>
+      {% endif %}
+    </div>
+    <div class="if-merged">
+      <h2>Det som följer med</h2>
+      {{ choice("Flytta följarna", "followers", true, "Den som följer %s följer det nya laget i stället."|format(name), **{"data-other": "Den som följer %s följer {lag} i stället."|format(name)}) }}
+      {{ choice("Visa åren hos det nya laget", "years", false, "Annars finns de bara på sidan för %s."|format(name)) }}
+    </div>
+    <div class="save-bar"><button class="button" data-busy="Sparar…">Spara</button><a class="button light" href="{{ back[1] }}">Avbryt</a></div>
+  </div>
+</form>
+<script type="application/json" id="lagen">{{ everybody|tojson }}</script>
+{% endblock %}

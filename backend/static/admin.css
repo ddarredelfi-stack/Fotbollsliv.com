@@ -328,8 +328,7 @@ a.row:hover b, .row a:hover b { text-decoration: underline; }
 .patterns input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
 .save-bar { position: sticky; bottom: 72px; z-index: 5; margin: 26px calc(var(--edge) * -1) 0; padding: 12px var(--edge); background: rgba(255, 255, 255, .94); border-top: 1px solid var(--line); display: flex; gap: 10px; }
 .save-bar .button { flex: 1; }
-.two { display: grid; gap: 0 18px; }
-.names li { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 52px; border-bottom: 1px solid var(--line); font-weight: 600; }
+.two { display: grid; gap: 0 18px; align-items: start; }
 
 /* A choice with a switch */
 .choice { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 60px; border-bottom: 1px solid var(--line); font-weight: 650; }
@@ -381,10 +380,55 @@ fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
 .empty b { display: block; color: var(--ink); }
 .article .text b { font-weight: 650; }
 
+/* The number of a club, on a woven label like the one in the neck of a shirt */
+.tag { display: inline-flex; align-items: center; height: 30px; padding: 0 13px; background: linear-gradient(#9aa0a8 50%, transparent 50%) 5px 2px / 1.500px 6px repeat-y, linear-gradient(#9aa0a8 50%, transparent 50%) calc(100% - 5px) 2px / 1.500px 6px repeat-y, #fff; color: #14161a; font-family: var(--heading); font-weight: 900; font-size: 17px; letter-spacing: .02em; line-height: 1; border-radius: 2px; box-shadow: 0 0 0 1px rgba(20, 22, 26, .16), 0 1px 3px rgba(20, 22, 26, .22); white-space: nowrap; }
+.tag small { font-family: var(--text); font-weight: 600; font-size: 13px; letter-spacing: 0; color: #5b616a; margin-right: 7px; }
+.with-tag { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-top: 10px; }
+.with-tag .lead { margin: 0; }
+
+/* Questions about a team: the years under the shirts, and the reasons one by one */
+.two-shirts { flex-wrap: wrap; }
+.two-shirts p { width: 54%; margin-top: 4px; text-align: center; font-weight: 700; font-size: 15px; color: var(--muted); } .two-shirts p + p { margin-left: -8%; }
+.question .ticks { display: grid; gap: 6px; margin-top: 6px; }
+.ticks li { position: relative; padding-left: 26px; } .ticks svg { position: absolute; left: 0; top: .2em; width: 17px; height: 17px; }
+.asks { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 20px; background: var(--ink); color: #fff; border-radius: 20px; padding: 18px 20px; margin-top: 18px; }
+.asks b { display: block; font-weight: 700; font-size: 18px; line-height: 1.25; } .asks p { color: #c3c7cd; margin-top: 3px; }
+
+/* A choice with an explanation, and a choice of a team */
+.picks { display: grid; gap: 10px; margin-top: 16px; }
+.pick { position: relative; display: grid; grid-template-columns: 26px minmax(0, 1fr); gap: 14px; align-items: center; min-height: 68px; padding: 12px 16px; border: 2px solid #7b818a; border-radius: 14px; cursor: pointer; }
+.pick.team { grid-template-columns: 26px 46px minmax(0, 1fr); padding-block: 8px; } .pick .mini { width: 46px; }
+.pick b { display: block; font-weight: 700; line-height: 1.25; } .pick small { display: block; margin-top: 2px; font-size: 14px; color: var(--muted); line-height: 1.4; }
+.pick input { appearance: none; width: 26px; height: 26px; margin: 0; border: 2px solid #7b818a; border-radius: 50%; background: #fff; cursor: pointer; }
+.pick:hover { border-color: var(--ink); }
+.pick:has(:checked) { border-color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); } .pick input:checked { border: 8px solid var(--ink); }
+.pick:has(:focus-visible) { outline: 3px solid var(--ink); outline-offset: 3px; } .pick input:focus-visible { outline: 0; }
+:is(.which, .if-merged):not(span) { margin-top: 36px; }
+.which .search { margin-top: 6px; } .which .search-field { height: 52px; }
+.if-merged .choice:first-of-type { margin-top: 10px; border-top: 1px solid var(--line); }
+#vart:not(:has([value=namn]:checked, [value=ihop]:checked)) .which, #vart:not(:has([value=ihop]:checked)) .if-merged, #vart:not(:has([value=namn]:checked)) .if-name { display: none; }
+
+/* What is only shown when somebody asks for it, on the page of a team */
+summary { cursor: pointer; list-style: none; } summary::-webkit-details-marker { display: none; }
+.box { background: var(--grey2); border-radius: 20px; padding: 6px 20px 20px; margin-top: 16px; }
+.opens { margin-top: 14px; } .rows .box { margin-bottom: 16px; }
+.more-about { margin-top: 36px; border-block: 1px solid var(--line); } .more-about[open] { padding-bottom: 22px; }
+.more-about > summary { display: flex; align-items: center; justify-content: space-between; min-height: 60px; font-weight: 700; } .more-about > summary:hover { text-decoration: underline; }
+.more-about > summary svg { width: 18px; height: 18px; } .more-about[open] > summary svg { transform: rotate(180deg); }
+.more-about .row { min-height: 52px; } .more-about .row:last-child { border-bottom: 0; } .more-about .row b { overflow-wrap: anywhere; } .more-about .buttons + .help { margin-top: 24px; }
+
+.figures.three { grid-template-columns: repeat(3, 1fr); max-width: 620px; }
+.rows.narrow + .buttons { margin-top: 18px; }
+body:has(.save-bar) .notice { bottom: 192px; }  /* Above the button, and not on top of it */
+
 @media (min-width: 640px) and (max-width: 899px) {
   .two { grid-template-columns: 1fr 1fr; }
   .patterns { grid-template-columns: repeat(6, 1fr); }
   .gallery { grid-template-columns: repeat(3, 1fr); }
+}
+@media (max-width: 899px) {
+  .workshop .small.wall { height: 300px; } .workshop .small .shirt { --size: 270px; }
+  .figures.three dd { font-size: 38px; } .figures.three dt { font-size: 14px; line-height: 1.3; }
 }
 @media (min-width: 900px) {
   .jobs .row { grid-template-columns: minmax(0, 1fr) auto auto; } .jobs .right { grid-area: 1 / 2; margin: 0; } .jobs .switch { grid-area: 1 / 3; }
@@ -436,9 +480,11 @@ fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
   .workshop > .wall { margin: 0; border-radius: 24px; height: min(660px, calc(100dvh - 120px)); position: sticky; top: 34px; }
   .workshop .shirt { --size: min(500px, 36vw); margin-top: 34px; }
   .patterns { grid-template-columns: repeat(6, 1fr); } .patterns label { font-size: 14px; }
+  .workshop > .small.wall { height: min(560px, calc(100dvh - 120px)); }
   .save-bar { bottom: 0; margin-inline: 0; padding-inline: 0; } .save-bar .button { flex: none; min-width: 150px; }
+  body:has(.save-bar) .notice { bottom: 132px; }
   .two { grid-template-columns: 1fr 1fr; }
-  .figures { grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); } .figures dd { font-size: 60px; }
+  .figures { grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); } .figures dd { font-size: 60px; } .figures.three { grid-template-columns: repeat(3, 1fr); } .figures.three dd { font-size: 52px; }
   .narrow { max-width: 620px; }
   .with-side { display: grid; grid-template-columns: minmax(0, 1fr) 400px; gap: 56px; align-items: start; }
 }

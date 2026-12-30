@@ -32,6 +32,7 @@ PAGES = {
 }
 TABLE_COLUMNS = ["Nr", "Lag", "S", "V", "O", "F", "GM", "IM", "MS", "P"]
 PAUSE = 3  # Seconds between the pages. Wikipedia asks scripts to be slow.
+USER_AGENT = "football-table-import/1.0"
 
 
 class PageError(Exception):
@@ -65,7 +66,7 @@ async def fetch_season(year: int) -> dict[str, str]:
         raise PageError(f"Resultaten för {year} hämtas inte från Wikipedia.")
     pages = {}
     async with httpx.AsyncClient(
-        headers={"User-Agent": "football-table-import/1.0"}, timeout=30, follow_redirects=True
+        headers={"User-Agent": USER_AGENT}, timeout=30, follow_redirects=True
     ) as client:
         for division in PAGES:
             pages[division] = await fetch(client, page_url(division, year))
@@ -243,19 +244,19 @@ def check_division(division: str, teams: list):
             raise PageError(f"Målen, vinsterna eller de oavgjorda matcherna i {group} går inte ihop.")
 
 
-def build_season(year: int, divisions: dict[str, tuple], counties: dict[str, str]) -> dict:
-    """divisions has the teams and top scorers of each division, counties what we know from before."""
+def build_season(year: int, divisions: dict[str, tuple]) -> dict:
+    """divisions has the teams and top scorers of each division"""
     teams = [team for division_teams, _ in divisions.values() for team in division_teams]
     scorers = [player for _, division_scorers in divisions.values() for player in division_scorers]
-    for team in teams:
-        team["county"] = team["county"] or counties.get(team["team_name"], "")
     return {"season": year, "source": [page_url(division, year) for division in divisions],
             "teams": teams, "scorers": scorers}
 
 
-def known_counties(seasons: list[dict]) -> dict[str, str]:
-    """The latest season wins"""
-    return {team["team_name"]: team["county"] for season in seasons for team in season["teams"] if team["county"]}
+def add_counties(season: dict, seasons: list[dict]):
+    """Not all pages have them, but we may know them from before. The latest of the other seasons wins."""
+    known = {team["team_name"]: team["county"] for each in seasons for team in each["teams"] if team["county"]}
+    for team in season["teams"]:
+        team["county"] = team["county"] or known.get(team["team_name"], "")
 
 
 def to_json(season: dict) -> str:
@@ -285,8 +286,8 @@ def main():
         except PageError as error:
             raise SystemExit(f"{division}: {error}")
 
-    counties = known_counties([json.loads(path.read_text("utf-8")) for path in sorted(SEASONS_DIR.glob("*.json"))])
-    season = build_season(year, divisions, counties)
+    season = build_season(year, divisions)
+    add_counties(season, [json.loads(path.read_text("utf-8")) for path in sorted(SEASONS_DIR.glob("*.json"))])
     path = SEASONS_DIR / f"{year}.json"
     path.write_text(to_json(season), "utf-8")
     print(f"Wrote {path}: {len(season['teams'])} teams, {len(season['scorers'])} top scorers")

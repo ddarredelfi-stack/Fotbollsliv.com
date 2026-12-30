@@ -1,8 +1,11 @@
 {% extends "page.html" %}
-{% from "macros.html" import field, select, pattern as drawing, live_shirt %}
+{% from "macros.html" import field, icon, status, pattern as drawing, shirt as small_shirt, live_shirt %}
 {% block scripts %}<script src="/admin/static/shirt.js?v={{ VERSION }}" defer></script>{% endblock %}
+{% block under %}<div class="with-tag">{% if club.id %}<span class="tag"><small>Klubb-id</small>{{ club.id }}</span>{% endif %}<p class="lead">{{ lead }}</p></div>{% endblock %}
 {% block main %}
-<p class="lead">{{ lead }}</p>
+{% if club.question %}
+<div class="asks"><div><b>{{ club.question.title }}</b><p>Automatiken väntar på ditt svar.</p></div><a class="button white" href="{{ club.question.url }}">Svara</a></div>
+{% endif %}
 <form class="workshop" id="laget" method="post" action="/admin/lag/{{ team.team_id }}"{% if not is_known %} data-is-new{% endif %}>
   <div class="wall" data-wall="{{ team.wall }}" data-on-wall="{{ team.wall_text }}">{{ live_shirt(team.shirt, shirt, team.rank, team.short_name, "%s, tröja nummer %d"|format(team.team_name, team.rank)) }}</div>
   <div>
@@ -15,7 +18,7 @@
     </div>
     <h2>Namn och plats</h2>
     <div class="two">
-      {{ field("Namn på sajten", "name", team.team_name, maxlength="40", required="") }}
+      {{ field("Namn på sajten", "name", club.name, "Rättar stavningen. Har laget bytt namn använder du knappen här nedanför.", maxlength="40", required="") }}
       {{ field("På ryggen", "short_name", short, maxlength="16", required="") }}
       <label class="field">Län<select name="county" required>
         {% if team.county not in counties %}<option value="">Välj ett län</option>{% endif %}
@@ -23,25 +26,98 @@
       </select></label>
       {{ field("Ort", "town", team.town, maxlength="40") }}
     </div>
-    <h2 id="namn">Samma lag i källorna</h2>
-    <p class="help">Källorna skriver namnen olika. Alla namn här räknas som {{ team.team_name }}, även bakåt i tiden.</p>
-    <ul class="names">
-      <li>{{ name }}</li>
-      {% for spelling in spellings %}<li>{{ spelling }}<button class="link" form="bort-{{ loop.index }}" data-confirm="Ska {{ spelling }} inte längre räknas som {{ team.team_name }}?">Ta bort<span class="spoken"> {{ spelling }}</span></button></li>{% endfor %}
-    </ul>
-    <label class="field">Ett namn till<input name="spelling" form="ett-namn-till" maxlength="60" autocomplete="off" required></label>
-    <div class="buttons"><button class="button light" form="ett-namn-till">Lägg till namnet</button></div>
-    {% if others %}
-    {% if similar %}<p class="help">Liknar {% for other in similar %}{% if not loop.first %} och {% endif %}<b>{{ other.name }}</b>, som var med {{ other.season }}{% endfor %}. Är det samma lag väljer du det här nedanför.</p>{% endif %}
-    <label class="field">Är det ett lag vi redan har?<select name="same_as">
-      <option value="">Nej, det är ett eget lag</option>
-      {% for other in others %}<option value="{{ other.team_id }}">{{ other.name }}, {{ other.season }}</option>{% endfor %}
-    </select><small>Välj laget, så flyttas siffrorna dit.</small></label>
+    <h2 id="namnen">Namnen genom åren</h2>
+    <p class="help">Varje säsong visar det namn som laget hade då, även på tröjan.</p>
+    <div class="rows">
+      {% for each in club.names %}
+      {% if each.link %}
+      <details>
+        <summary class="row"><span class="text"><b>{{ each.name }}</b><small>{{ each.years }}. På ryggen: {{ each.short_name }}</small></span>{% if each.status %}{{ status(each.status) }}{% endif %}<span class="link">Ändra<span class="spoken"> {{ each.name }}</span></span></summary>
+        <div class="box">
+          <div class="two">
+            {{ field("Namnet då", "old_name", each.name, form="gammalt-" ~ each.link, maxlength="60", required="") }}
+            {{ field("På ryggen", "old_short_name", each.short_name, form="gammalt-" ~ each.link, maxlength="20") }}
+            {{ season_select("Till och med", "until", each.seasons, "gammalt-" ~ each.link, each.until) }}
+          </div>
+          <div class="buttons">
+            <button class="button" form="gammalt-{{ each.link }}" data-busy="Sparar…">Spara namnet</button>
+            <button class="button light" form="gammalt-{{ each.link }}" formaction="/admin/lag/{{ team.team_id }}/gammalt-namn/ta-bort" formnovalidate data-confirm="Ska {{ each.name }} inte längre räknas som {{ club.name }}?">Ta bort namnet</button>
+          </div>
+        </div>
+      </details>
+      {% else %}
+      <div class="row"><span class="text"><b>{{ each.name }}</b><small>{{ each.years }}. På ryggen: {{ each.short_name }}</small></span>{% if each.status %}{{ status(each.status) }}{% endif %}</div>
+      {% endif %}
+      {% endfor %}
+    </div>
+    {% if club.first_seasons %}
+    <details class="opens">
+      <summary class="button light">Laget har bytt namn</summary>
+      <div class="box">
+        <div class="two">
+          {{ field("Nya namnet", "new_name", form="nytt-namn", maxlength="60", autocomplete="off", required="") }}
+          {{ field("På ryggen", "new_short_name", form="nytt-namn", maxlength="20", autocomplete="off") }}
+          {{ season_select("Från och med", "season", club.first_seasons, "nytt-namn") }}
+        </div>
+        <div class="buttons"><button class="button" form="nytt-namn" data-busy="Sparar…">Spara namnet</button></div>
+      </div>
+    </details>
     {% endif %}
+    <h2 id="ihop">Hör ihop med</h2>
+    <div class="rows">
+      {% for each in club.related %}
+      <div class="row">{{ small_shirt(each.team.shirt) }}<a class="text" href="/admin/lag/{{ each.team.team_id }}"><b>{{ each.team.team_name }}</b><small>{{ each.text }}</small></a><button class="link" form="isar" name="path" value="{{ each.path }}" data-confirm="Ska {{ club.name }} och {{ each.team.team_name }} inte längre höra ihop?">Ta bort<span class="spoken"> {{ each.team.team_name }}</span></button></div>
+      {% else %}
+      <div class="row"><span class="text"><b>Inget annat lag</b><small>Här visas andralag och klubbar som har gått ihop.</small></span></div>
+      {% endfor %}
+    </div>
+    <details class="opens">
+      <summary class="button light">Lägg till ett lag</summary>
+      <div class="box">
+        <label class="field">Laget<select name="other" form="hor-ihop" required>
+          <option value="">Välj lag</option>
+          {% for other in club.others %}<option value="{{ other.team_id }}">{{ other.team_name }}</option>{% endfor %}
+        </select></label>
+        <label class="field">Hur hör lagen ihop?<select name="how" form="hor-ihop" required>
+          <option value="second">Det är andralag till {{ club.name }}</option>
+          <option value="first">{{ club.name }} är dess andralag</option>
+          <option value="merged">De har gått ihop</option>
+        </select></label>
+        <div class="buttons"><button class="button" form="hor-ihop" data-busy="Sparar…">Lägg till</button></div>
+      </div>
+    </details>
+    <details class="more-about">
+      <summary>Stavningar och adresser{{ icon("down", 2.4) }}</summary>
+      <p class="help">Källorna skriver namnen olika. Allt här räknas som {{ club.name }}.</p>
+      <div class="rows">
+        <div class="row"><span class="text"><b>Wikipedia</b><small>{{ club.used|join(", ") }}</small></span></div>
+        {% for each in club.spellings %}
+        <div class="row"><span class="text"><b>{{ each.spelling }}</b><small>{{ "Kändes igen på siffrorna" if each.get("by_numbers") else "En annan stavning" }}</small></span><button class="link" form="bort" name="spelling" value="{{ each.spelling }}" data-confirm="Ska {{ each.spelling }} inte längre räknas som {{ club.name }}?">Ta bort<span class="spoken"> {{ each.spelling }}</span></button></div>
+        {% endfor %}
+        <div class="row"><span class="text"><b>Den nya källan</b><small>Källans namn och nummer sparas här när den är vald.</small></span></div>
+      </div>
+      {{ field("En stavning till", "spelling", form="en-stavning-till", maxlength="60", autocomplete="off", required="") }}
+      <div class="buttons"><button class="button light" form="en-stavning-till" data-busy="Sparar…">Lägg till stavningen</button></div>
+      <p class="help">Adresser på sajten:</p>
+      <div class="rows">
+        {% for address in club.addresses %}
+        <div class="row"><span class="text"><b>/lag/{{ address }}</b></span>{{ status(("Används nu" if loop.first else "Skickas vidare", "ok", "check")) }}</div>
+        {% endfor %}
+      </div>
+    </details>
     <div class="save-bar"><button class="button" data-busy="Sparar…">Spara</button>{% if following %}<a class="button light" href="/admin/lag/{{ following }}">Hoppa till nästa</a>{% endif %}</div>
   </div>
 </form>
-<form id="ett-namn-till" method="post" action="/admin/lag/{{ team.team_id }}/namn"></form>
-{% for spelling in spellings %}<form id="bort-{{ loop.index }}" method="post" action="/admin/lag/{{ team.team_id }}/namn/ta-bort"><input type="hidden" name="spelling" value="{{ spelling }}"></form>
+{# The fields of these are up there, next to what they are about #}
+{% set here = "/admin/lag/" ~ team.team_id %}
+{% for each in club.names if each.link %}<form id="gammalt-{{ each.link }}" method="post" action="{{ here }}/gammalt-namn"><input type="hidden" name="link" value="{{ each.link }}"></form>
 {% endfor %}
+<form id="nytt-namn" method="post" action="{{ here }}/nytt-namn"></form>
+<form id="hor-ihop" method="post" action="{{ here }}/hor-ihop"></form>
+<form id="isar" method="post" action="{{ here }}/hor-ihop/ta-bort"></form>
+<form id="en-stavning-till" method="post" action="{{ here }}/namn"></form>
+<form id="bort" method="post" action="{{ here }}/namn/ta-bort"></form>
 {% endblock %}
+{% macro season_select(label, name, seasons, form, chosen=none) %}
+<label class="field">{{ label }}<select name="{{ name }}" form="{{ form }}">{% for season in seasons %}<option value="{{ season }}"{% if season == chosen %} selected{% endif %}>Säsongen {{ season }}</option>{% endfor %}</select></label>
+{% endmacro %}

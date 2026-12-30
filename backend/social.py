@@ -12,11 +12,11 @@ from typing import Callable, List, Optional
 from fastapi import APIRouter, Depends, HTTPException, Response
 
 import content
-from clubs import surname
+from clubs import make_slug, surname
 from colors import DARK_TEXT, UNKNOWN
 from config import SITE_URL
 from content import (
-    ENOUGH, default_season, division_name, find_climbers, find_rivals, get_entries, make_team_id, series_name,
+    ENOUGH, default_season, division_name, find_climbers, find_rivals, get_entries, id_now, series_name,
 )
 from sharing import place, place_among
 from shirts import FOR_EVER, shirt_of
@@ -205,7 +205,7 @@ def top_five(teams: List[dict], before: Optional[List[int]]) -> Post:
 
 def choose_scorers() -> List[Choice]:
     scorers = [player for player in get_entries("players", default_season()) if player["team_id"]]
-    return [Choice(make_team_id(f"{player['player_name']} {player['team_name']}"), player["player_name"], player)
+    return [Choice(make_slug(f"{player['player_name']} {player['team_name']}"), player["player_name"], player)
             for player in scorers[:SCORERS]]
 
 
@@ -259,7 +259,7 @@ def choose_counties() -> List[Choice]:
     for team in all_teams():
         if team["county"]:
             counties.setdefault(team["county"], []).append(team)
-    return [Choice(make_team_id(county), county_name(county), counties[county])
+    return [Choice(make_slug(county), county_name(county), counties[county])
             for county in sorted(counties, key=alphabetical) if have_played(counties[county][:5])]
 
 
@@ -296,9 +296,16 @@ TEMPLATES = {template.key: template for template in (
 )}
 
 
+def value_now(template: Template, value: str) -> str:
+    """A team in a post that was planned earlier can have changed its name since then. A county is no team, although a team
+    can be called the same."""
+    return ".".join(map(id_now, value.split("."))) if template.label.startswith("Lag") else value
+
+
 def find(template: Template, value: str, before: Optional[List[int]] = None) -> Optional[Choice]:
     """What the value is about, or None if it is not true any more. Without a value it is the best one. "before" is the
     places before, and it is only there when the post is about something that has happened."""
+    value = value_now(template, value)
     if template.key == "rival" and before:
         teams = {team["team_id"]: team for team in all_teams()}
         first, second = (teams.get(team_id) for team_id in value.split("."))
@@ -320,7 +327,8 @@ def make(template: Template, value: str, before: Optional[List[int]] = None) -> 
 
 def pick(template: Template, used: List[str], week: str) -> Optional[str]:
     """Whose turn it is. "used" is what there has been already, with the latest one last."""
-    values, last = [choice.value for choice in template.in_turn()], {value: i for i, value in enumerate(used)}
+    values = [choice.value for choice in template.in_turn()]
+    last = {value_now(template, value): i for i, value in enumerate(used)}
     if not values:
         return None
     first = min(last.get(value, -1) for value in values)  # The same week gives the same answer every time

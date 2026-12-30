@@ -8,7 +8,7 @@ och lagjämförelse. Samma kod blir webbplats, iPhone-app och Android-app.
 ```
 Sajten, iPhone, Android      frontend/  ──┐                              ┌──>  backend/data/ (resultaten som grund)
 Adminpanelen                 /admin     ──┼──>  backend/ (FastAPI)  ─────┼──>  MongoDB (det som ändrats, konton, historik)
-Vercels schema, var 10:e minut          ──┘                              ├──>  Wikipedia (resultat t.o.m. 2026), RSS (nyheter)
+Vercels schema, var 10:e minut          ──┘                              ├──>  Wikipedia (resultat t.o.m. 2026, tips om nya namn), RSS (nyheter)
                                                                          ├──>  Buffer (inlägg till Instagram och X)
                                                                          └──>  Expo Push (notiser till telefoner)
 ```
@@ -25,13 +25,15 @@ Vercels schema, var 10:e minut          ──┘                              �
 | `automation.py` | Automationerna, deras schema, frågor till ägaren och ångra |
 | `import_season.py`, `news.py` | Hämtar en säsong från Wikipedia, till och med 2026, och nyheter från sportmedierna |
 | `clubs.py`, `colors.py` | Det vi vet om lagen utöver resultaten: korta namn, orter och tröjornas färger, ur `data/teams.json` |
+| `register.py` | Klubbregistret: vilka namn som är samma klubb, och vilka klubbar som har gått ihop |
+| `recognize.py` | Känner igen lagen när en ny säsong börjar och ger varje klubb ett eget id |
 | `cloth.py`, `shirts.py` | Ritar lagens tröjor |
 | `sharing.py`, `pictures.py` | Bilden som visas när någon delar en länk och det som sökmotorerna läser |
 | `page_data.py` | Sparar siffrorna som ligger färdiga i sajtens sidor, se [Resultaten](#resultaten-i-backenddata) |
 | `accounts.py`, `notifications.py` | Besökarnas konton och notiserna till telefoner |
 | `social.py`, `social_pictures.py` | Mallarna för inläggen till Instagram och X: texterna och bilderna |
 | `social_queue.py`, `buffer.py` | Kön med inlägg, det som behöver ett ja och kontakten med Buffer, som skickar dem |
-| `admin.py`, `admin_teams.py`, `admin_content.py`, `admin_social.py` | Adminpanelens sidor. Utseendet ligger i `templates/` och `static/` |
+| `admin.py`, `admin_teams.py`, `admin_clubs.py`, `admin_content.py`, `admin_social.py` | Adminpanelens sidor. Utseendet ligger i `templates/` och `static/` |
 | `questions.py` | Det som automatiken frågar ägaren om |
 | `swedish.py` | Datum, tal och uppräkningar på svenska |
 | `config.py`, `database.py` | Miljövariablerna och databasen |
@@ -97,6 +99,17 @@ Besökare kan inte skapa konto förrän ägaren öppnar för det, under *Instäl
 Schemat i `vercel.json` anropar `/api/cron/tick` var tionde minut. Då körs det som är dags enligt panelen, där tiderna
 ändras. Tabellerna publiceras direkt när siffrorna går ihop. Ser något konstigt ut, till exempel att ett lag är borta,
 ligger de gamla kvar och frågan hamnar under *Godkänn*. De tio senaste versionerna av en säsong går att återställa.
+
+### När ett lag byter namn
+
+Varje lag har ett klubb-id som aldrig ändras och som bara syns i panelen. Byter laget namn följer historiken, följarna och
+de gamla länkarna med. Äldre tabeller visar namnet som laget hade då, och den som söker på det hittar laget.
+
+Automatiken gissar aldrig. Saknas ett lag i de nya tabellerna, fast det inte åkte ur, hamnar frågan under *Godkänn*. Där
+svarar du att laget har bytt namn, gått ihop med ett annat eller spelar någon annanstans. Svaret går att ångra under
+*Klara*, eller ändra på lagets sida under *Lag och tröjor*. Där lägger du också in ett namn som börjar gälla nästa säsong.
+
+Skriver en källa ett namn på ett nytt sätt mitt i säsongen känns laget igen på siffrorna. De lagen står under *Källor*.
 
 ### Inläggen till Instagram och X
 

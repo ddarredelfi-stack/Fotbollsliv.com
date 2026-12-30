@@ -105,7 +105,8 @@ def test_county_from_an_earlier_season():
     earlier = [{"teams": [{"team_name": "Bodens BK", "county": county}]} for county in ("Fel", "Norrbotten", "")]
     pages = {"Allsvenskan": ALLSVENSKAN, "Division 2": DIVISION_2}
     divisions = {division: import_season.read_division(division, page) for division, page in pages.items()}
-    season = import_season.build_season(2026, divisions, import_season.known_counties(earlier))
+    season = import_season.build_season(2026, divisions)
+    import_season.add_counties(season, earlier)
     assert [team["county"] for team in season["teams"]] == ["Stockholm", "Västra Götaland", "Norrbotten", "", "", ""]
     assert season["source"][0] == "https://sv.wikipedia.org/wiki/Fotbollsallsvenskan_2026"
     assert json.loads(import_season.to_json(season)) == season

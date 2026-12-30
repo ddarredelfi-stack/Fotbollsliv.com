@@ -1,7 +1,7 @@
 """Notifications to phones when a followed team has played"""
 import logging
 from datetime import datetime, timezone
-from typing import List, Optional
+from typing import Collection, List, Optional
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException
@@ -59,7 +59,7 @@ async def update_notification_teams(body: NotificationPrefsRequest, db=Depends(g
 
 async def save_push_token(db, push_token: str, team_ids: List[str], enabled: bool):
     """Only phones that want to know about a team that we have are saved. The others are forgotten."""
-    phones = db["push_tokens"]
+    phones, team_ids = db["push_tokens"], followed_now(team_ids)
     teams = {team["team_id"] for season in content.current.seasons for team in get_entries("teams", season)
              if is_followed(team, team_ids)}
     if not enabled or not teams:
@@ -104,12 +104,17 @@ async def save_snapshot(db, season: int, teams: List[dict]):
 
 def teams_that_played(teams: List[dict], snapshot: List[dict]) -> List[tuple]:
     """(team, old values) for each team with more matches now than in the snapshot."""
-    before = {t["team"]: t for t in snapshot}
+    before = {content.id_now(t["team"]): t for t in snapshot}
     pairs = [(t, before.get(team_key(t))) for t in teams]
     return [(t, old) for t, old in pairs if old and t.get("matches_played", 0) > old["matches_played"]]
 
 
-def is_followed(team: dict, team_ids: List[str]) -> bool:
+def followed_now(team_ids: List[str]) -> set[str]:
+    """What the teams are called today, if they had another name when somebody began to follow them"""
+    return {content.current.register.followed_as(team_id) for team_id in team_ids}
+
+
+def is_followed(team: dict, team_ids: Collection[str]) -> bool:
     return team.get("team_id") in team_ids or team.get("team_name") in team_ids
 
 
@@ -135,9 +140,9 @@ async def check_team_updates(body: UpdatesRequest):
     if not body.team_ids:
         return {"updates": [], "message": "Inga lag att bevaka"}
 
-    season = max(content.current.seasons)
+    season, team_ids = max(content.current.seasons), followed_now(body.team_ids)
     entries = get_entries("teams", season)
-    followed = [e for e in entries if is_followed(e, body.team_ids)]
+    followed = [e for e in entries if is_followed(e, team_ids)]
     seen = [team.model_dump() for team in body.seen.teams] if body.seen and body.seen.season == season else []
     updates = []
 
@@ -172,9 +177,9 @@ async def send_push_notifications(db) -> dict:
             "data": {"team_name": team["team_name"]},
             "sound": "default",
         }
-        for reg in registrations
+        for reg, team_ids in ((reg, followed_now(reg["team_ids"])) for reg in registrations)
         for team, old in played
-        if is_followed(team, reg["team_ids"])
+        if is_followed(team, team_ids)
     ]
 
     # Send via Expo Push API, which answers with one ticket per message
