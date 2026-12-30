@@ -13,7 +13,7 @@ from typing import Collection, Dict, Iterable, Iterator, List, Optional
 import buffer
 import content
 import social
-from content import default_season, find_rivals
+from content import default_season, find_rivals, get_entries
 from database import log_change, now_utc
 from social import CHANNELS, TEMPLATES, Post, Template, all_teams, played_enough
 from swedish import capital, in_words, listed, local, next_time, when
@@ -340,7 +340,7 @@ def measure() -> dict:
     return {
         "season": default_season(), "leader": all_teams()[0]["team_id"],
         "scorers": [choice.value for choice in social.choose_scorers() if choice.about["rank"] == 1],
-        "teams": {team["team_id"]: [team["rank"], team["matches_played"]] for team in all_teams()},
+        "teams": {team["team_id"]: [team["rank"], team["matches_played"]] for team in get_entries("teams", default_season())},
     }
 
 
@@ -359,7 +359,7 @@ def compare(old: dict, new: dict) -> Iterator[tuple[str, str, Optional[List[int]
     for first, second in find_rivals(teams):  # The ones that are highest in the table come first
         if first["team_id"] in enough and second["team_id"] in old["teams"]:
             before = [old["teams"][team["team_id"]][0] for team in (first, second)]
-            if before[0] > before[1]:
+            if None not in before and before[0] > before[1]:
                 yield "rival", f"{first['team_id']}.{second['team_id']}", before
 
 

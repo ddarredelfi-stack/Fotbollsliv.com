@@ -495,3 +495,35 @@ body:has(.save-bar) .notice { bottom: 192px; }  /* Above the button, and not on 
   .question .picture { width: 200px; } .gallery { grid-template-columns: repeat(3, 1fr); } .studio { grid-template-columns: minmax(0, 1fr) 320px; gap: 28px; }
 }
 @media (min-width: 900px) and (max-width: 1399px) { .patterns { grid-template-columns: repeat(3, 1fr); } }
+
+/* The season that is going on, or the one that comes next */
+.now { margin-top: 24px; padding: 26px 22px 6px; border-radius: 22px; background: var(--grey); }
+.now-top > div { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 18px; }
+.now h2 { font-size: 36px; }
+.now-top .status { color: var(--ink); font-size: 15px; } .now-top .status.ok { color: var(--good); } .now-top .status svg { align-self: center; }
+.now :is(p, small) { color: #434850; }  /* A bit darker than --muted, since the card is grey */
+.now p { max-width: 62ch; text-wrap: pretty; } .now-top p { margin-top: 10px; }
+.now-series { display: grid; grid-template-columns: 1fr 1fr; gap: 24px 18px; margin: 22px 0; padding-top: 20px; border-top: 2px solid var(--ink); }
+.now-series dt { font-weight: 700; } .now-series dd { margin: 5px 0 0; }
+.now-series b { display: block; font-family: var(--heading); font-weight: 900; font-size: 30px; line-height: 1; letter-spacing: -.018em; white-space: nowrap; }
+.now-series small { display: block; margin-top: 7px; font-size: 14px; line-height: 1.35; }
+.now-series progress { appearance: none; display: block; width: 100%; height: 6px; margin-top: 10px; border: 0; border-radius: 3px; overflow: hidden; background: #c9cdd1; }
+.now-series progress::-webkit-progress-bar { background: #c9cdd1; } .now-series progress::-webkit-progress-value { background: var(--ink); } .now-series progress::-moz-progress-bar { background: var(--ink); }
+.now > .link { margin: -14px 0 8px; }
+.now-row { display: flex; align-items: center; justify-content: space-between; gap: 14px 24px; padding: 16px 0; border-top: 1px solid #cfd3d6; }
+.now-row p { display: flex; gap: 10px; } .now-row p b { color: var(--ink); font-weight: 700; }
+.now-row p svg { flex: none; width: 22px; height: 22px; margin-top: 1px; color: var(--wait); }
+.now-row :is(form, .buttons, .button) { flex: none; } .now-row .buttons { margin: 0; }
+.now .button.light { background: #fff; } .now .button.light:hover { background: #f6f6f6; }
+.all-seasons { margin-top: 44px; font-size: 30px; } .all-seasons + .rows { margin-top: 14px; }
+.season .locked svg { display: inline; width: 15px; height: 15px; margin-right: 5px; vertical-align: -2px; }
+.dates { margin-top: 32px; } .dates legend { padding: 0; font-size: 20px; font-weight: 700; } .dates .field { margin-top: 10px; } .dates + .help { margin-top: 26px; }
+
+@media (max-width: 899.98px) { .now-row:has(.button) { display: grid; justify-items: start; } }
+@media (min-width: 900px) {
+  .now { padding: 38px 40px 12px; border-radius: 24px; } .now h2 { font-size: 52px; }
+  .now-top .status { font-size: 16px; } .now-top p { font-size: 17px; }
+  .now-series { grid-template-columns: repeat(4, 1fr); gap: 28px; margin: 30px 0; padding-top: 26px; }
+  .now-series dt { font-size: 17px; } .now-series b { font-size: 40px; } .now-series small { font-size: 15px; }
+  .all-seasons { margin-top: 64px; font-size: 36px; }
+}

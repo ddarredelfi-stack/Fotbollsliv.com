@@ -9,17 +9,21 @@ import { Page } from '../../components/Page';
 import { PlayerList, Podium } from '../../components/Players';
 import { Button, ButtonLook, Press } from '../../components/Press';
 import { Rail } from '../../components/Rail';
+import { SeasonNote } from '../../components/SeasonNote';
 import { Shirt } from '../../components/Shirt';
-import { LockerRoom, spokenPlace, TeamList } from '../../components/Teams';
+import { hasChanges, LockerRoom, spokenPlace, TeamList } from '../../components/Teams';
 import { Heading, SectionTitle } from '../../components/Texts';
 import { DARK_WALL, Wall, WallText } from '../../components/Wall';
 import { useApi } from '../../lib/api';
-import { countyName, divisionInText, number, places, seriesName, signed } from '../../lib/format';
-import { useSeason } from '../../lib/seasons';
-import { comparePath, teamPath, type Player, type Team, type TeamShirt } from '../../lib/teams';
+import { aboutTheArrow, capital, countyName, divisionInText, number, places, seriesName, signed } from '../../lib/format';
+import {
+  comparePath, hasNumber, teamPath, type Numbered, type Player, type TableAnswer, type Team, type TeamShirt,
+} from '../../lib/teams';
 import { colors, css, heading, text } from '../../lib/theme';
 
 interface Stats {
+  season: number;
+  is_over: boolean;
   total_teams: number;
   total_goals: number;
   total_matches: number;
@@ -27,57 +31,64 @@ interface Stats {
   most_goals_team: Team | null;
   best_defense_team: Team | null;
   best_goal_diff_team: Team | null;
+  /** Null until the teams have played more than a few matches. Before that there is not much to say about the season. */
   best_win_pct_team: Team | null;
-  /** The three that have climbed the most in a year */
+  /** The three that have climbed the most since last year */
   climbers: Team[];
   /** Two good teams from the same town, or none */
-  derby: Team[];
+  derby: Numbered[];
   county_winners: (TeamShirt & { county: string })[];
+  /** Some of the teams that have not played yet */
+  waiting: TeamShirt[];
   weekly_team: Team | null;
 }
 
 const ROWS = 5; // Of the table, on a phone. A computer has room for the double.
 
 export default function HomeScreen() {
-  const { latest: season } = useSeason();
-  const table = useApi<{ entries: Team[]; total: number }>('/marathon-table', { per_page: 2 * ROWS });
+  const { data: table, error } = useApi<TableAnswer>('/marathon-table', { per_page: 2 * ROWS });
   const { data: stats } = useApi<Stats>('/stats');
   const players = useApi<{ players: Player[] }>('/top-scorers', { limit: 7 }).data?.players;
 
-  const teams = table.data?.entries ?? [];
-  const total = table.data?.total ?? 0;
+  const { season = 0, total = 0, waiting = 0, is_over: isOver } = table ?? {};
+  const teams = table?.entries.filter(hasNumber) ?? [];
+  const all = number(total + waiting);
   const series = `från Allsvenskan till ${divisionInText(stats?.division_names.at(-1) ?? 'Division 2')}`;
 
   return (
     <Page
       title="Fotbollsliv – alla svenska herrlag i en gemensam tabell"
-      description={`Vilket nummer har ditt lag? ${number(total)} svenska herrlag, ${series}, i en gemensam tabell. Sök upp ditt lag och se vilken plats det har i Sverige.`}
+      description={`Vilket nummer har ditt lag? ${all} svenska herrlag, ${series}, i en gemensam tabell. Sök upp ditt lag och se vilken plats det har i Sverige.`}
       facts={{ '@type': 'WebSite', name: 'Fotbollsliv', inLanguage: 'sv' }}
       isFull
       isTab
     >
-      {!teams.length ? (
-        table.error ? <ErrorState error={table.error} title="Tabellen gick inte att hämta" /> : <Inner><Loading title="Hämtar tabellen." /></Inner>
+      {!table || !teams.length ? (
+        error ? <ErrorState error={error} title="Tabellen gick inte att hämta" /> : <Inner><Loading title="Hämtar tabellen." /></Inner>
       ) : (
         <>
           <Rail
             teams={teams}
             total={total}
             title="Vilket nummer har ditt lag?"
-            about={`Numret på ryggen är lagets plats i tabellen över ${number(total)} herrlag, ${series}.`}
+            about={waiting ? `Numret på ryggen är lagets plats bland de ${number(total)} lag som har börjat säsongen ${season}.`
+              : isOver ? `Numret på ryggen är lagets slutliga plats ${season}, bland ${all} herrlag ${series}.`
+              : `Numret på ryggen är lagets plats i tabellen över ${all} herrlag, ${series}.`}
           />
 
           <Later>
             <Inner>
+              <SeasonNote table={table} waiting={stats?.waiting ?? []} />
               <Columns>
                 <Part>
-                  <SectionTitle>Tabellen {season}</SectionTitle>
-                  <Text style={[text(16, 400, colors.muted), styles.about, css('narrow-text')]}>
-                    Numret på ryggen är lagets plats.
+                  <SectionTitle>{isOver ? 'Slutställning' : 'Tabellen'} {season}</SectionTitle>
+                  <Text style={[text(16, 400, colors.muted), styles.about]}>
+                    Numret på ryggen är lagets {isOver ? 'slutliga plats' : waiting ? 'plats bland dem som har börjat' : 'plats'}.
+                    {hasChanges(teams) && ` ${aboutTheArrow(table)}`}
                   </Text>
                   <TeamList teams={teams.slice(0, ROWS)} testID="top-team" />
                   <Wide><TeamList teams={teams.slice(ROWS)} testID="next-team" /></Wide>
-                  <Button title={`Visa alla ${number(total)} lag`} href="/tabell" style={styles.more} testID="see-table-btn" />
+                  <Button title={`Visa alla ${all} lag`} href="/tabell" style={styles.more} testID="see-table-btn" />
                 </Part>
                 <Part>
                   <SectionTitle link={{ title: 'Fler nyheter', href: '/nyheter' }}>Nyheter</SectionTitle>
@@ -103,7 +114,7 @@ export default function HomeScreen() {
               )}
             </Inner>
 
-            {stats && <Records stats={stats} season={season!} />}
+            {stats?.best_win_pct_team && <Records stats={stats} />}
 
             <Inner>
               {stats && <TwoWalls weekly={stats.weekly_team} derby={stats.derby} />}
@@ -132,7 +143,7 @@ function LatestNews() {
 
 const NoNews = () => <Text style={[text(16, 400, colors.muted), styles.empty]}>Inga nyheter just nu.</Text>;
 
-/** The teams that have climbed the most since last year */
+/** The teams that have climbed the most since last year. The arrows in the table can be about the last week. */
 function Rockets({ teams }: { teams: Team[] }) {
   return (
     <Part>
@@ -142,9 +153,9 @@ function Rockets({ teams }: { teams: Team[] }) {
           <Wall key={team.team_id} of={team} href={teamPath(team.team_id)} style={[styles.rocket, css('rocket')]} testID={`climber-${i}`}>
             <Shirt of={team.shirt} shadow label={spokenPlace(team)} style={[styles.rocketShirt, css('rocket-shirt')]} />
             <View style={[styles.rocketText, css('rocket-text')]}>
-              <Text style={[heading(52, team.wall_text, 0.85), css('rocket-number')]}>+{team.last_rank! - team.rank}</Text>
+              <Text style={[heading(52, team.wall_text, 0.85), css('rocket-number')]}>+{team.climbed}</Text>
               <Text style={[text(17, 700, team.wall_text, 1.2), styles.rocketName, css('rocket-name')]}>{team.team_name}</Text>
-              <Text style={text(14, 500, team.wall_text)}>Från {team.last_rank} till {team.rank}</Text>
+              <Text style={text(14, 500, team.wall_text)}>Från {team.last_year} till {team.rank}</Text>
             </View>
           </Wall>
         ))}
@@ -153,7 +164,8 @@ function Rockets({ teams }: { teams: Team[] }) {
   );
 }
 
-function Records({ stats, season }: { stats: Stats; season: number }) {
+function Records({ stats }: { stats: Stats }) {
+  const { season } = stats;
   const records: [Team | null, (team: Team) => string, string][] = [
     [stats.most_goals_team, (team) => `${team.goals_for}`, 'gjorda mål, flest av alla lag'],
     [stats.best_defense_team, (team) => `${team.goals_against}`, 'insläppta mål, minst av alla lag'],
@@ -163,7 +175,6 @@ function Records({ stats, season }: { stats: Stats; season: number }) {
       'av matcherna vunna, högst andel av alla',
     ],
   ];
-  const isOver = new Date() >= new Date(season, 11, 1); // The last matches are in November
   const total = `${number(stats.total_teams)} lag`;
   const matches = `${number(stats.total_matches)} matcher säsongen ${season}`;
   const goals = `${number(stats.total_goals)} mål`;
@@ -184,7 +195,7 @@ function Records({ stats, season }: { stats: Stats; season: number }) {
           ))}
         </View>
         <Text style={[text(17, 400, colors.white, 1.5), styles.recordSum, css('record-sum')]}>
-          {isOver
+          {stats.is_over
             ? `${total} spelade tillsammans ${matches}. Det blev ${goals}.`
             : `${total} har hittills spelat ${matches}. Det har blivit ${goals}.`}
         </Text>
@@ -194,7 +205,7 @@ function Records({ stats, season }: { stats: Stats; season: number }) {
 }
 
 /** The team of the week, and two teams to compare */
-function TwoWalls({ weekly, derby }: { weekly: Team | null; derby: Team[] }) {
+function TwoWalls({ weekly, derby }: { weekly: Team | null; derby: Numbered[] }) {
   const [first, second] = derby;
   if (!weekly && !first) return null;
   return (
@@ -206,8 +217,9 @@ function TwoWalls({ weekly, derby }: { weekly: Team | null; derby: Team[] }) {
             <WallText of={weekly}>
               <Heading level={2} size={40} color={weekly.wall_text} style={css('big-title')}>Veckans tröja</Heading>
               <Text style={[text(16, 500, weekly.wall_text, 1.4), styles.bigText, css('big-text')]}>
-                {weekly.team_name} har nummer {weekly.rank} på ryggen, med {weekly.wins} vinster på {weekly.matches_played} matcher
-                i {seriesName(weekly)}. Varje måndag lottar vi fram en ny tröja.
+                {weekly.team_name} har nummer {weekly.rank} på ryggen, med {weekly.wins} {weekly.wins === 1 ? 'vinst' : 'vinster'} på{' '}
+                {weekly.matches_played} {weekly.matches_played === 1 ? 'match' : 'matcher'} i {seriesName(weekly)}. Varje måndag
+                lottar vi fram en ny tröja.
               </Text>
               <ButtonLook title="Se laget" />
             </WallText>
@@ -239,8 +251,6 @@ function TwoWalls({ weekly, derby }: { weekly: Team | null; derby: Team[] }) {
     </Part>
   );
 }
-
-const capital = (words: string) => words[0].toUpperCase() + words.slice(1);
 
 function Counties({ teams }: { teams: Stats['county_winners'] }) {
   const [isAll, setIsAll] = useState(false);

@@ -23,7 +23,7 @@ styra allt utan att röra koden.
 
 | Automation | Hur ofta | Vad den gör | Läge |
 | --- | --- | --- | --- |
-| Tabeller och skytteliga | Varje morgon | Hämtar resultaten, räknar om rankingen, lägger upp en ny säsong när den börjar | Klar |
+| Tabeller och skytteliga | Varje morgon | Hämtar resultaten, räknar om rankingen, lägger upp en ny säsong när den börjar och låser den när den är slut | Klar |
 | Nyheter | Varje halvtimme | Samlar artiklar från sportmedierna och säger till om en källa tystnat | Klar |
 | Notiser | Varje förmiddag | Berättar för följare att deras lag har spelat | Klar |
 | Säkerhetskopia | Varje natt | Sparar allt innehåll, utom det som handlar om personer | Klar |
@@ -89,6 +89,11 @@ Varje steg börjar med ett förslag som ägaren säger ja till. Resultatet syns 
 
 ### 6. Säsongen 2027
 
+- [x] Säsongsbytet. Sajten byter av sig själv när det första resultatet har kommit, och varje lag får sitt nummer efter
+      sin första match. Panelen visar hur långt säsongen har kommit och kan stoppa bytet eller ångra det
+- [x] Låset. En tabell låses med sina vikter två veckor efter den sista matchen. 2025 och 2026 är redan låsta
+- [ ] Ägaren skriver in när Ettan Södra och division 2 börjar, när det är bestämt. Panelen påminner en månad före
+      premiären
 - [ ] Säsongen läggs upp före premiären i april, och de nya lagen får län och färger
 - [ ] Sajten byggs om varje natt, så att siffrorna i de färdiga sidorna följer med
 - [ ] De första omgångarna följs varje dag

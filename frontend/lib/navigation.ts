@@ -1,5 +1,5 @@
 import { router, useLocalSearchParams } from 'expo-router';
-import { useSyncExternalStore } from 'react';
+import { useEffect, useSyncExternalStore } from 'react';
 import { Platform } from 'react-native';
 import type { IconName } from '../components/Icon';
 
@@ -49,6 +49,28 @@ export function goBack() {
  * the page has to look exactly like it did when the site was built until then. */
 export function useWhenReady<T>(value: T): T | undefined {
   return useSyncExternalStore(() => () => {}, () => value, () => undefined);
+}
+
+/** "2027-04-03". The site can have been built long ago, so it is undefined until the page has come to life. In Sweden the
+ * day is at most two hours late, which is close enough. */
+export function useToday(): string | undefined {
+  return useWhenReady(new Date().toISOString().slice(0, 10));
+}
+
+/** For a part of a page that a link can go to, like /tabell#vantar. It comes after the rest of the page, so the browser can
+ * not find it on its own. The end of the address is then taken away, so that the page is where the user left it when they
+ * come back to it. */
+export function useLinkedPart(id: string) {
+  const { '#': linked } = useLocalSearchParams();
+  useEffect(() => {
+    if (linked !== id) return;
+    if (Platform.OS === 'web') {
+      const part = document.getElementById(id)!;
+      part.scrollIntoView();
+      part.focus({ preventScroll: true }); // For those who listen to the page, or do not have a mouse
+    }
+    router.setParams({ '#': '' });
+  }, [linked, id]);
 }
 
 /** Something to choose that is in the address of the page, like ?division=Superettan, so that a link shows the same */

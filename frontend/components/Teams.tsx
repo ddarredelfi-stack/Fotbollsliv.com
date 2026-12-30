@@ -13,15 +13,19 @@ const isWeb = Platform.OS === 'web';
 const UP = 'M5 1.5 9 8H1Z';
 const DOWN = 'M5 8.5 1 2h8Z';
 
-/** How many places a team has climbed or dropped in a year. Nothing if the years can not be compared. */
-function change({ rank, last_rank, is_new }: Team) {
-  if (!last_rank) return is_new ? { words: 'Ny i tabellen', short: 'Ny', color: colors.muted } : null;
+/** How many places a team has climbed or dropped, see last_rank in lib/teams.ts. A new one is only new when the years are
+ * compared. Nothing if there is no place to compare with. */
+function change({ rank, last_rank, since, is_new }: Team) {
+  if (!rank || !last_rank) return is_new && since === 'year' ? { words: 'Ny i tabellen', short: 'Ny', color: colors.muted } : null;
   const steps = last_rank - rank;
   if (!steps) return { words: 'Samma plats', short: '–', color: colors.muted };
   return steps > 0
     ? { words: `Upp ${steps}`, short: `${steps}`, color: colors.up, arrow: UP }
     : { words: `Ner ${-steps}`, short: `${-steps}`, color: colors.down, arrow: DOWN };
 }
+
+/** Without them there is no need for a column */
+export const hasChanges = (teams: Team[]) => teams.some((team) => change(team));
 
 export function Change({ team }: { team: Team }) {
   const news = change(team);
@@ -38,7 +42,10 @@ export function Change({ team }: { team: Team }) {
 }
 
 /** What the picture of a shirt says. The number on the back is not a text that can be read out loud. */
-export const spokenPlace = ({ rank }: { rank: number }) => `Plats ${rank}.`;
+export const spokenPlace = ({ rank }: { rank: number | null }) => (rank ? `Plats ${rank}.` : 'Inget nummer än.');
+
+/** For the apps, where all of a row is read as one text */
+const spokenName = ({ rank, team_name }: TeamShirt) => (rank ? `${place(rank)}. ${team_name}` : `${team_name}, inget nummer än`);
 
 /** The name and the series, on one line each */
 export function TeamName({ team }: { team: Team }) {
@@ -54,19 +61,20 @@ interface ListProps {
   teams: Team[];
   /** The team that the page is about */
   current?: string;
-  /** Instead of the weighted points and the change since last year */
+  /** Instead of the weighted points and the arrow */
   detail?: (team: Team) => string;
   testID?: string;
 }
 
 /** Teams under each other. The number on the shirt is the place in the table. */
 export function TeamList({ teams, current, detail, testID }: ListProps) {
+  const isCompared = !detail && hasChanges(teams);
   return (
     <View role="list" testID={testID}>
       {teams.map((team, i) => {
         const isCurrent = team.team_id === current;
         const value = detail ? detail(team) : points(team.weighted_points);
-        const label = [`${place(team.rank)}. ${team.team_name}`, seriesName(team), value, !detail && change(team)?.words];
+        const label = [spokenName(team), seriesName(team), value, isCompared && change(team)?.words];
         return (
           <View role="listitem" key={team.team_id}>
             <Press
@@ -80,7 +88,7 @@ export function TeamList({ teams, current, detail, testID }: ListProps) {
               <Shirt of={team.shirt} size="row" label={spokenPlace(team)} style={styles.shirt} />
               <View style={styles.name}><TeamName team={team} /></View>
               {detail ? <Text style={text(15, 400, colors.muted)}>{value}</Text> : <Text style={heading(22)}>{value}</Text>}
-              {!detail && <View style={styles.changeColumn}><Change team={team} /></View>}
+              {isCompared && <View style={styles.changeColumn}><Change team={team} /></View>}
             </Press>
           </View>
         );
@@ -106,7 +114,7 @@ export function LockerRoom<T extends TeamShirt>({ teams, detail, isWide, isShort
         <View role="listitem" key={team.team_id} style={!isWeb && styles.locker}>
           <Press
             href={teamPath(team.team_id)}
-            aria-label={isWeb ? undefined : `${place(team.rank)}. ${team.team_name}${detail ? `, ${detail(team)}` : ''}`}
+            aria-label={isWeb ? undefined : `${spokenName(team)}${detail ? `, ${detail(team)}` : ''}`}
             testID={testID && `${testID}-${i}`}
           >
             <Shirt of={team.shirt} size="small" label={spokenPlace(team)} />

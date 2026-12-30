@@ -17,11 +17,13 @@ import admin
 import admin_clubs
 import admin_content
 import admin_social
+import admin_seasons
 import admin_teams
 import automation
 import content
 import news
 import notifications
+import season_change
 import sharing
 import shirts
 import social
@@ -59,6 +61,11 @@ async def database_error(request: Request, exc: PyMongoError):
     return JSONResponse({"detail": text}, 503)
 
 
+@app.exception_handler(automation.SeasonLocked)
+async def season_locked(_: Request, exc: automation.SeasonLocked):
+    return admin.render("error.html", 409, title="Säsongen är låst", text=str(exc))
+
+
 @app.exception_handler(admin.PanelError)
 async def panel_error(_: Request, exc: admin.PanelError):
     return admin.render("error.html", exc.status_code, title=exc.title, text=exc.text)
@@ -89,10 +96,15 @@ async def get_marathon_table(
     division: Optional[str] = None,
     season: int = Depends(season_param)
 ):
+    """The teams that wait for a number are last. They are not in the total."""
     teams = get_entries("teams", season, division)
+    waiting = sum(not team["rank"] for team in teams)
     return {
         "entries": teams[(page - 1) * per_page:page * per_page],
-        "total": len(teams),
+        "total": len(teams) - waiting,
+        "waiting": waiting,
+        "is_over": content.current.is_over(season),
+        "start": season_change.next_start(season),
         "page": page,
         "per_page": per_page,
         "total_pages": max(1, math.ceil(len(teams) / per_page)),
@@ -147,7 +159,7 @@ async def get_measuring():
 @api_router.get("/seasons", dependencies=[Depends(cache_in_cdn)])
 async def get_seasons():
     """"moved" has the teams that somebody can have begun to follow when they had another id"""
-    return {"seasons": sorted(content.current.seasons, reverse=True), "default_season": default_season(),
+    return {"seasons": sorted(content.shown_seasons(), reverse=True), "default_season": default_season(),
             "moved": content.current.register.moved()}
 
 
@@ -186,6 +198,14 @@ def find_derby(teams: List[dict]) -> List[dict]:
                     key=lambda pair: (pair[1]["rank"] - pair[0]["rank"], pair[0]["rank"])))
 
 
+def find_weekly_team(teams: List[dict]) -> dict:
+    """The same random team for everybody, all week. It has a number."""
+    year, week, _ = datetime.now(timezone.utc).isocalendar()
+    by_name = sorted(teams, key=lambda team: team["team_name"])
+    order = random.Random(f"{year}-{week}").sample(by_name, len(by_name))
+    return {"week": week, "weekly_team": next((team for team in order if team["rank"]), None)}
+
+
 @api_router.get("/stats", dependencies=[Depends(cache_in_cdn)])
 async def get_stats(season: int = Depends(season_param)):
     entries = get_entries("teams", season)
@@ -196,17 +216,17 @@ async def get_stats(season: int = Depends(season_param)):
     for e in filter(lambda e: e["county"], played):
         winners.setdefault(e["county"], e)
 
-    # Same random team for everyone, all week
-    year, week, _ = datetime.now(timezone.utc).isocalendar()
-    by_name = sorted(entries, key=lambda e: e["team_name"])
-
     return {
+        "season": season,
+        "is_over": content.current.is_over(season),
         "total_teams": len(entries),
         "total_goals": sum(e["goals_for"] for e in entries),
         "total_matches": sum(e["matches_played"] for e in entries) // 2,
         "division_names": divisions_of(entries),
         "division_counts": Counter(e["division"] for e in entries),
         "season_started": bool(played),
+        # Some of the teams that wait for a number, when others have got theirs
+        "waiting": [brief(e) for e in entries if not e["rank"]][:5] if played else [],
         "most_goals_team": max(played, key=lambda e: e["goals_for"], default=None),
         "best_defense_team": min(played, key=lambda e: e["goals_against"], default=None),
         "best_goal_diff_team": max(played, key=lambda e: e["goal_difference"], default=None),
@@ -215,16 +235,15 @@ async def get_stats(season: int = Depends(season_param)):
         "climbers": content.find_climbers(more_than_a_few)[:3],
         "derby": find_derby(played[:20]),
         "county_winners": [{**brief(e), "county": county} for county, e in winners.items()],
-        "week": week,
-        "weekly_team": random.Random(f"{year}-{week}").choice(by_name) if by_name else None,
+        **find_weekly_team(entries),
         "sources": content.current.seasons[season]["sources"] if season in content.current.seasons else [],
     }
 
 
 @api_router.get("/teams-list", dependencies=[Depends(cache_in_cdn)])
 async def get_teams_list(season: int = Depends(season_param)):
-    """Every team in the ranking, with only what it takes to show the shirts"""
-    return {"teams": [brief(team) for team in get_entries("teams", season)], "season": season}
+    """Every team that has a number, with only what it takes to show the shirts"""
+    return {"teams": [brief(team) for team in get_entries("teams", season) if team["rank"]], "season": season}
 
 
 def how_well(team: dict, query: str) -> int:
@@ -257,9 +276,9 @@ async def search_teams(
     query, teams = plain(q.strip()), get_entries("teams", season, division)
     if not query:
         return {"results": [], "total": 0, "query": q}
-    found = sorted(((how_well(team, query), team["rank"], team) for team in teams), key=lambda each: each[:2])
-    results = [team for fit, _, team in found if fit < 5]
-    results += filter(None, (with_other_name(team, query) for fit, _, team in found if fit == 5))
+    found = sorted(((how_well(team, query), team) for team in teams), key=lambda each: (each[0], content.by_rank(each[1])))
+    results = [team for fit, team in found if fit < 5]
+    results += filter(None, (with_other_name(team, query) for fit, team in found if fit == 5))
     return {"results": results[:20], "total": len(results), "query": q}
 
 
@@ -283,8 +302,9 @@ async def get_teams(ids: str = Query(..., max_length=5000)):
     browser can draw the shirt by itself, see static/shirt.js."""
     team_ids = map(content.current.register.followed_as, ids.split(","))
     teams = [content.latest_entry(team_id) for team_id in dict.fromkeys(team_ids)]
-    found = [{**team, "season": season, "look": shirts.shirt_of(team)} for season, team in filter(None, teams)]
-    return {"teams": sorted(found, key=lambda team: (-team["season"], team["rank"]))}
+    found = [{**team, "season": season, "look": shirts.shirt_of(team), "start": season_change.next_start_of(team, season)}
+             for season, team in filter(None, teams)]
+    return {"teams": sorted(found, key=lambda team: (-team["season"], content.by_rank(team)))}
 
 
 def about_the_club(team: dict, season: int) -> dict:
@@ -310,14 +330,14 @@ def about_the_club(team: dict, season: int) -> dict:
 
 
 def year_by_year(team: dict) -> List[dict]:
-    """Without a rank for the years when the team was not in the table. A club that has gone into this one can have its
-    years here too. "name" is what it was called then, if that was something else."""
+    """Without a rank for the years when the team was not in the table, or if it has not played yet. A club that has gone
+    into this one can have its years here too. "name" is what it was called then, if that was something else."""
     keys = ("rank", "division", "league_group", "wins", "draws", "losses", "points", "weighted_points", "shirt")
     register, history = content.current.register, []
     merged = register.merged.get(team["team_id"])
     others = {register.now(link["old"]): link["season"] for link in register.joined(team["team_id"]) if link["years"]}
-    for year in sorted(content.current.seasons, reverse=True):
-        teams = [e for e in get_entries("teams", year) if e["matches_played"]]
+    for year in sorted(content.shown_seasons(), reverse=True):
+        teams = [e for e in get_entries("teams", year) if e["rank"]]
         found = [e for e in teams if e["team_id"] == team["team_id"] or others.get(e["team_id"], year) > year]
         if not found and merged and merged["season"] < year:
             continue  # There was no such club that year
@@ -331,14 +351,15 @@ def year_by_year(team: dict) -> List[dict]:
 async def get_team_page(team_id: str, season: Optional[int] = None):
     """Everything on the page of a team. Without a season: the latest one that the team has."""
     team_id = content.find_team_id(team_id)
-    if team_id is None:
+    latest = team_id and content.latest_entry(team_id)
+    if not latest:
         raise HTTPException(404, "Laget finns inte")
-    if season is None:
-        season, _ = content.latest_entry(team_id)
+    season = latest[0] if season is None else await season_param(season)
     entries = get_entries("teams", season)
     team = find_team(entries, team_id)
-    position = entries.index(team)
-    first = max(0, min(position - 2, len(entries) - 5))  # Five teams, with this one in the middle if possible
+    ranked = [e for e in entries if e["rank"]]
+    position = ranked.index(team) if team["rank"] else len(ranked)
+    first = max(0, min(position - 2, len(ranked) - 5))  # Five teams, with this one in the middle if possible
 
     in_county = [e for e in entries if e["county"] and e["county"] == team["county"]]
     here = content.position_of(team)
@@ -347,7 +368,7 @@ async def get_team_page(team_id: str, season: Optional[int] = None):
 
     order = list(content.MULTIPLIERS)
     beaten = Counter(
-        e["division"] for e in entries[position + 1:] if order.index(e["division"]) < order.index(team["division"])
+        e["division"] for e in ranked[position + 1:] if order.index(e["division"]) < order.index(team["division"])
     )
     highest = min(beaten, key=order.index, default=None)
 
@@ -355,11 +376,15 @@ async def get_team_page(team_id: str, season: Optional[int] = None):
         "season": season,
         "team": team,
         **about_the_club(team, season),
-        "total": len(entries),
+        "total": len(ranked),
+        "waiting": len(entries) - len(ranked),
+        "is_over": content.current.is_over(season),
+        "start": season_change.next_start_of(team, season),
         "arena": content.current.facts.get(team_id, {}).get("arena"),
-        "neighbours": entries[first:first + 5],
-        "county": {"total": len(in_county), "rank": in_county.index(team) + 1} if in_county else None,
-        "nearby": sorted(nearby, key=lambda e: (e["distance"], e["rank"]))[:4],
+        "neighbours": ranked[first:first + 5] if team["rank"] else [],
+        "county": {"total": len(in_county), "rank": in_county.index(team) + 1 if team["rank"] else None}
+        if in_county else None,
+        "nearby": sorted(nearby, key=lambda e: (e["distance"], content.by_rank(e)))[:4],
         # Teams in a higher division that this one is ahead of: the best thing a small club can read about itself
         "ahead_of": {"division": highest, "teams": beaten[highest]} if highest else None,
         "history": year_by_year(team),
@@ -369,18 +394,21 @@ async def get_team_page(team_id: str, season: Optional[int] = None):
 
 @api_router.get("/compare-teams", dependencies=[Depends(cache_in_cdn)])
 async def compare_teams(team1: str = Query(...), team2: str = Query(...), season: Optional[int] = None):
-    """Without a season: the latest one that both teams have been in"""
+    """Without a season: the latest one in which both teams have played"""
     ids = {make_team_id(team1), make_team_id(team2)}
     if season is None:
         season = next((year for year in content.latest_seasons()
-                       if ids <= {team["team_id"] for team in get_entries("teams", year)}), default_season())
+                       if ids <= {team["team_id"] for team in get_entries("teams", year) if team["rank"]}), default_season())
+    else:
+        season = await season_param(season)
     entries = get_entries("teams", season)
     return {"team1": find_team(entries, team1), "team2": find_team(entries, team2), "season": season}
 
 
 for router in (
     api_router, accounts.router, notifications.router, automation.router, sharing.router, shirts.router,
-    social.router, admin.router, admin_teams.router, admin_clubs.router, admin_content.router, admin_social.router,
+    social.router, admin.router, admin_seasons.router, admin_teams.router, admin_clubs.router, admin_content.router,
+    admin_social.router,
 ):
     app.include_router(router)
 app.mount("/admin/static", admin.static_files)

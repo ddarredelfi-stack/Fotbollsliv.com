@@ -9,21 +9,28 @@
   <thead><tr><th>Plats</th><th class="left">Lag</th><th class="left">Serie</th><th><abbr title="Spelade matcher">S</abbr></th><th><abbr title="Vunna">V</abbr></th><th><abbr title="Oavgjorda">O</abbr></th><th><abbr title="Förlorade">F</abbr></th><th>Mål</th><th><abbr title="Poäng">P</abbr></th><th>Viktat</th></tr></thead>
   <tbody>
     {% for team in teams %}
-    <tr data-words="{{ team.words }}" data-series="{{ team.series }}"><td>{{ team.rank }}</td><td class="left"><a class="team-cell" href="/admin/lag/{{ team.team_id }}">{{ shirt(team.shirt) }}{{ team.team_name }}</a></td><td class="left muted">{{ team.series }}</td><td>{{ team.matches_played }}</td><td>{{ team.wins }}</td><td>{{ team.draws }}</td><td>{{ team.losses }}</td><td>{{ team.goals_for }}–{{ team.goals_against }}</td><td>{{ team.points }}</td><td><b>{{ team.weighted_points|decimal }}</b></td></tr>
+    <tr data-words="{{ team.words }}" data-series="{{ team.series }}"><td>{{ team.rank or "–" }}</td><td class="left"><a class="team-cell" href="/admin/lag/{{ team.team_id }}">{{ shirt(team.shirt) }}{{ team.team_name }}</a></td><td class="left muted">{{ team.series }}</td><td>{{ team.matches_played }}</td><td>{{ team.wins }}</td><td>{{ team.draws }}</td><td>{{ team.losses }}</td><td>{{ team.goals_for }}–{{ team.goals_against }}</td><td>{{ team.points }}</td><td><b>{{ team.weighted_points|decimal }}</b></td></tr>
     {% endfor %}
   </tbody>
 </table></div>
 <p class="empty" id="inget" hidden>Inget lag heter så.</p>
 <div class="buttons" id="mer" hidden><button class="button light" type="button">Visa alla {{ teams|length }}</button></div>
 <p class="help">Källa: {% for url in current.source %}<a href="{{ url }}" target="_blank" rel="noopener">{{ url.split("/")[-1]|replace("_", " ")|urldecode }}</a>{% if not loop.last %}, {% endif %}{% endfor %}.</p>
+{% if is_over %}
+<form class="section narrow" method="post" action="/admin/tabeller/{{ season }}/las/{{ "av" if is_locked else "pa" }}">
+  <h2>{{ "Låst" if is_locked else "Inte låst" }}</h2>
+  <p class="lead">{% if is_locked %}Varken automatiken eller nya vikter ändrar tabellen.{% else %}Nya siffror och nya vikter kan fortfarande ändra tabellen.{% endif %} Vikterna är {{ weights }}.</p>
+  <div class="buttons">{% if is_locked %}<button class="button light">Lås upp</button>{% else %}<button class="button">Lås säsongen</button>{% endif %}</div>
+</form>
+{% endif %}
 <section class="section narrow">
   <h2>Äldre versioner</h2>
-  <p class="lead">De tio senaste sparas. Går du tillbaka kan du ändra dig igen.</p>
+  <p class="lead">De tio senaste sparas. {{ "Lås upp säsongen om du vill gå tillbaka till en av dem." if is_locked and versions else "Går du tillbaka kan du ändra dig igen." }}</p>
   <ul class="rows">
     <li class="row"><span class="text">{{ made(current) }}</span>{{ status(("På sajten", "ok", "check")) }}</li>
     {% for version in versions %}
-    <li class="row"><span class="text">{{ made(version) }}</span>
-      <form method="post" action="/admin/tabeller/{{ season }}/tillbaka/{{ version._id }}"><button class="link" data-confirm="Ska sajten visa den här versionen av tabellerna för {{ season }}?">Gå tillbaka</button></form></li>
+    <li class="row"><span class="text">{{ made(version) }}</span>{% if not is_locked %}
+      <form method="post" action="/admin/tabeller/{{ season }}/tillbaka/{{ version._id }}"><button class="link" data-confirm="Ska sajten visa den här versionen av tabellerna för {{ season }}?">Gå tillbaka</button></form>{% endif %}</li>
     {% endfor %}
   </ul>
 </section>

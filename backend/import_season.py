@@ -289,7 +289,8 @@ def main():
     season = build_season(year, divisions)
     add_counties(season, [json.loads(path.read_text("utf-8")) for path in sorted(SEASONS_DIR.glob("*.json"))])
     path = SEASONS_DIR / f"{year}.json"
-    path.write_text(to_json(season), "utf-8")
+    old = json.loads(path.read_text("utf-8")) if path.exists() else {}
+    path.write_text(to_json(old | season), "utf-8")  # The lock and the weights stay in the file
     print(f"Wrote {path}: {len(season['teams'])} teams, {len(season['scorers'])} top scorers")
 
     missing = [team["team_name"] for team in season["teams"] if not team["county"]]

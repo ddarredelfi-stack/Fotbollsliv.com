@@ -253,17 +253,3 @@ class TestSearchEngines:
             published = datetime(2026, 1, 1, tzinfo=timezone.utc)
             content.current.posts.append({"_id": post_id, "draft": draft, "published_at": published})
         assert [page for page in pages() if page.startswith("blogg")] == ["blogg", "blogg/en-text-a1b2c3"]
-
-
-def test_last_rank():
-    """Only when both years have the same divisions, and the season has started"""
-    this_year = content.get_entries("teams", PLAYED_SEASON)
-    ranks = {team["team_id"]: team["rank"] for team in content.get_entries("teams", PLAYED_SEASON - 1)}
-    assert all(team["last_rank"] == ranks.get(team["team_id"]) for team in this_year)
-    assert sum(team["is_new"] for team in this_year) == 16
-    for season in (PLAYED_SEASON - 1, PLAYED_SEASON + 1):  # The first one we have, and one that has not started
-        assert not any(team["last_rank"] or team["is_new"] for team in content.get_entries("teams", season))
-
-    top = [team for team in this_year if team["division"] == "Allsvenskan"]
-    content.add_last_rank(top, content.get_entries("teams", PLAYED_SEASON - 1))
-    assert not any(team["last_rank"] or team["is_new"] for team in top)

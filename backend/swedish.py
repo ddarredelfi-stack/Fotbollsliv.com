@@ -1,5 +1,5 @@
 """Numbers, dates and times the way they are written in Swedish"""
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import List
 
 from config import STOCKHOLM
@@ -103,6 +103,15 @@ def date_of(day: str) -> str:
     """"3 januari", and the year if it is another one"""
     year, month, number = map(int, day.split("-"))
     return f"{number} {MONTHS[month - 1]}" + (f" {year}" if year != local(now_utc()).year else "")
+
+
+def first_round(day: date) -> tuple[str, date]:
+    """"3–4 april" and the last one of the days. A round that begins on a Saturday goes on until Sunday."""
+    last = day + timedelta(days=1) if day.weekday() == 5 else day
+    words = f"{last.day} {MONTHS[last.month - 1]}"
+    if last != day:
+        words = f"{day.day}{'' if day.month == last.month else f' {MONTHS[day.month - 1]}'}–{words}"
+    return words, last
 
 
 def clock(moment: datetime) -> str:

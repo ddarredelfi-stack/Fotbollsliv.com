@@ -18,7 +18,7 @@ import { divisionInText, inWords, number, places, points, signed } from '../lib/
 import { useChoice, useWhenReady } from '../lib/navigation';
 import { useSeason } from '../lib/seasons';
 import { share } from '../lib/share';
-import { comparePath, type Team } from '../lib/teams';
+import { comparePath, hasNumber, type Numbered, type TableAnswer, type Team } from '../lib/teams';
 import { colors, css, heading, lightNumber, onWhite, text, vw } from '../lib/theme';
 
 type Side = 0 | 1;
@@ -32,9 +32,9 @@ export default function CompareScreen() {
   const { latest } = useSeason();
 
   // Until somebody has chosen there are two good teams from the same town, or else the first two in the table
-  const { data: stats } = useApi<{ derby: Team[]; total_teams: number }>('/stats');
-  const top = useApi<{ entries: Team[] }>('/marathon-table', { per_page: 10 }).data?.entries ?? [];
-  const example = stats?.derby.length ? stats.derby : top.slice(0, 2);
+  const { data: stats } = useApi<{ derby: Team[] }>('/stats');
+  const { data: table } = useApi<TableAnswer>('/marathon-table', { per_page: 10 });
+  const example = stats?.derby.length ? stats.derby : table?.entries.slice(0, 2) ?? [];
   const chosen = [first ?? before, second];
   const ids = chosen.map((id, i) => id ?? example.find((team) => team.team_id !== chosen[1 - i])?.team_id);
   if (!chosen[0] && !chosen[1]) ids.splice(0, 2, ...example.map((team) => team.team_id));
@@ -86,7 +86,7 @@ export default function CompareScreen() {
   const title = `${one.short_name} mot ${other.short_name}`;
   // Two teams meet in the latest season that both have been in, so it can be an old one for a team that has left the table
   const year = data && latest && data.season !== latest ? data.season : undefined;
-  const total = stats ? ` bland ${number(stats.total_teams)} lag` : '';
+  const total = table ? ` bland ${number(table.total)} lag` : '';
   return (
     <Page title={isExample ? 'Jämför två lag' : title} description={ABOUT} isFull>
       <View role="region" aria-label="Lagen" style={[styles.versus, css('versus')]}>
@@ -126,19 +126,28 @@ export default function CompareScreen() {
           />
         )}
         <Heading level={1} size={vw(11, 44)} style={css('duel-title')}>{title}</Heading>
-        <Verdict one={one} other={other} year={year} />
-        <Button
-          title="Dela jämförelsen"
-          icon="share"
-          onPress={async () => notify(await share(
-            `${one.team_name} ${year ? 'var' : 'är'} nummer ${one.rank} och ${other.team_name} nummer ${other.rank}${year ? ` i tabellen ${year}` : total}.`,
-            comparePath(one.team_id, other.team_id)
-          ))}
-          style={[styles.share, css('duel-share')]}
-          testID="share-btn"
-        />
+        {hasNumber(one) && hasNumber(other) ? (
+          <>
+            <Verdict one={one} other={other} year={year} />
+            <Button
+              title="Dela jämförelsen"
+              icon="share"
+              onPress={async () => notify(await share(
+                `${one.team_name} ${year ? 'var' : 'är'} nummer ${one.rank} och ${other.team_name} nummer ${other.rank}${year ? ` i tabellen ${year}` : total}.`,
+                comparePath(one.team_id, other.team_id)
+              ))}
+              style={[styles.share, css('duel-share')]}
+              testID="share-btn"
+            />
+          </>
+        ) : (
+          // A team that is new in the table does not have an older season to compare
+          <Text style={[text(21, 800, colors.ink, 1.25), styles.verdict, css('team-rank balance')]}>
+            Lagen går att jämföra när båda har spelat sin första match.
+          </Text>
+        )}
         <Later>
-          <Numbers one={one} other={other} />
+          {hasNumber(one) && hasNumber(other) && <Numbers one={one} other={other} />}
           <Meetings one={one} />
         </Later>
       </Inner>
@@ -150,7 +159,7 @@ const ABOUT =
   'Ställ två svenska herrlag mot varandra, även om de spelar i olika serier. Se vem som är bäst på poäng, vinster och mål.';
 
 /** Who is before the other, and what it would have taken */
-function Verdict({ one, other, year }: { one: Team; other: Team; year?: number }) {
+function Verdict({ one, other, year }: { one: Numbered; other: Numbered; year?: number }) {
   const [better, worse] = one.rank < other.rank ? [one, other] : [other, one];
   const missing = Math.floor((better.weighted_points - worse.weighted_points) / worse.multiplier) + 1;
   const isEqual = better.weighted_points === worse.weighted_points;
@@ -242,9 +251,11 @@ function Numbers({ one, other }: { one: Team; other: Team }) {
 /** Other teams to compare */
 function Meetings({ one }: { one: Team }) {
   const { data: team } = useApi<{ neighbours: Team[]; nearby: Team[] }>(`/teams/${one.team_id}`);
-  const { data: table } = useApi<{ entries: Team[] }>('/marathon-table', { per_page: 10 });
-  const top = table?.entries ?? [];
-  const next = team?.neighbours.find(({ rank }) => rank === one.rank + (one.rank > 1 ? -1 : 1));
+  const { data: table } = useApi<TableAnswer>('/marathon-table', { per_page: 10 });
+  const top: Team[] = table?.entries.filter(hasNumber) ?? [];
+  // The one before it in the table, or the one after it if it is the first. It can have another place than in "one".
+  const position = team?.neighbours.findIndex(({ team_id }) => team_id === one.team_id) ?? 0;
+  const next = team?.neighbours[position ? position - 1 : 1];
   const third = top.filter(({ division }) => division === 'Allsvenskan')[2];
   const meetings = ([
     [one, team?.nearby[0], 'Närmast på kartan'],

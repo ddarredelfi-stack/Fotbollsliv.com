@@ -24,6 +24,7 @@ Vercels schema, var 10:e minut          ──┘                              �
 | `content.py` | Innehållet: läser `data/` och databasen och räknar fram rankingen |
 | `automation.py` | Automationerna, deras schema, frågor till ägaren och ångra |
 | `import_season.py`, `news.py` | Hämtar en säsong från Wikipedia, till och med 2026, och nyheter från sportmedierna |
+| `season_change.py` | Säsongsbytet: när serierna börjar och slutar, vilken säsong sajten visar och låset |
 | `clubs.py`, `colors.py` | Det vi vet om lagen utöver resultaten: korta namn, orter och tröjornas färger, ur `data/teams.json` |
 | `register.py` | Klubbregistret: vilka namn som är samma klubb, och vilka klubbar som har gått ihop |
 | `recognize.py` | Känner igen lagen när en ny säsong börjar och ger varje klubb ett eget id |
@@ -33,7 +34,7 @@ Vercels schema, var 10:e minut          ──┘                              �
 | `accounts.py`, `notifications.py` | Besökarnas konton och notiserna till telefoner |
 | `social.py`, `social_pictures.py` | Mallarna för inläggen till Instagram och X: texterna och bilderna |
 | `social_queue.py`, `buffer.py` | Kön med inlägg, det som behöver ett ja och kontakten med Buffer, som skickar dem |
-| `admin.py`, `admin_teams.py`, `admin_clubs.py`, `admin_content.py`, `admin_social.py` | Adminpanelens sidor. Utseendet ligger i `templates/` och `static/` |
+| `admin.py`, `admin_seasons.py`, `admin_teams.py`, `admin_clubs.py`, `admin_content.py`, `admin_social.py` | Adminpanelens sidor. Utseendet ligger i `templates/` och `static/` |
 | `questions.py` | Det som automatiken frågar ägaren om |
 | `swedish.py` | Datum, tal och uppräkningar på svenska |
 | `config.py`, `database.py` | Miljövariablerna och databasen |
@@ -89,7 +90,7 @@ Besökare kan inte skapa konto förrän ägaren öppnar för det, under *Instäl
 
 | Automation | Förval | Vad den gör |
 | --- | --- | --- |
-| Tabeller och skytteliga | 05:30 | Hämtar resultaten och räknar om rankingen. Lägger upp en ny säsong när den börjar. För 2027 saknas en källa |
+| Tabeller och skytteliga | 05:30 | Hämtar resultaten och räknar om rankingen. Lägger upp en ny säsong när den börjar och låser den när den är slut. För 2027 saknas en källa |
 | Nyheter | Varje halvtimme | Samlar artiklar och säger till om en källa har tystnat |
 | Notiser till följare | 09:00 | Berättar för den som följer ett lag att det har spelat |
 | Inlägg till Instagram och X | Var tionde minut | Planerar inläggen, frågar ägaren och skickar det som är dags |
@@ -99,6 +100,19 @@ Besökare kan inte skapa konto förrän ägaren öppnar för det, under *Instäl
 Schemat i `vercel.json` anropar `/api/cron/tick` var tionde minut. Då körs det som är dags enligt panelen, där tiderna
 ändras. Tabellerna publiceras direkt när siffrorna går ihop. Ser något konstigt ut, till exempel att ett lag är borta,
 ligger de gamla kvar och frågan hamnar under *Godkänn*. De tio senaste versionerna av en säsong går att återställa.
+
+### När en ny säsong börjar
+
+Sajten byter säsong av sig själv när det första resultatet har kommit. Varje lag får sitt nummer efter sin första match.
+Till dess hänger tröjan utan nummer, och sajten skriver ut när serien börjar. Pilen visar hur laget har rört sig på en
+vecka. När säsongen är slut jämför den med året före.
+
+Två veckor efter den sista matchen låses tabellen med sina vikter. Sedan ändrar varken automatiken eller nya vikter den.
+Säsongerna 2025 och 2026 är redan låsta.
+
+Allt det här styrs under *Tabeller* i panelen. Där går det att stoppa bytet, visa den förra säsongen igen, skriva in när
+serierna börjar och låsa eller låsa upp en säsong. De datum som redan är kända ligger i `backend/data/calendar.json`, med
+källor. Det som skrivs in i panelen går före.
 
 ### När ett lag byter namn
 
@@ -141,7 +155,7 @@ python import_season.py 2026
 ```
 
 Skriptet skriver ingenting om siffrorna inte går ihop, och det säger nej till säsongerna efter 2026. Hämta inte 2025 igen,
-där är några lagnamn rättade för hand.
+där är några lagnamn rättade för hand. Låset och vikterna står i samma fil och ligger kvar när säsongen hämtas igen.
 
 Sajtens sidor är färdiga redan när de skickas, så att Google kan läsa dem och besökaren slipper vänta. Siffrorna i dem
 kommer från `frontend/data/pages.json`, och när sidan har öppnats hämtar den nyare från servern. Skapa om filen när något

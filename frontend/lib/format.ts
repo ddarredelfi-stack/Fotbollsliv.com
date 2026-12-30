@@ -1,4 +1,4 @@
-import type { Team } from './teams';
+import type { Start, TableAnswer, Team } from './teams';
 
 const MONTHS = ['jan', 'feb', 'mars', 'april', 'maj', 'juni', 'juli', 'aug', 'sep', 'okt', 'nov', 'dec'];
 
@@ -43,6 +43,10 @@ export function inWords(n: number): string {
   return WORDS[n] ?? number(n);
 }
 
+export function capital(words: string): string {
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
 /** "en plats" or "sju platser" */
 export function places(n: number): string {
   return n === 1 ? 'en plats' : `${inWords(n)} platser`;
@@ -72,13 +76,36 @@ export function countyName(county: string): string {
   return COUNTIES[county] ?? county;
 }
 
-/** "Upp 81 platser sedan 2025", or nothing if there is no last year to compare with. "season" is the year that it is about. */
-export function newsOfTheYear({ rank, last_rank, is_new }: Pick<Team, 'rank' | 'last_rank' | 'is_new'>, season: number): string {
-  if (!last_rank) return is_new ? `Ny i tabellen ${season}` : '';
+/** "Upp 20 platser på en vecka", or "Upp 81 platser sedan 2025" when the season is over. Nothing if there is no place to
+ * compare with. "season" is the year that it is about. */
+export function newsOf({ rank, last_rank, since, is_new }: Team, season: number): string {
+  if (!rank || !last_rank) return is_new ? `Ny i tabellen ${season}` : '';
   const change = last_rank - rank;
-  if (!change) return `Samma plats som ${season - 1}`;
+  if (!change) return `Samma plats som ${since === 'week' ? 'för en vecka sedan' : season - 1}`;
   const steps = Math.abs(change);
-  return `${change > 0 ? 'Upp' : 'Ner'} ${steps === 1 ? 'en plats' : `${steps} platser`} sedan ${season - 1}`;
+  return `${change > 0 ? 'Upp' : 'Ner'} ${steps === 1 ? 'en plats' : `${steps} platser`} ${since === 'week' ? 'på en vecka' : `sedan ${season - 1}`}`;
+}
+
+/** What the arrows are about, when there are any */
+export function aboutTheArrow({ is_over: isOver, season }: Pick<TableAnswer, 'is_over' | 'season'>): string {
+  return isOver ? `Pilen jämför med ${season - 1}.` : 'Pilen visar förändringen på en vecka.';
+}
+
+/** "Slutade etta 2026" or "Slutade 132:a 2026", or nothing if it was not in the table */
+export function lastYear({ last_year }: Team, season: number): string {
+  return last_year ? `Slutade ${last_year === 1 ? 'etta' : place(last_year)} ${season - 1}` : '';
+}
+
+/** "3–4 april", or nothing if we do not know when it begins, or if those days have been. "today" is from useToday. */
+export function daysOf(start: Start | null, today?: string): string | null {
+  return start?.until && !(today && today > start.until) ? start.days : null;
+}
+
+/** "Division 2 börjar 17–18 april. Numret kommer när laget har spelat sin första match." */
+export function whatTheyWaitFor(start: Start | null, today?: string): string {
+  const days = daysOf(start, today);
+  const begins = days && start?.series ? `${capital(start.series)} börjar ${days}. ` : '';
+  return `${begins}Numret kommer när laget har spelat sin första match.`;
 }
 
 /** Easy to compare: small letters and no dots, so that "Orebro" finds Örebro */

@@ -11,7 +11,12 @@
         <div class="stepper"><input id="vikt-{{ loop.index }}" name="{{ division.key }}" value="{{ division.weight|decimal }}" inputmode="decimal" autocomplete="off" maxlength="4" required></div></div>
       {% endfor %}
     </div>
-    {{ select("Gäller", "from", [("next", "Från säsongen %d"|format(season + 1)), ("all", "Alla säsonger, även gamla")], "next", "Tabellen för %d räknas med de förra vikterna."|format(season) if is_new_next_year else "") }}
+    {% if can_change_all %}
+    {{ select("Gäller", "from", [("next", "Från säsongen %d"|format(season + 1)), ("all", "Alla säsonger som inte är låsta")], "next", "Tabellen för %d räknas med de förra vikterna."|format(season) if is_new_next_year else "") }}
+    {% else %}
+    <input type="hidden" name="from" value="next">
+    <p class="help">Gäller från säsongen {{ season + 1 }}. {{ locked }} är låsta och behåller sina vikter.</p>
+    {% endif %}
     <div class="buttons"><button class="button">Spara vikterna</button><button class="button light" type="reset" hidden>Ångra</button></div>
   </form>
   <aside class="preview" aria-live="polite" hidden></aside>

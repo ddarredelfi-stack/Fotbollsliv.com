@@ -3,17 +3,20 @@ import { StyleSheet, Text, View } from 'react-native';
 import { Chip, Chips, Switcher } from '../../components/Chips';
 import { ErrorState, Loading } from '../../components/ErrorState';
 import { Later } from '../../components/Later';
+import { Part } from '../../components/Layout';
 import { Page } from '../../components/Page';
 import { TeamSearch } from '../../components/Search';
 import { Select } from '../../components/Select';
 import { Cell, NameCell, Row, ShirtCell } from '../../components/Table';
-import { Change, LockerRoom, spokenPlace, TeamName } from '../../components/Teams';
-import { Intro, Spoken, Title } from '../../components/Texts';
+import { Change, hasChanges, LockerRoom, spokenPlace, TeamName } from '../../components/Teams';
+import { Intro, SectionTitle, Spoken, Title } from '../../components/Texts';
 import { useApi } from '../../lib/api';
-import { countyName, divisionInText, divisionName, number, points, signed } from '../../lib/format';
-import { useChoice, useWhenReady } from '../../lib/navigation';
+import {
+  aboutTheArrow, capital, countyName, divisionInText, divisionName, inWords, number, place, points, signed, whatTheyWaitFor,
+} from '../../lib/format';
+import { useChoice, useLinkedPart, useToday, useWhenReady } from '../../lib/navigation';
 import { useDivisions, useSeason } from '../../lib/seasons';
-import { teamPath, type Team } from '../../lib/teams';
+import { hasNumber, teamPath, type Start, type TableAnswer, type Team } from '../../lib/teams';
 import { colors, css, text } from '../../lib/theme';
 
 /** The numbers that a phone can show, one at a time */
@@ -31,13 +34,16 @@ export default function TableScreen() {
 
   // The first rows are in the page from the start, and the others come when it is on the screen
   const isReady = !!useWhenReady(true);
-  const { data, error } = useApi<{ entries: Team[]; total: number; season: number }>(
+  const { data, error } = useApi<TableAnswer>(
     '/marathon-table', { per_page: isReady ? 200 : 50, season: chosen }, { enabled: isReady, keepPrevious: true }
   );
   const all = data?.entries ?? [];
-  const total = data?.total ?? 0;
+  const total = data ? data.total + data.waiting : 0;
+  const isComplete = all.length >= total;
   const teams = all.filter((team) => (!division || team.division === division) && (!county || team.county === county));
-  const isWaiting = !data || ((division || county) && all.length < total);
+  const isFiltered = teams.length < all.length;
+  const numbered = teams.filter(hasNumber);
+  const waiting = teams.filter((team) => !hasNumber(team));
 
   const counties = [...new Set(all.map((team) => team.county))].filter(Boolean)
     .map((name): [string, string] => [name, countyName(name)]).sort(([, a], [, b]) => a.localeCompare(b, 'sv'));
@@ -87,19 +93,29 @@ export default function TableScreen() {
         </Chips>
       </View>
 
-      {isWaiting ? (error ? <ErrorState error={error} title="Tabellen gick inte att hämta" /> : <Loading title="Hämtar tabellen." />) : (
+      {!data || (isFiltered && !isComplete) ? (
+        error ? <ErrorState error={error} title="Tabellen gick inte att hämta" /> : <Loading title="Hämtar tabellen." />
+      ) : (
         <>
           <Text style={[text(16, 400, colors.muted), styles.count]} aria-live="polite" testID="team-count">
-            {teams.length === all.length ? number(total) : `${number(teams.length)} av ${number(total)}`} lag, säsongen {data.season}
+            {data.waiting && !isFiltered
+              ? `${number(data.total)} av ${number(total)} lag har börjat säsongen ${data.season}`
+              : `${isFiltered ? `${number(teams.length)} av ` : ''}${number(total)} lag, ${data.is_over ? 'slutställning' : 'säsongen'} ${data.season}`}
+            {/* On a computer the column has a heading */}
+            {view !== 'rum' && hasChanges(numbered) && <Text style={css('narrow-text')}>. {aboutTheArrow(data)}</Text>}
           </Text>
           {!teams.length ? (
             <Text style={[text(16, 400, colors.muted), styles.empty]}>
               {county && division ? 'Inga lag i den serien i det länet.' : 'Inga lag att visa.'}
             </Text>
-          ) : view === 'rum' ? (
-            <LockerRoom teams={teams} testID="locker" />
+          ) : !!numbered.length && (view === 'rum' ? (
+            <LockerRoom teams={numbered} testID="locker" />
           ) : (
-            <Table teams={teams} season={data.season} column={column} onColumn={setColumn} />
+            <Table teams={numbered} answer={data} column={column} onColumn={setColumn} />
+          ))}
+          {/* They are last in the answer. The start can be about another series than the one that is chosen. */}
+          {!!waiting.length && isComplete && (
+            <Waiting teams={waiting} season={data.season} start={isFiltered ? null : data.start} isRoom={view === 'rum'} />
           )}
         </>
       )}
@@ -107,12 +123,12 @@ export default function TableScreen() {
   );
 }
 
-function Table({ teams, season, column, onColumn }: {
-  teams: Team[]; season: number; column: Column; onColumn: (column: Column) => void;
+function Table({ teams, answer, column, onColumn }: {
+  teams: Team[]; answer: TableAnswer; column: Column; onColumn: (column: Column) => void;
 }) {
-  const isCompared = teams.some((team) => team.last_rank || team.is_new);
+  const isCompared = hasChanges(teams);
   return (
-    <View role="table" aria-label={`Supermaratontabellen ${season}`} style={styles.table}>
+    <View role="table" aria-label={`Supermaratontabellen ${answer.season}`} style={styles.table}>
       <Row isHeader>
         <Cell column="shirt" isHeader isShown><Spoken>Plats</Spoken></Cell>
         <Cell column="name" isHeader isShown>Lag</Cell>
@@ -134,7 +150,9 @@ function Table({ teams, season, column, onColumn }: {
             testID="column-picker"
           />
         </View>
-        {isCompared && <Cell column="change" isHeader isShown isSpoken>Mot {season - 1}</Cell>}
+        {isCompared && (
+          <Cell column="change" isHeader isShown isSpoken>{answer.is_over ? `Mot ${answer.season - 1}` : 'På en vecka'}</Cell>
+        )}
       </Row>
       <Later>
         {teams.map((team) => <TeamRow key={team.team_id} team={team} column={column} isCompared={isCompared} />)}
@@ -162,6 +180,38 @@ const TeamRow = memo(function TeamRow({ team, column, isCompared }: { team: Team
     </Row>
   );
 });
+
+/** The teams that have not played yet, in the order of last year. The start page has a link to them. */
+function Waiting({ teams, season, start, isRoom }: { teams: Team[]; season: number; start: Start | null; isRoom: boolean }) {
+  const title = `${capital(inWords(teams.length))} lag väntar på sitt nummer`;
+  const today = useToday();
+  useLinkedPart('vantar');
+  return (
+    <View id="vantar" role="region" aria-label={title} tabIndex={-1}>
+      <Part>
+        <SectionTitle about={whatTheyWaitFor(start, today)}>{title}</SectionTitle>
+        {isRoom ? <LockerRoom teams={teams} testID="waiting-locker" /> : (
+          <View role="table" aria-label={title} style={styles.table}>
+            <Row isHeader>
+              <Cell column="shirt" isHeader isShown><Spoken>Tröja</Spoken></Cell>
+              <Cell column="name" isHeader isShown>Lag</Cell>
+              <Cell column="text" isHeader>Län</Cell>
+              <Cell column="weighted" isHeader isShown>Plats {season - 1}</Cell>
+            </Row>
+            {teams.map((team) => (
+              <Row key={team.team_id} testID={`waiting-${team.team_id}`}>
+                <ShirtCell of={team.shirt} label={spokenPlace(team)} />
+                <NameCell href={teamPath(team.team_id)}><TeamName team={team} /></NameCell>
+                <Cell column="text">{countyName(team.county)}</Cell>
+                <Cell column="weighted" isShown>{team.last_year ? place(team.last_year) : 'Ny'}</Cell>
+              </Row>
+            ))}
+          </View>
+        )}
+      </Part>
+    </View>
+  );
+}
 
 const styles = StyleSheet.create({
   tools: { gap: 12, marginTop: 18 },

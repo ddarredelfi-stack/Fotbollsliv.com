@@ -29,6 +29,7 @@ import buffer
 import content
 import import_season
 import news
+import season_change
 import server
 import social_queue
 from database import find_db
@@ -251,7 +252,8 @@ def fake_buffer(new_buffer, call, db):
 
 @pytest.fixture(autouse=True)
 def seasons(monkeypatch):
-    """The real seasons up to PLAYED_SEASON, and one that has not started. In the tests it has a source: Wikipedia."""
+    """The real seasons up to PLAYED_SEASON, and one that begins later in the spring. In the tests it has a source:
+    Wikipedia."""
     results = {year: season for year, season in content.files.results.items() if year <= PLAYED_SEASON}
     nothing = {"wins": 0, "draws": 0, "losses": 0, "goals_for": 0, "goals_against": 0}
     teams = [team | nothing for team in results[PLAYED_SEASON]["teams"]]
@@ -261,6 +263,16 @@ def seasons(monkeypatch):
     monkeypatch.setattr(content, "current", files)
     monkeypatch.setattr(content, "_checked_at", 0.0)
     monkeypatch.setattr(import_season, "LAST_SEASON", NEW_SEASON)
+    days = {"first": f"{NEW_SEASON}-05-22", "last": f"{NEW_SEASON}-11-27", "source": "https://example.com/omgangar"}
+    monkeypatch.setattr(season_change, "CALENDAR", {NEW_SEASON: dict.fromkeys(content.series_in(teams), days)})
+
+
+@pytest.fixture
+def going_on():
+    """The last season is not over yet, so its numbers can change. On the site it is locked."""
+    for state in content.SEASON_STATE:
+        content.current.results[PLAYED_SEASON].pop(state, None)
+    content.current.__post_init__()
 
 
 @pytest.fixture
@@ -271,13 +283,13 @@ def no_source(monkeypatch):
 
 @pytest.fixture
 def play():
-    """Let a team win a match"""
-    def play_match(team_id, season=NEW_SEASON):
-        team = next(team for team in content.get_entries("teams", season) if team["team_id"] == team_id)
-        team["matches_played"] += 1
-        team["wins"] += 1
-        return team
-    return play_match
+    """Let a team win some matches"""
+    def play_matches(team_id, season=NEW_SEASON, times=1):
+        ids = content.current.seasons[season]["ids"]
+        next(team for team in content.current.results[season]["teams"] if ids[team["team_name"]] == team_id)["wins"] += times
+        content.current.__post_init__()
+        return next(team for team in content.get_entries("teams", season) if team["team_id"] == team_id)
+    return play_matches
 
 
 @pytest.fixture(scope="session")

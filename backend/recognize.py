@@ -50,12 +50,16 @@ class Candidate:
 
 # --- Between two seasons ---
 
+def has_all_divisions(season: int) -> bool:
+    """The ones that there were in the season before. Those of a new season can come one by one."""
+    now, before = (Counter(team["division"] for team in get_entries("teams", year)) for year in (season, season - 1))
+    return bool(before) and all(now[division] >= COMPLETE * count for division, count in before.items())
+
+
 def compared_season() -> Optional[int]:
-    """The latest season, if it can be compared with the one before. The divisions of a new season can come one by one, and
-    nobody is missing until they are all there."""
+    """The latest season, if it can be compared with the one before. Nobody is missing until all the divisions are there."""
     latest = max(content.current.seasons)
-    now, before = (Counter(team["division"] for team in get_entries("teams", season)) for season in (latest, latest - 1))
-    return latest if before and all(now[division] >= COMPLETE * count for division, count in before.items()) else None
+    return latest if has_all_divisions(latest) else None
 
 
 def place_in_series(team: dict, season: int) -> tuple[int, int]:

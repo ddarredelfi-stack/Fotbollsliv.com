@@ -4,7 +4,7 @@ import { StyleSheet, Text, View } from 'react-native';
 import { useApi } from '../lib/api';
 import { placeAmong } from '../lib/format';
 import { useWhenReady } from '../lib/navigation';
-import { teamPath, type TeamShirt } from '../lib/teams';
+import { teamPath, type Numbered, type TeamShirt } from '../lib/teams';
 import { colors, css, heading, text } from '../lib/theme';
 import { RoundButton } from './Press';
 import type { RailProps } from './Rail';
@@ -27,7 +27,7 @@ export function Rail({ teams: first, total, title, about }: RailProps) {
   const [said, setSaid] = useState('');
   /** Where the walls are on their way to, so that it is possible to press many times */
   const target = useRef<number>(undefined);
-  const { data } = useApi<{ teams: TeamShirt[] }>('/teams-list', {}, { enabled: !!useWhenReady(true) });
+  const { data } = useApi<{ teams: Numbered<TeamShirt>[] }>('/teams-list', {}, { enabled: !!useWhenReady(true) });
   const teams = data?.teams ?? first;
   const isWhite = teams[Math.min(current, teams.length - 1)].wall_text === colors.white;
 
@@ -69,7 +69,7 @@ export function Rail({ teams: first, total, title, about }: RailProps) {
 
   const find = (team: TeamShirt) => {
     const index = teams.findIndex(({ team_id }) => team_id === team.team_id);
-    if (index < 0) router.push(teamPath(team.team_id) as Href); // The other teams are still on their way
+    if (index < 0) router.push(teamPath(team.team_id) as Href); // It has no number yet, or the others are still on their way
     else go(index);
   };
 
@@ -86,8 +86,16 @@ export function Rail({ teams: first, total, title, about }: RailProps) {
         onTouchStart={letGo}
         onKeyDown={pressKey}
       >
+        {/* The browser follows a wall that gets another place. The first one is always the same, so that the row still begins
+            with number one when another team is that in the newer figures. */}
         {teams.map((team, i) => (
-          <Slot key={team.team_id} team={team} total={total} isNear={i > current - 3 && i < current + 6} isFirst={i === start} />
+          <Slot
+            key={i ? team.team_id : 'first'}
+            team={team}
+            total={total}
+            isNear={i > current - 3 && i < current + 6}
+            isFirst={i === start}
+          />
         ))}
       </div>
       <Title style={[styles.title, css('start-title')]}>{title}</Title>
@@ -98,7 +106,7 @@ export function Rail({ teams: first, total, title, about }: RailProps) {
           style={css('arrow')} testID="previous-shirt-btn"
         />
         <RoundButton
-          icon="next" kind="white" aria-label="Nästa tröja" onPress={() => step(1)} disabled={current === total - 1}
+          icon="next" kind="white" aria-label="Nästa tröja" onPress={() => step(1)} disabled={current === teams.length - 1}
           style={css('arrow')} testID="next-shirt-btn"
         />
       </View>
@@ -109,7 +117,7 @@ export function Rail({ teams: first, total, title, about }: RailProps) {
 }
 
 const Slot = memo(function Slot({ team, total, isNear, isFirst }: {
-  team: TeamShirt; total: number; isNear: boolean; isFirst: boolean;
+  team: Numbered<TeamShirt>; total: number; isNear: boolean; isFirst: boolean;
 }) {
   const path = teamPath(team.team_id);
   return (
@@ -127,7 +135,8 @@ const Slot = memo(function Slot({ team, total, isNear, isFirst }: {
     >
       {isNear && (
         <>
-          <Shirt of={team.shirt} shadow isFirst={isFirst} style={css('rail-shirt')} />
+          {/* A browser shows the old picture until the new one is here, so another team has to begin without one */}
+          <Shirt key={team.team_id} of={team.shirt} shadow isFirst={isFirst} style={css('rail-shirt')} />
           <View style={[styles.text, css('rail-text')]}>
             <Text style={[heading(29, team.wall_text, 1), css('rail-name')]}>{team.team_name}</Text>
             <Text style={[text(15, 500, team.wall_text, 1.3), styles.place, css('rail-place')]}>{placeAmong(team.rank, total)}</Text>

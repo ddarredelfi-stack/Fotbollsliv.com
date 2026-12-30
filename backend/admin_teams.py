@@ -1,4 +1,4 @@
-"""The parts of the admin panel for the numbers: the tables, the teams and their shirts, and where the results come from"""
+"""The parts of the admin panel for the teams and their shirts, and for where the results come from"""
 import re
 from collections import defaultdict
 from datetime import date
@@ -12,7 +12,7 @@ import content
 import import_season
 import recognize
 import social_queue
-from admin import (Panel, PanelError, get_owner, get_panel, latest_teams, only_from_the_panel, teams_without_colors,
+from admin import (Panel, get_owner, get_panel, latest_teams, only_from_the_panel, teams_without_colors,
                    teams_without_county)
 from admin_clubs import (about_club, describe, every_team, find_team, find_teams, for_the_search, in_results, is_here,
                          is_name, one_line, short_name_now)
@@ -20,10 +20,10 @@ from automation import JOBS, get_state
 from clubs import FACTS, make_slug
 from colors import INK, UNKNOWN, WHITE, contrast
 from config import STOCKHOLM
-from content import make_team_id, plain, series_name
+from content import make_team_id, plain, series_in, series_name
 from database import now_utc
 from recognize import name_now
-from swedish import alphabetical, in_words, in_year, listed, when
+from swedish import alphabetical, in_year, listed
 
 router = APIRouter(prefix="/admin", include_in_schema=False, dependencies=[Depends(only_from_the_panel)])
 
@@ -38,61 +38,6 @@ PATTERNS = {
 PARTS = {"body": "Tröjan", "second": "Andra färgen", "sleeves": "Ärmar", "collar": "Krage", "cuffs": "Ärmslut",
          "text": "Siffror"}
 SHOWN = 30  # Teams in a list before somebody asks for all of them
-
-
-# --- Tables ---
-
-def find_season(season: int) -> dict:
-    if season not in content.current.results:
-        raise PanelError(404, "Säsongen finns inte", f"Det finns inga tabeller för {season}.")
-    return content.current.results[season]
-
-
-def describe_season(season: int, first: int) -> dict:
-    results, teams = content.current.results[season], content.get_entries("teams", season)
-    changed = results.get("updated_at") and f"Ändrad {when(results['updated_at'])} av {results['updated_by']}."
-    if season > first:
-        return {"season": season, "title": "Inte börjat",
-                "text": f"{len(teams)} lag. Visas på sajten när den första matchen är spelad."}
-    leagues = in_words(len(content.divisions_of(teams)))
-    return {"season": season, "title": f"{len(teams)} lag i {leagues} {'serie' if leagues == 'en' else 'serier'}",
-            "text": " ".join(filter(None, ["Visas först på sajten." if season == first else "", changed]))}
-
-
-@router.get("/tabeller")
-async def seasons(panel: Panel = Depends(get_panel)):
-    first = content.default_season()
-    return await panel.page(
-        "seasons.html", "Tabeller", next_season=first + 1 if first + 1 not in content.current.results else None,
-        seasons=[describe_season(season, first) for season in sorted(content.current.results, reverse=True)],
-        state=await get_state(panel.db, JOBS["tabeller"]),
-        has_source=automation.has_source(now_utc().astimezone(STOCKHOLM).year),
-    )
-
-
-@router.get("/tabeller/{season}")
-async def season_page(season: int, panel: Panel = Depends(get_panel)):
-    results, teams = find_season(season), content.get_entries("teams", season)
-    old = panel.db["season_versions"].find({"season": season}, {"results": 0}).sort("replaced_at", -1)
-    return await panel.page(
-        "season.html", "Tabeller", f"Säsongen {season}", back=("Tabeller", "/admin/tabeller"), season=season,
-        teams=[{**team, "series": series_name(team), "words": plain(team["team_name"])} for team in teams],
-        series=series_in(teams), current=results, versions=await old.to_list(),
-    )
-
-
-@router.post("/tabeller/{season}/tillbaka/{version_id}")
-async def undo(season: int, version_id: str, panel: Panel = Depends(get_panel)):
-    if not await automation.undo(panel.db, version_id, panel.user["name"]):
-        return panel.go(f"/admin/tabeller/{season}", "Versionen finns inte längre.")
-    return panel.go(f"/admin/tabeller/{season}", "Den äldre versionen visas nu. Den förra finns kvar i listan.")
-
-
-def series_in(teams: List[dict]) -> List[str]:
-    """From the top division down"""
-    divisions = content.divisions_of(teams)
-    order = {series_name(team): (divisions.index(team["division"]), team["league_group"]) for team in teams}
-    return sorted(order, key=order.get)
 
 
 # --- Teams and shirts ---
@@ -139,8 +84,9 @@ async def team_page(team_id: str, panel: Panel = Depends(get_panel)):
     known, club = content.current.facts.get(team_id, {}), about_club(team)
     shirt, is_known = known.get("shirt", UNKNOWN), "shirt" in known
     where = [f"{series_name(team)}." if season == max(content.current.seasons) else f"{series_name(team)} {season}."]
-    if team["matches_played"]:
-        where.append(f"Nummer {team['rank']} av {len(content.get_entries('teams', season))}.")
+    if team["rank"]:
+        numbered = [other for other in content.get_entries("teams", season) if other["rank"]]
+        where.append(f"Nummer {team['rank']} av {len(numbered)}.")
     if not is_known:
         where.append("Laget har ingen färg än.")
     without = [other for other in teams_without_colors() if other["team_id"] != team_id]
@@ -226,13 +172,13 @@ async def sources_page(serie: str = "", panel: Panel = Depends(get_panel)):
     season = max(content.current.seasons)
     teams, tables = content.get_entries("teams", season), await get_state(panel.db, JOBS["tabeller"])
     today = now_utc().astimezone(STOCKHOLM).date()
-    has_source = automation.has_source(today.year)
-    series, checked = series_in(teams), has_source and tables["last_run"] and tables["last_run"]["started_at"]
+    has_source, is_locked = not automation.lacks_source(), content.current.is_locked(season)
+    series, checked = list(series_in(teams)), has_source and tables["last_run"] and tables["last_run"]["started_at"]
     posts = await get_state(panel.db, JOBS["inlagg"])
     places, problem = social_queue.list_accounts(posts), social_queue.problem_with_buffer(posts)
     return await panel.page(
         "sources.html", "Källor", season=season, checked=checked, is_on=has_source and tables["on"], series=series,
-        last_season=import_season.LAST_SEASON,
+        last_season=import_season.LAST_SEASON, is_locked=is_locked,
         places=places, problem=problem, has_key=bool(buffer.BUFFER_API_KEY), unknown=len(recognize.guesses()),
         has_steps=problem == social_queue.WRONG_KEY or not any(place["choices"] for place in places),
         chosen=next((name for name in series if make_slug(name) == serie), series[0]),
@@ -285,6 +231,8 @@ async def save_result(home: str = Form(""), away: str = Form(""), home_goals: st
     teams = {team["team_id"]: team for team in content.get_entries("teams", season)}
     one, other = teams.get(home), teams.get(away)
     here = "/admin/kallor" + (f"?serie={make_slug(series_name(one))}" if one else "")
+    if content.current.is_locked(season):
+        return panel.go(here, f"Säsongen {season} är låst. Lås upp den under Tabeller först.")
     if not one or not other or one == other:
         return panel.go(here, "Välj två olika lag.")
     if series_name(one) != series_name(other):

@@ -12,7 +12,7 @@ import secrets
 import time
 from collections import Counter
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from typing import List, Optional
 from urllib.parse import quote, unquote, urlsplit
 
@@ -25,6 +25,7 @@ import automation
 import content
 import news
 import notifications
+import season_change
 import social_queue
 from accounts import check_login, create_user, make_session_id, new_password, start_session
 from automation import JOBS, RETRIES, by_name, get_state, next_time, played
@@ -187,6 +188,32 @@ class Todo:
     count: int = 1  # In the menu
 
 
+def find_season_todos(fetches: bool) -> List[Todo]:
+    """What the change of seasons waits for. "fetches" is if the results come by themselves."""
+    area, url, latest = "Tabeller", "/admin/tabeller", max(content.current.started)
+    todos, coming = [], latest + 1 if content.current.is_over(latest) else latest
+    if season_change.held_back():
+        todos.append(Todo(f"Sajten visar {content.default_season()}, fast {latest} har börjat", area, url,
+                          "Visa den nya säsongen när siffrorna stämmer."))
+    if fetches and season_change.is_late_to_begin(coming):
+        todos.append(Todo(f"Inget resultat från {coming} har kommit", area, url,
+                          f"Säsongen skulle börja {date_of(season_change.first_day(coming).isoformat())}. "
+                          "Kontrollera källan och datumen."))
+    if season_change.is_late_to_end(latest):
+        todos.append(Todo(f"Matcher saknas i tabellen för {latest}", area, url,
+                          f"Den sista omgången var {date_of(season_change.last_day(latest).isoformat())}. "
+                          "Skriv in resultaten, eller lås säsongen som den är."))
+    for season, results in sorted(content.current.results.items()):
+        if results.get("is_locked") is False:
+            todos.append(Todo(f"Säsongen {season} är inte låst", area, f"{url}/{season}",
+                              "Lås den när tabellen stämmer. Till dess kan nya vikter ändra den."))
+    first = season_change.first_day(coming) or date(coming, 4, 1)
+    if season_change.today() >= first - season_change.SOON and (unknown := season_change.without_date(coming)):
+        todos.append(Todo(f"Datum saknas för {unknown}", area, f"{url}/{coming}/datum",
+                          "Sajten skriver ut när serien börjar för lagen som väntar på sitt nummer.", "Skriv in datum"))
+    return todos
+
+
 def find_stop(settings: dict) -> List[Todo]:
     """Why nothing happens by itself, if that is so"""
     area, url = "Automationer", "/admin/automationer"
@@ -216,9 +243,10 @@ async def find_todos(db) -> List[Todo]:
             todos.append(Todo(f"{JOBS[key].name} fungerar inte", "Automationer", f"/admin/automationer/{key}",
                               f"Sedan {when(state['failing_since'])}. {state['last_run']['summary']}"))
 
-    if states["tabeller"]["on"] and lacks_source(JOBS["tabeller"]):
-        todos.append(Todo(f"Resultaten för {local(now).year} saknar källa", "Källor", "/admin/kallor",
+    if states["tabeller"]["on"] and automation.lacks_source():
+        todos.append(Todo(f"Resultaten för {automation.season_to_fetch()} saknar källa", "Källor", "/admin/kallor",
                           f"Tabellen för {content.default_season()} visas så länge. Säg till Claude vilken källa du väljer."))
+    todos += find_season_todos(states["tabeller"]["on"] and not automation.lacks_source())
 
     phones = await db["push_tokens"].estimated_document_count()
     if phones >= 0.9 * notifications.MAX_PHONES:
@@ -424,7 +452,7 @@ async def create_owner(request: Request, code: str = Form("", max_length=200), n
 # --- The start page ---
 
 def lacks_source(job: automation.Job) -> bool:
-    return job.key == "tabeller" and not automation.has_source(local(now_utc()).year)
+    return job.key == "tabeller" and automation.lacks_source()
 
 
 def job_status(job: automation.Job, state: dict) -> tuple[str, str, str]:
@@ -761,15 +789,17 @@ async def save_setting(panel: Panel, **fields):
 async def settings_page(panel: Panel = Depends(get_owner)):
     season = content.default_season()
     teams, weights = content.get_entries("teams", season), content.current.multipliers_for(season + 1)
+    locked = sorted(season for season in content.current.results if content.current.is_locked(season))
     counts = Counter(team["division"] for team in teams)
     return await panel.page(
         "settings.html", "Inställningar", season=season, total=len(teams),
         divisions=[{"key": division, "name": content.division_name(division), "teams": counts[division],
                     "weight": weight} for division, weight in weights.items()],
-        is_new_next_year=weights != content.current.multipliers_for(season),
+        is_new_next_year=weights != content.current.multipliers_for(season), locked=listed(list(map(str, locked))),
+        can_change_all=len(locked) < len(content.current.results),
         # What it takes to work out the ranking again in the browser
         table=[[team["short_name"], content.division_name(team["division"]), team["division"], team["points"],
-                team["goal_difference"], team["goals_for"], team["team_name"], team["shirt"]] for team in teams],
+                team["goal_difference"], team["goals_for"], team["team_name"], team["shirt"]] for team in teams if team["rank"]],
         accounts_open=content.current.settings.get("accounts_open", False), measuring=content.current.measuring,
         backups=await panel.db["backups"].find({}, {"saved_at": 1}).sort("saved_at", -1).to_list(),
     )
@@ -777,6 +807,7 @@ async def settings_page(panel: Panel = Depends(get_owner)):
 
 @router.post("/installningar/vikter")
 async def save_weights(request: Request, panel: Panel = Depends(get_owner)):
+    """A season that is locked keeps the ones that it has"""
     form, first = await request.form(), content.default_season() + 1
     try:
         weights = {division: round(float(str(form[division]).replace(",", ".")), 1) for division in content.MULTIPLIERS}
@@ -788,18 +819,21 @@ async def save_weights(request: Request, panel: Panel = Depends(get_owner)):
         return panel.go("/admin/installningar", "En lägre serie kan inte väga mer än en högre. Inget är ändrat.")
 
     is_for_all = form.get("from") == "all"
-    before = [content.current.multipliers_for(season) for season in (first - 1, first)]
-    if all(weights == old for old in before) or not is_for_all and weights == before[1]:
+    seasons = {season for season in content.current.results if is_for_all and not content.current.is_locked(season)}
+    before = [content.current.multipliers_for(season) for season in seasons | {first}]
+    if all(weights == old for old in before):
         return panel.go("/admin/installningar", "Vikterna är som förut.")
     changed = [f"{content.division_name(division)} {decimal(weight)}" for division, weight in weights.items()
-               if weight != before[1][division] or is_for_all and weight != before[0][division]]
+               if any(weight != old[division] for old in before)]
     if is_for_all:
         await save_setting(panel, multipliers=weights, multipliers_from={})
+        await panel.db["seasons"].update_many({"is_locked": False}, {"$unset": {"weights": ""}})
     else:
         await save_setting(panel, **{f"multipliers_from.{first}": weights})
     await content.content_changed(panel.db)
-    await panel.log(f"Nya vikter {'för alla säsonger' if is_for_all else f'från {first}'}: {listed(changed)}")
-    return panel.go("/admin/installningar", "Sparat. Tabellerna är omräknade för alla säsonger." if is_for_all
+    which = "för alla säsonger som inte är låsta" if is_for_all else f"från {first}"
+    await panel.log(f"Nya vikter {which}: {listed(changed)}")
+    return panel.go("/admin/installningar", "Sparat. Alla säsonger som inte är låsta är omräknade." if is_for_all
                     else f"Sparat. De nya vikterna gäller från säsongen {first}.")
 
 

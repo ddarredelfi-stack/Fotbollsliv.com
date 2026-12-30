@@ -49,7 +49,7 @@ body{margin:0;overflow-x:clip;background:${colors.white};color:${colors.ink};fon
 #root :is(.on-dark,.footer) :focus-visible{outline-color:${colors.white}}
 #root a.wall:focus-visible{outline-offset:-6px;outline-color:${colors.ink}}
 #root a.on-dark:focus-visible{outline-color:${colors.white}}
-#root :is(input,textarea):focus-visible{outline:none}
+#root :is(input,textarea,[role=region]):focus-visible{outline:none}
 #root .field:focus-within{box-shadow:0 0 0 3px rgba(20,22,26,.28)}
 #root .form-field:focus{border-color:${colors.ink};box-shadow:0 0 0 3px rgba(20,22,26,.28)}
 .skip{position:absolute;z-index:80;left:12px;top:-80px;padding:12px 18px;border-radius:22px;background:${colors.white};font-weight:700}
@@ -108,6 +108,8 @@ body{margin:0;overflow-x:clip;background:${colors.white};color:${colors.ink};fon
 #root .start .field{border-width:0;box-shadow:0 10px 30px rgba(0,0,0,.22)}
 #root .start .field:focus-within{box-shadow:0 0 0 4px ${colors.ink}}
 #root .start .results{top:auto;bottom:100%;margin-block:0 8px}
+/* What there is to wait for, under the walls */
+.note-shirts .shirt img{filter:drop-shadow(-4px 7px 6px rgba(20,24,30,.28))}
 
 /* Lists and tables */
 #root .stretched,#root .cell{position:static}
@@ -216,6 +218,12 @@ body{margin:0;overflow-x:clip;background:${colors.white};color:${colors.ink};fon
 #root .start-help{left:${EDGE};top:516px;width:400px}
 #root .arrows{left:${EDGE};right:auto;bottom:32px}
 #root .arrow{width:56px;height:56px;border-radius:28px;background-color:${colors.surface}}
+/* The shirts have the right part of it */
+#root .note{justify-content:center;min-height:264px;margin-top:56px;padding:40px calc(min(560px,39vw) + 104px) 40px 48px;border-radius:24px}
+#root .note-title{padding-right:0;font-size:clamp(40px,3.9vw,56px)}
+#root .note-text{max-width:52ch;margin-top:16px;font-size:18px}
+#root .note-shirt{right:48px;top:22px;width:min(400px,32vw)}
+#root .note-shirts{position:absolute;right:38px;top:50%;width:min(570px,40vw);margin:0;transform:translateY(-50%)}
 
 #root .rockets{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}
 #root .rocket{height:300px}
@@ -282,7 +290,7 @@ body{margin:0;overflow-x:clip;background:${colors.white};color:${colors.ink};fon
 #root .results-column{width:66px}
 #root .weighted-column{width:110px}
 #root .weighted-column:not(.column-title){font-size:18px}
-#root .change-column{width:70px}
+#root .change-column{width:88px}
 
 #root .team{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,.94fr);align-items:start}
 #root .team-wall{position:sticky;top:0;height:calc(100vh - 80px);min-height:620px}

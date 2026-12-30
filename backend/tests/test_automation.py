@@ -227,7 +227,7 @@ class TestTables:
         assert (run("tabeller")["status"], run("tabeller")["summary"]) == ("ok", text)
         assert NEW_SEASON not in content.current.results
 
-    def test_a_season_without_a_source(self, wikipedia, no_source, network, run, clock):
+    def test_a_season_without_a_source(self, wikipedia, going_on, no_source, network, run, clock):
         """Nothing is read from Wikipedia for the seasons after 2026, whatever it has. They begin at midnight in Sweden."""
         clock.move_to(datetime(2026, 12, 31, 22, 59, tzinfo=UTC))
         run("tabeller")

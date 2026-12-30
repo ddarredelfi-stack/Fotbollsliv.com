@@ -1,5 +1,5 @@
 {% extends "page.html" %}
-{% from "macros.html" import field, icon, status, pattern as drawing, shirt as small_shirt, live_shirt %}
+{% from "macros.html" import field, icon, status, pattern as drawing, shirt as small_shirt, live_shirt, describe_shirt %}
 {% block scripts %}<script src="/admin/static/shirt.js?v={{ VERSION }}" defer></script>{% endblock %}
 {% block under %}<div class="with-tag">{% if club.id %}<span class="tag"><small>Klubb-id</small>{{ club.id }}</span>{% endif %}<p class="lead">{{ lead }}</p></div>{% endblock %}
 {% block main %}
@@ -7,7 +7,7 @@
 <div class="asks"><div><b>{{ club.question.title }}</b><p>Automatiken väntar på ditt svar.</p></div><a class="button white" href="{{ club.question.url }}">Svara</a></div>
 {% endif %}
 <form class="workshop" id="laget" method="post" action="/admin/lag/{{ team.team_id }}"{% if not is_known %} data-is-new{% endif %}>
-  <div class="wall" data-wall="{{ team.wall }}" data-on-wall="{{ team.wall_text }}">{{ live_shirt(team.shirt, shirt, team.rank, team.short_name, "%s, tröja nummer %d"|format(team.team_name, team.rank)) }}</div>
+  <div class="wall" data-wall="{{ team.wall }}" data-on-wall="{{ team.wall_text }}">{{ live_shirt(team.shirt, shirt, team.rank or "", team.short_name, describe_shirt(team)) }}</div>
   <div>
     <h2>Tröjan</h2>
     <fieldset class="patterns"><legend class="spoken">Mönster</legend>

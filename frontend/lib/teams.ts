@@ -6,7 +6,8 @@ export interface TeamShirt {
   team_name: string;
   /** What people call the team. It is on the back of the shirt. */
   short_name: string;
-  rank: number;
+  /** The place in the table. Null until the team has played its first match of the season. */
+  rank: number | null;
   /** The end of the address of the picture, see components/Shirt.tsx */
   shirt: string;
   /** The wall behind the shirt, and the text on it */
@@ -17,8 +18,14 @@ export interface TeamShirt {
 /** A team in the ranking of a season */
 export interface Team extends TeamShirt {
   town: string | null;
-  /** A year ago. Null if the team is new, or if the two years can not be compared. */
+  /** Where the arrow begins: a week ago, or a year ago when the season is over. Null if there is nothing to compare with. */
   last_rank: number | null;
+  since: 'week' | 'year';
+  /** Its place at the end of the season before */
+  last_year: number | null;
+  /** How many places it has climbed since then. Null as long as many teams wait for a number. */
+  climbed: number | null;
+  /** It was not in the table then */
   is_new: boolean;
   division: string;
   league_group: string;
@@ -35,6 +42,33 @@ export interface Team extends TeamShirt {
   weighted_points: number;
   /** Only when somebody has searched for a name that the team had before */
   former?: string;
+}
+
+export type Numbered<T extends TeamShirt = Team> = T & { rank: number };
+
+export const hasNumber = <T extends TeamShirt>(team: T): team is Numbered<T> => team.rank !== null;
+
+/** When something begins that visitors wait for: the next season, or the series that have not begun */
+export interface Start {
+  season: number;
+  /** "3–4 april". Null if nobody has said when. */
+  days: string | null;
+  /** The last one of the days: "2027-04-04" */
+  until: string | null;
+  /** Which series it is, for the middle of a sentence. Null if we do not know where the team plays then. */
+  series: string | null;
+}
+
+/** The ranking of a season */
+export interface TableAnswer {
+  season: number;
+  /** The teams that wait for a number are last */
+  entries: Team[];
+  /** How many that have a number, and how many that wait */
+  total: number;
+  waiting: number;
+  is_over: boolean;
+  start: Start | null;
 }
 
 export interface Player {

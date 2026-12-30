@@ -33,8 +33,8 @@ class NotificationPrefsRequest(PushTokenRequest):
 
 class SeenTeam(BaseModel):
     team: str
-    matches_played: int
-    rank: int
+    matches_played: int = Field(ge=0)
+    rank: Optional[int] = None  # It gets one when it has played
 
 class Seen(BaseModel):
     season: int
@@ -84,7 +84,7 @@ def team_key(team: dict) -> str:
 
 def make_snapshot(teams: List[dict]) -> List[dict]:
     return [
-        {"team": team_key(t), "matches_played": t.get("matches_played", 0), "rank": t.get("rank", 0)}
+        {"team": team_key(t), "matches_played": t.get("matches_played", 0), "rank": t.get("rank")}
         for t in teams
     ]
 
@@ -121,8 +121,10 @@ def is_followed(team: dict, team_ids: Collection[str]) -> bool:
 def describe(team: dict, old: dict) -> str:
     """Such as: AIK har spelat en match och klättrat 3 platser, till plats 11. Laget har 129,0 viktade poäng."""
     matches = team["matches_played"] - old["matches_played"]
-    steps = old["rank"] - team["rank"]
-    if steps:
+    steps = old["rank"] and old["rank"] - team["rank"]
+    if steps is None:
+        move = f"fått nummer {team['rank']}"
+    elif steps:
         places = "en plats" if abs(steps) == 1 else f"{abs(steps)} platser"
         move = f"{'klättrat' if steps > 0 else 'tappat'} {places}, till plats {team['rank']}"
     else:
@@ -140,7 +142,7 @@ async def check_team_updates(body: UpdatesRequest):
     if not body.team_ids:
         return {"updates": [], "message": "Inga lag att bevaka"}
 
-    season, team_ids = max(content.current.seasons), followed_now(body.team_ids)
+    season, team_ids = max(content.shown_seasons()), followed_now(body.team_ids)
     entries = get_entries("teams", season)
     followed = [e for e in entries if is_followed(e, team_ids)]
     seen = [team.model_dump() for team in body.seen.teams] if body.seen and body.seen.season == season else []
@@ -165,7 +167,7 @@ class PushError(Exception):
 
 async def send_push_notifications(db) -> dict:
     """Notify all registered devices whose teams have played since the last time"""
-    season = max(content.current.seasons)
+    season = max(content.shown_seasons())
     entries = get_entries("teams", season)
     played = teams_that_played(entries, await load_snapshot(db, season))
     registrations = await db["push_tokens"].find({}).to_list()

@@ -76,16 +76,12 @@ class Template:
 # --- The table ---
 
 def all_teams() -> List[dict]:
-    return get_entries("teams", default_season())
+    """The ones that have a number. When a season has just started, the others wait for theirs."""
+    return [team for team in get_entries("teams", default_season()) if team["rank"]]
 
 
 def played_enough() -> List[dict]:
     return [team for team in all_teams() if team["matches_played"] > ENOUGH]
-
-
-def have_played(teams: List[dict]) -> bool:
-    """Not all of them have when the season has just started, and then there is nothing to say about them"""
-    return all(team["matches_played"] for team in teams)
 
 
 def in_text(division: str) -> str:
@@ -126,11 +122,12 @@ def choose_teams(teams: List[dict]) -> List[Choice]:
 
 def new_leader(team: dict, before: Optional[List[int]]) -> Post:
     points, total = decimal(team["weighted_points"]), len(all_teams())
-    last_year = (f" Förra året var laget nummer {team['last_rank']}." if team["last_rank"]
+    everybody = "alla " if total == len(get_entries("teams", default_season())) else ""
+    last_year = (f" Förra året var laget nummer {team['last_year']}." if team["climbed"] is not None
                  else " Laget är nytt i tabellen i år." if team["is_new"] else "")
     return Post(
         f"Ny etta: {team['team_name']}",
-        f"{team['team_name']} är etta av alla {total} lag i Supermaratontabellen.\n\n"
+        f"{team['team_name']} är etta av {everybody}{total} lag i Supermaratontabellen.\n\n"
         f"{number(team['wins'], 'vinst', 'vinster')} och {number(team['draws'], 'oavgjord', 'oavgjorda')} i "
         f"{in_text(team['division'])} har gett {points} viktade poäng.{last_year}",
         picture("ny-etta", [f"{team['short_name']} är", "ny etta"], [dressed(team)], f"{points} viktade poäng",
@@ -142,7 +139,7 @@ def choose_rivals() -> List[Choice]:
     """The ones that have changed places since last year"""
     return [Choice(f"{team['team_id']}.{other['team_id']}", f"{team['short_name']} mot {other['short_name']}", (team, other))
             for team, other in find_rivals(played_enough())
-            if team["last_rank"] and other["last_rank"] and team["last_rank"] > other["last_rank"]]
+            if None not in (team["climbed"], other["climbed"]) and team["last_year"] > other["last_year"]]
 
 
 def passed_a_rival(teams: tuple[dict, dict], before: Optional[List[int]]) -> Post:
@@ -156,7 +153,7 @@ def passed_a_rival(teams: tuple[dict, dict], before: Optional[List[int]]) -> Pos
     else:
         band = f"{division_name(first['division'])} mot {in_text(second['division'])}"
     then = "Tidigare låg" if before else "För ett år sedan var det"
-    rank, other_rank = before or (first["last_rank"], second["last_rank"])
+    rank, other_rank = before or (first["last_year"], second["last_year"])
     return Post(
         f"{first['short_name']} går om {second['short_name']}",
         f"{first['team_name']} har gått om {second['team_name']}.\n\n{first['short_name']} är {place(first['rank'])} av "
@@ -167,10 +164,10 @@ def passed_a_rival(teams: tuple[dict, dict], before: Optional[List[int]]) -> Pos
 
 
 def fastest_climber(team: dict, before: Optional[List[int]]) -> Post:
-    steps, move = team["last_rank"] - team["rank"], f"Från {team['last_rank']} till {team['rank']}"
+    steps, move = team["climbed"], f"Från {team['last_year']} till {team['rank']}"
 
     def is_fastest(others: List[dict]) -> bool:
-        return all(each["last_rank"] - each["rank"] < steps for each in find_climbers(others) if each is not team)
+        return all(each["climbed"] < steps for each in find_climbers(others) if each is not team)
 
     alone = ""
     if is_fastest(all_teams()):
@@ -180,14 +177,14 @@ def fastest_climber(team: dict, before: Optional[List[int]]) -> Post:
     return Post(
         f"Raketen: {team['team_name']}",
         f"{team['team_name']} har klättrat {'en plats' if steps == 1 else f'{steps} platser'} på ett år, från "
-        f"{team['last_rank']} till {team['rank']}.{alone}\n\n{matches(team)}. {team['goals_for']} gjorda mål.",
+        f"{team['last_year']} till {team['rank']}.{alone}\n\n{matches(team)}. {team['goals_for']} gjorda mål.",
         picture("raketen", [f"+{steps}"], [dressed(team)], move, under=[team["team_name"], move]),
     )
 
 
 def choose_the_best() -> List[Choice]:
     best = all_teams()[:5]
-    return [Choice("alla", "Alla serier", best)] if have_played(best) else []
+    return [Choice("alla", "Alla serier", best)] if len(best) == 5 else []
 
 
 def top_five(teams: List[dict], before: Optional[List[int]]) -> Post:
@@ -226,8 +223,7 @@ def best_scorer(player: dict, before: Optional[List[int]]) -> Post:
 
 
 def choose_team() -> List[Choice]:
-    return choose_teams(sorted(filter(lambda team: have_played([team]), all_teams()),
-                               key=lambda team: alphabetical(team["team_name"])))
+    return choose_teams(sorted(all_teams(), key=lambda team: alphabetical(team["team_name"])))
 
 
 def choose_shirts() -> List[Choice]:
@@ -236,7 +232,7 @@ def choose_shirts() -> List[Choice]:
 
 
 def weekly_shirt(team: dict, before: Optional[List[int]]) -> Post:
-    total, steps = len(all_teams()), team["last_rank"] and team["last_rank"] - team["rank"]
+    total, steps = len(all_teams()), team["climbed"]
     move = ""
     if steps:
         places = "en plats" if abs(steps) == 1 else f"{abs(steps)} platser"
@@ -255,12 +251,13 @@ def weekly_shirt(team: dict, before: Optional[List[int]]) -> Post:
 
 
 def choose_counties() -> List[Choice]:
+    """Not the ones where a team still waits for its number"""
     counties = {}
-    for team in all_teams():
+    for team in get_entries("teams", default_season()):
         if team["county"]:
             counties.setdefault(team["county"], []).append(team)
     return [Choice(make_slug(county), county_name(county), counties[county])
-            for county in sorted(counties, key=alphabetical) if have_played(counties[county][:5])]
+            for county in sorted(counties, key=alphabetical) if all(team["rank"] for team in counties[county])]
 
 
 def best_in_the_county(teams: List[dict], before: Optional[List[int]]) -> Post:

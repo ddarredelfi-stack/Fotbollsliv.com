@@ -181,7 +181,8 @@ def find_uneven_tables() -> List[Question]:
 def about_uneven_table(season: int, division: str, name: str, teams: List[dict]) -> Question:
     key, series = f"{season} {name}", in_text(name)
     most = max(map(played, teams))
-    behind = sorted((team for team in teams if most - played(team) > FEW), key=lambda team: (played(team), team["rank"]))
+    behind = sorted((team for team in teams if most - played(team) > FEW),
+                    key=lambda team: (played(team), content.by_rank(team)))
     ahead = [played(team) for team in teams if most - played(team) <= FEW]
 
     def matches(teams_played: List[int]) -> str:
@@ -200,7 +201,8 @@ def about_uneven_table(season: int, division: str, name: str, teams: List[dict])
     return Question(
         key, title, f"Tabellen i {series} ser ojämn ut", f"{numbers} matcher, och {others}.",
         f"lagen har inte spelat lika många matcher. {numbers}, och {others}.", answer,
-        no="Nej, jag rättar den", no_url=f"/admin/kallor?serie={make_slug(name)}",
+        no="Nej, jag rättar den",
+        no_url=f"/admin/tabeller/{season}" if content.current.is_locked(season) else f"/admin/kallor?serie={make_slug(name)}",
         hint="Jämför gärna med källan innan du svarar.",
         teams=[describe(team["team_name"], number(played(team), "match", "matcher"), True) for team in behind[:SHOWN]],
         rest=(f"De andra {in_words(len(teams) - min(len(behind), SHOWN))} lagen", f"{matches(ahead)} matcher")

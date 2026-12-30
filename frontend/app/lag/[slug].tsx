@@ -21,11 +21,13 @@ import { useAuth } from '../../lib/auth';
 import { SITE_URL } from '../../lib/config';
 import { errorMessage, errorStatus } from '../../lib/errors';
 import {
-  countyName, divisionInText, divisionName, inWords, newsOfTheYear, number, place, placeAmong, points, seriesName, signed,
+  capital, countyName, daysOf, divisionInText, divisionName, inWords, lastYear, newsOf, number, place, placeAmong, points,
+  seriesName, signed,
 } from '../../lib/format';
+import { useToday } from '../../lib/navigation';
 import { useSeason } from '../../lib/seasons';
 import { share } from '../../lib/share';
-import { comparePath, teamPath, type Player, type Team } from '../../lib/teams';
+import { comparePath, hasNumber, teamPath, type Player, type Start, type Team } from '../../lib/teams';
 import { colors, css, heading, text, vw } from '../../lib/theme';
 
 type Year = {
@@ -34,8 +36,8 @@ type Year = {
   /** What the team was called then, if that was something else */
   name?: string;
 } & (
-  | Pick<Team, 'rank' | 'division' | 'league_group' | 'wins' | 'draws' | 'losses' | 'weighted_points' | 'shirt'>
-  | { rank: null } // The team was not in the table
+  | Pick<Team, 'division' | 'league_group' | 'wins' | 'draws' | 'losses' | 'weighted_points' | 'shirt'> & { rank: number }
+  | { rank: null } // The team was not in the table, or it has not begun
 );
 
 /** Another club, and the season that the two of them became one */
@@ -45,12 +47,16 @@ interface TeamPage {
   /** The latest season that the team was in the table */
   season: number;
   team: Team;
-  /** The number of teams in the table */
+  /** How many teams that have a number, and how many that wait for theirs */
   total: number;
+  waiting: number;
+  is_over: boolean;
+  /** When the team begins: this season if it waits for its number, and otherwise the next one, when this is over */
+  start: Start | null;
   arena: string | null;
   neighbours: Team[];
-  /** Its place among the teams in the same county */
-  county: { total: number; rank: number } | null;
+  /** Its place among the teams in the same county. No rank if it waits for its number. */
+  county: { total: number; rank: number | null } | null;
   /** The closest teams on the map, with kilometres */
   nearby: (Team & { distance: number })[];
   /** How many teams in a higher division that are behind this one */
@@ -78,6 +84,7 @@ export async function generateStaticParams(): Promise<{ slug: string }[]> {
 export default function TeamScreen() {
   const { slug } = useLocalSearchParams<{ slug: string }>();
   const { latest } = useSeason();
+  const today = useToday();
   const { data, error } = useApi<TeamPage>(`/teams/${encodeURIComponent(slug)}`);
   const teamId = data?.team.team_id;
 
@@ -104,20 +111,32 @@ export default function TeamScreen() {
     );
   }
 
-  const { team, season, total, arena, neighbours, county, nearby, ahead_of: ahead, history, scorers, merged } = data;
+  const {
+    team, season, total, waiting, is_over: isOver, start, arena, neighbours, county, nearby, ahead_of: ahead, history, scorers, merged,
+  } = data;
   const isLatest = season === latest;
+  const isNumbered = hasNumber(team);
   const position = neighbours.findIndex(({ team_id }) => team_id === teamId);
   const home = [arena, team.town && !arena?.includes(team.town) && team.town].filter(Boolean).join(', ');
-  const inCounty = county && `${county.rank === 1 && county.total > 1 ? ' och bäst' : `, ${place(county.rank)}`} i ${countyName(team.county)}`;
+  const inCounty = county?.rank ? `${county.rank === 1 && county.total > 1 ? ' och bäst' : `, ${place(county.rank)}`} i ${countyName(team.county)}` : '';
+  const days = daysOf(start, today);
+  const begins = days && (start!.series ? `${capital(start!.series)} börjar ${days}` : `Säsongen ${start!.season} börjar ${days}`);
   const news = merged ? `Gick ihop med ${merged.team_name} inför ${merged.season}.` : [
-    isLatest ? newsOfTheYear(team, season) : `Laget är inte med i tabellen ${latest}`,
+    !isLatest && `Laget är inte med i tabellen ${latest}`,
+    isLatest && !isNumbered && begins,
+    isNumbered && !!waiting && `Än så länge har ${number(total)} av ${number(total + waiting)} lag spelat`,
+    isLatest && isNumbered && newsOf(team, season),
+    isLatest && !isOver && lastYear(team, season),
     ahead && `Före ${inWords(ahead.teams)} lag i ${divisionName(ahead.division)}`,
+    isLatest && isOver && begins && `${begins}${start!.series ? ', och då får laget ett nytt nummer' : ''}`,
   ].filter(Boolean).join('. ');
 
   return (
     <Page
-      title={`${team.team_name} har nummer ${team.rank}${isLatest ? '' : ` ${season}`}`}
-      description={`${team.team_name} i ${seriesName(team)}: plats ${team.rank} av ${total} i supermaratontabellen ${season}, med ${team.points} poäng och ${signed(team.goal_difference)} i målskillnad.`}
+      title={isNumbered ? `${team.team_name} har nummer ${team.rank}${isLatest ? '' : ` ${season}`}` : `${team.team_name} säsongen ${season}`}
+      description={isNumbered
+        ? `${team.team_name} i ${seriesName(team)}: plats ${team.rank} av ${total} i supermaratontabellen ${season}, med ${team.points} poäng och ${signed(team.goal_difference)} i målskillnad.`
+        : `${team.team_name} i ${seriesName(team)} får sitt nummer i supermaratontabellen ${season} efter sin första match.`}
       image={`/api/share/${team.team_id}.jpg`}
       facts={{
         '@graph': [
@@ -145,13 +164,15 @@ export default function TeamScreen() {
             of={team.shirt}
             shadow
             isFirst
-            label={`Tröja i lagets färger med ${team.short_name} och nummer ${team.rank} på ryggen`}
+            label={`Tröja i lagets färger med ${team.short_name}${isNumbered ? ` och nummer ${team.rank}` : ''} på ryggen`}
             style={[styles.shirt, css('team-shirt')]}
           />
-          <View role="navigation" aria-label="Lagen före och efter i tabellen" style={[styles.neighbours, css('neighbours')]}>
-            <Neighbour team={neighbours[position - 1]} isBefore />
-            <Neighbour team={neighbours[position + 1]} />
-          </View>
+          {isNumbered && (
+            <View role="navigation" aria-label="Lagen före och efter i tabellen" style={[styles.neighbours, css('neighbours')]}>
+              <Neighbour team={neighbours[position - 1]} isBefore />
+              <Neighbour team={neighbours[position + 1]} />
+            </View>
+          )}
         </Wall>
 
         <Inner style={[styles.content, css('team-content')]}>
@@ -159,12 +180,16 @@ export default function TeamScreen() {
           <Text style={[text(16, 400, colors.muted, 1.5), styles.series]}>{seriesName(team)}{home && `. ${home}`}</Text>
           <AboutTheClub {...data} />
           <Text style={[text(21, 800, colors.ink, 1.25), styles.rank, css('team-rank balance')]} testID="team-rank">
-            {placeAmong(team.rank, total)}{isLatest ? '' : ` ${season}`}{inCounty}
+            {isNumbered
+              ? `${placeAmong(team.rank, total)}${isLatest && !isOver ? '' : ` ${season}`}${inCounty}`
+              : 'Får sitt nummer efter första matchen'}
           </Text>
           <Text style={[text(16, 400, colors.muted, 1.4), styles.news]}>{news}</Text>
           <Actions
             team={team}
-            about={`${team.team_name} ${isLatest ? 'har' : 'hade'} nummer ${team.rank} bland ${number(total)} lag${isLatest ? '' : ` ${season}`}.`}
+            about={isNumbered
+              ? `${team.team_name} ${isLatest ? 'har' : 'hade'} nummer ${team.rank} bland ${number(total)} lag${isLatest ? '' : ` ${season}`}.`
+              : `${team.team_name} får sitt nummer för ${season} efter första matchen.`}
             opponent={nearby[0] ?? neighbours.find(({ team_id }) => team_id !== teamId)}
             merged={merged}
           />
@@ -178,25 +203,29 @@ export default function TeamScreen() {
             </View>
           )}
 
-          <Part>
-            <SectionTitle>Så räknas platsen</SectionTitle>
-            <Sum
-              parts={[
-                [`${team.points}`, 'poäng'], '×', [points(team.multiplier), divisionName(team.division)], '=',
-                [points(team.weighted_points), 'viktade poäng'],
-              ]}
-              style={styles.sum}
-              testID="weighted-points"
-            />
-          </Part>
+          {isNumbered && (
+            <Part>
+              <SectionTitle>Så räknas platsen</SectionTitle>
+              <Sum
+                parts={[
+                  [`${team.points}`, 'poäng'], '×', [points(team.multiplier), divisionName(team.division)], '=',
+                  [points(team.weighted_points), 'viktade poäng'],
+                ]}
+                style={styles.sum}
+                testID="weighted-points"
+              />
+            </Part>
+          )}
 
           <Later>
             <TeamNews teamId={team.team_id} />
 
-            <Part>
-              <SectionTitle>Närmast i tabellen</SectionTitle>
-              <TeamList teams={neighbours} current={team.team_id} testID="neighbour" />
-            </Part>
+            {isNumbered && (
+              <Part>
+                <SectionTitle>Närmast i tabellen</SectionTitle>
+                <TeamList teams={neighbours} current={team.team_id} testID="neighbour" />
+              </Part>
+            )}
 
             {!!scorers.length && (
               <Part>
@@ -213,7 +242,12 @@ export default function TeamScreen() {
             <Part>
               <SectionTitle>År för år</SectionTitle>
               {history.map((year) => (
-                <YearRow key={`${year.season} ${year.name}`} year={year} merged={merged?.season === year.season ? merged : undefined} />
+                <YearRow
+                  key={`${year.season} ${year.name}`}
+                  year={year}
+                  merged={merged?.season === year.season ? merged : undefined}
+                  isWaiting={year.season === season}
+                />
               ))}
             </Part>
 
@@ -349,7 +383,8 @@ function TeamNews({ teamId }: { teamId: string }) {
   );
 }
 
-function YearRow({ year, merged }: { year: Year; merged?: OtherClub }) {
+/** A team without a place in the season that the page is about has not played yet */
+function YearRow({ year, merged, isWaiting }: { year: Year; merged?: OtherClub; isWaiting: boolean }) {
   const isIn = year.rank !== null;
   const series = isIn && (year.name ? `Som ${year.name} i ${divisionInText(seriesName(year))}` : seriesName(year));
   return (
@@ -364,7 +399,8 @@ function YearRow({ year, merged }: { year: Year; merged?: OtherClub }) {
         <Text style={text(17, 700, colors.ink, 1.2)}>{year.season}</Text>
         <Text style={text(14, 400, colors.muted)}>
           {isIn ? `${series}, ${year.wins}–${year.draws}–${year.losses}`
-            : merged ? `Gick ihop med ${merged.team_name}` : 'Spelade i en serie som inte var med'}
+            : merged ? `Gick ihop med ${merged.team_name}`
+            : isWaiting ? 'Har inte börjat än' : 'Spelade i en serie som inte var med'}
         </Text>
       </View>
       <Text style={heading(22)}>{isIn ? points(year.weighted_points) : '–'}</Text>

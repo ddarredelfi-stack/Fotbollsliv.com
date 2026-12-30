@@ -152,15 +152,18 @@ class TestTexts:
         assert "aik" in turns and "taftea-ik" not in turns
 
     def test_when_the_season_has_just_started(self, play):
-        """Nothing is said about a team that has not played, and not about the best ones before all of them have"""
+        """Nothing is said about a team that has not played, or about a county where somebody has not"""
         def about(key):
             return [choice.value for choice in TEMPLATES[key].choices()]
         play("fc-gute")
         assert content.default_season() == NEW_SEASON
         assert (about("veckans-troja"), about("bast-i-lanet"), about("topp-fem")) == (["fc-gute"], ["gotland"], [])
-        for team in social.all_teams()[:5]:
-            play(team["team_id"])
-        assert about("topp-fem") == ["alla"] and len(about("veckans-troja")) == 6
+        for team_id in ("ik-sirius", "aik", "gais", "malmo-ff"):
+            play(team_id)
+        assert (about("topp-fem"), len(about("veckans-troja")), about("bast-i-lanet")) == (["alla"], 5, ["gotland"])
+        assert "etta av 5 lag i Supermaratontabellen" in social.make(TEMPLATES["ny-etta"], "").text
+        text = social.make(TEMPLATES["veckans-troja"], "aik").text  # It does not say how far the team has fallen
+        assert text.split("\n\n")[1] == "1 vinst, 0 oavgjorda och 0 förluster i Allsvenskan."
 
 
 # --- The pictures ---
@@ -318,7 +321,7 @@ class TestPlan:
         run("inlagg")
         assert len(posts(template="rival")) == 3
 
-    def test_new_weights_are_no_news(self, run, posts, call, db):
+    def test_new_weights_are_no_news(self, run, posts, call, db, going_on):
         """The teams change places, but nobody has played"""
         run("inlagg")
         call(db["settings"].update_one, {"_id": "site"}, {"$set": {"multipliers": {"Superettan": 9.0}}}, True)
@@ -330,8 +333,9 @@ class TestPlan:
     def test_a_new_season(self, run, posts):
         """Everybody starts from zero, so nobody has passed anybody"""
         run("inlagg")
-        for team in content.get_entries("teams", NEW_SEASON):
-            team["matches_played"] = team["wins"] = 10
+        for team in content.current.results[NEW_SEASON]["teams"]:
+            team["wins"] = 10
+        content.current.__post_init__()
         assert content.default_season() == NEW_SEASON
         run("inlagg")
         assert {post["template"] for post in posts()} == {"veckans-troja", "bast-i-lanet"}

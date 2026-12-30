@@ -20,7 +20,8 @@ Build a mobile application for Swedish football statistics, mirroring fotbollsli
 - Home, Marathon Table, Top Scorers, News, Team Details, Compare Teams, My Teams
 - Blog, About Us, Contact, Search, Ads
 - Dynamic stats from all teams (no hardcoded values)
-- A season to choose, and how many places a team has climbed or dropped in a year
+- A season to choose. An arrow shows how many places a team has climbed or dropped in a week, or in a year when the season
+  is over
 - Allsvenskan, Superettan, Division 1 and Division 2 for the seasons 2025 and 2026
 
 ### Look (Dec 2026)
@@ -45,6 +46,12 @@ Build a mobile application for Swedish football statistics, mirroring fotbollsli
 - Every automation has a switch, a schedule, a history and a button to run it now. An emergency stop for all of them
 - Results with the ten latest versions, team names, counties and colours, news sources, blog, ads, division weights
 - Two roles, a log of all changes, and a backup to download
+
+### Change of Seasons (Dec 2026)
+- The site shows a new season by itself when the first result has come. A team gets its number after its first match, and
+  until then its shirt has none
+- The panel shows how far the season has come and when each series begins. It can stop the change, or undo it
+- A season is locked with its weights two weeks after its last match, so that nothing moves in an old table
 
 ### Posts for Instagram and X (Dec 2026)
 - Seven templates with the shirts of the teams: a new leader, a team that passes a rival, the climber of the week, the top

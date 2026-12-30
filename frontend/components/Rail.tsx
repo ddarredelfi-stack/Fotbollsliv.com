@@ -3,7 +3,7 @@ import React, { useRef, useState } from 'react';
 import { FlatList, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { useApi } from '../lib/api';
 import { placeAmong } from '../lib/format';
-import { teamPath, type TeamShirt } from '../lib/teams';
+import { teamPath, type Numbered, type TeamShirt } from '../lib/teams';
 import { heading, text } from '../lib/theme';
 import { Press, RoundButton } from './Press';
 import { TeamSearch } from './Search';
@@ -12,9 +12,9 @@ import { Title } from './Texts';
 import { Wall } from './Wall';
 
 export interface RailProps {
-  /** The first teams in the table. The others come when the page is on the screen. */
-  teams: TeamShirt[];
-  /** How many there are in all */
+  /** The first teams in the table. The others that have a number come when the page is on the screen. */
+  teams: Numbered<TeamShirt>[];
+  /** How many that have a number */
   total: number;
   title: string;
   /** Under the title on a computer */
@@ -25,9 +25,9 @@ export interface RailProps {
 export function Rail({ teams: first, total, title }: RailProps) {
   const { width, height: window } = useWindowDimensions();
   const height = Math.max(480, Math.min(760, window - 220)); // The rest is for the bars above and below the page
-  const list = useRef<FlatList<TeamShirt>>(null);
+  const list = useRef<FlatList<Numbered<TeamShirt>>>(null);
   const [current, setCurrent] = useState(0);
-  const { data } = useApi<{ teams: TeamShirt[] }>('/teams-list');
+  const { data } = useApi<{ teams: Numbered<TeamShirt>[] }>('/teams-list');
   const teams = data?.teams ?? first;
 
   const go = (index: number) => {
@@ -36,7 +36,7 @@ export function Rail({ teams: first, total, title }: RailProps) {
   };
   const find = (team: TeamShirt) => {
     const index = teams.findIndex(({ team_id }) => team_id === team.team_id);
-    if (index < 0) router.push(teamPath(team.team_id) as Href);
+    if (index < 0) router.push(teamPath(team.team_id) as Href); // It has no number yet, or the others are still on their way
     else go(index);
   };
 

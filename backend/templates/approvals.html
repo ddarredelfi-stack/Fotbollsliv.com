@@ -1,5 +1,5 @@
 {% extends "page.html" %}
-{% from "macros.html" import icon, status, shirt, answer %}
+{% from "macros.html" import icon, status, shirt, answer, describe_shirt %}
 {% block main %}
 <p class="lead">Automatiken frågar när något ser konstigt ut eller ska skickas ut. Tills du har svarat ändras inget på sajten.</p>
 <div class="tabs" role="group" aria-label="Visa"><a href="/admin/godkann"{% if not done %} aria-current="page"{% endif %}>Väntar{% if questions %} {{ questions|length }}{% endif %}</a><a href="/admin/godkann?visa=klara"{% if done %} aria-current="page"{% endif %}>Klara{% if number_done %} {{ number_done }}{% endif %}</a></div>
@@ -19,7 +19,7 @@
   {% if question.item %}
   <div class="picture"><img class="post-picture" src="{{ question.item.picture("small") }}" alt="{{ question.item.description }}" width="540" height="675"></div>
   {% elif question.pair %}
-  <div class="two-shirts">{% for team in question.pair %}<img src="/api/shirts/large/{{ team.shirt }}" alt="Tröjan för {{ team.team_name }}, nummer {{ team.rank }}" width="900" height="946">{% endfor %}{% if question.pair|length == 1 %}<img src="/shirts/missing.webp" alt="En vit tröja med ett frågetecken" width="900" height="946">{% endif %}{% for year in question.years %}<p>{{ year }}</p>{% endfor %}</div>
+  <div class="two-shirts">{% for team in question.pair %}<img src="/api/shirts/large/{{ team.shirt }}" alt="{{ describe_shirt(team) }}" width="900" height="946">{% endfor %}{% if question.pair|length == 1 %}<img src="/shirts/missing.webp" alt="En vit tröja med ett frågetecken" width="900" height="946">{% endif %}{% for year in question.years %}<p>{{ year }}</p>{% endfor %}</div>
   {% elif question.teams %}
   <ul class="matches">
     {% for team in question.teams %}<li{% if team.is_odd %} class="odd"{% endif %}>{{ shirt(team.shirt) }}<span>{{ team.name }}</span><span>{{ team.note }}</span></li>{% endfor %}

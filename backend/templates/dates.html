@@ -1,0 +1,19 @@
+{% extends "page.html" %}
+{% from "macros.html" import field %}
+{% block main %}
+<p class="lead">Sajten skriver ut när serien börjar för lagen som väntar på sitt nummer. Skriv den första dagen i omgången. Är det en lördag visar sajten hela helgen. Vet du inte dagen lämnar du fältet tomt.</p>
+<form class="narrow" method="post" action="/admin/tabeller/{{ season }}/datum">
+  {% for row in rows %}
+  <fieldset class="dates">
+    <legend>{{ row.name }}</legend>
+    <div class="two">
+      {{ field("Första omgången", "first-" ~ row.key, row.days[0], type="date", min="%d-01-01"|format(season), max="%d-12-31"|format(season)) }}
+      {{ field("Sista omgången", "last-" ~ row.key, row.days[1], type="date", min="%d-01-01"|format(season), max="%d-12-31"|format(season)) }}
+    </div>
+    {% if row.source %}<p class="help">Källa: <a href="{{ row.source }}" target="_blank" rel="noopener">{{ row.source.split("/")[2] }}</a></p>{% endif %}
+  </fieldset>
+  {% endfor %}
+  {% if together %}<p class="help">Börjar serierna i {{ together }} olika dagar? <a href="?hela=true">Visa dem var för sig</a>.</p>{% endif %}
+  <div class="buttons"><button class="button" data-busy="Sparar…">Spara datumen</button></div>
+</form>
+{% endblock %}

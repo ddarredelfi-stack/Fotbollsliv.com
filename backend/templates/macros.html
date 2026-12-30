@@ -28,6 +28,7 @@
   "close": "m6 6 12 12M18 6 6 18",
   "warning": "M12 4 3 19.500h18ZM12 10v4M12 16.800v.1",
   "search": "M10.500 17a6.500 6.500 0 1 0 0-13 6.500 6.500 0 0 0 0 13ZM15.500 15.500 20.500 20.500",
+  "lock": "M6 11h12v9H6ZM8.500 11V8a3.500 3.500 0 0 1 7 0v3",
 } %}
 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="{{ 4 if name == "more" else width }}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{ shapes[name] }}"/></svg>
 {% endmacro %}
@@ -148,8 +149,11 @@
 
 {# The shirt of a team on its wall. It is a picture, and "live_shirt" is one that can be changed. #}
 {% macro large_shirt(team) %}
-<div class="shirt"><img class="shadow" src="/shirts/shadow.webp" alt=""><img class="cloth" src="/api/shirts/large/{{ team.shirt }}" alt="{{ team.team_name }}, tröja nummer {{ team.rank }}" width="900" height="946"></div>
+<div class="shirt"><img class="shadow" src="/shirts/shadow.webp" alt=""><img class="cloth" src="/api/shirts/large/{{ team.shirt }}" alt="{{ describe_shirt(team) }}" width="900" height="946"></div>
 {% endmacro %}
+
+{# A team has no number before its first match #}
+{% macro describe_shirt(team) %}{{ team.team_name }}, tröja {{ "nummer %d"|format(team.rank) if team.rank else "utan nummer" }}{% endmacro %}
 
 {% macro search_teams(q, teams, action="/admin/lag", label="Sök lag, även på gamla namn", button="Öppna") %}
 <form class="search" role="search" method="get" action="{{ action }}">

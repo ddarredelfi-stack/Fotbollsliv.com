@@ -16,21 +16,25 @@ import { Toggle } from '../../components/Toggle';
 import { useApi } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { errorMessage } from '../../lib/errors';
-import { newsOfTheYear } from '../../lib/format';
-import { MORE } from '../../lib/navigation';
+import { daysOf, lastYear, newsOf } from '../../lib/format';
+import { MORE, useToday } from '../../lib/navigation';
 import { canNotify, useNotifications } from '../../lib/notifications';
 import { useSeason } from '../../lib/seasons';
-import { teamPath, type Team } from '../../lib/teams';
+import { teamPath, type Start, type Team } from '../../lib/teams';
 import { bleed, colors, css, heading, text, vw } from '../../lib/theme';
 import { checkForUpdates } from '../../lib/updates';
 
 const isWeb = Platform.OS === 'web';
 
+/** The team as it was in the latest season it has, and what it waits for */
+type MyTeam = Team & { season: number; start: Start | null };
+
 export default function MyTeamsScreen() {
   const { user, followed, follow, logout } = useAuth();
   const { latest } = useSeason();
+  const today = useToday();
   const [isAdding, setIsAdding] = useState(false);
-  const { data, error } = useApi<{ teams: (Team & { season: number })[] }>(
+  const { data, error } = useApi<{ teams: MyTeam[] }>(
     '/teams', { ids: followed.join(',') }, { enabled: !!followed.length, keepPrevious: true }
   );
   const teams = followed.flatMap((id) => data?.teams.find(({ team_id }) => team_id === id) ?? []);
@@ -43,6 +47,13 @@ export default function MyTeamsScreen() {
     } catch (problem) {
       notify(errorMessage(problem));
     }
+  };
+
+  const newsAbout = (team: MyTeam) => {
+    if (team.season !== latest) return `Säsongen ${team.season}`;
+    if (team.rank) return newsOf(team, team.season) || lastYear(team, team.season);
+    const days = daysOf(team.start, today);
+    return days ? `Börjar ${days}` : 'Har inte börjat än';
   };
 
   const search = {
@@ -80,9 +91,7 @@ export default function MyTeamsScreen() {
                   <Press href={teamPath(team.team_id)}>
                     <Shirt of={team.shirt} label={spokenPlace(team)} style={styles.shirt} />
                     <Text style={[heading(24, colors.ink, 1), styles.name, css('locker-name hover')]}>{team.short_name}</Text>
-                    <Text style={[text(15, 400, colors.onSurface), styles.news, css('locker-text')]}>
-                      {team.season === latest ? newsOfTheYear(team, team.season) : `Säsongen ${team.season}`}
-                    </Text>
+                    <Text style={[text(15, 400, colors.onSurface), styles.news, css('locker-text')]}>{newsAbout(team)}</Text>
                   </Press>
                   <Press onPress={() => change(team, false)} style={styles.stop} testID={`unfollow-${team.team_id}`}>
                     <Text style={[text(15, 650, colors.onSurface), styles.underlined]}>

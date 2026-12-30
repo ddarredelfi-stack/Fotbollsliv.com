@@ -14,6 +14,7 @@ import accounts
 import admin
 import admin_clubs
 import admin_content
+import admin_seasons
 import admin_social
 import admin_teams
 import automation
@@ -22,6 +23,7 @@ import content
 import database
 import notifications
 import register
+import season_change
 import server
 import social
 import swedish
@@ -132,8 +134,8 @@ def pages(router, method):
 
 
 ALL_PAGES = [(method, path, route) for method in ("GET", "POST")
-             for router in (admin.router, admin_teams.router, admin_clubs.router, admin_content.router,
-                            admin_social.router)
+             for router in (admin.router, admin_seasons.router, admin_teams.router, admin_clubs.router,
+                            admin_content.router, admin_social.router)
              for path, route in pages(router, method)]
 
 
@@ -452,12 +454,37 @@ class TestTodo:
         owner.post("/admin/automationer/tabeller/av")  # Somebody does not want the results to come by themselves
         assert todos() == []
 
-    def test_the_last_season_from_wikipedia(self, owner, no_source, todos, clock):
+    def test_the_last_season_from_wikipedia(self, owner, no_source, going_on, todos, clock, call, db):
         clock.move_to(datetime(PLAYED_SEASON, 12, 29, 12, 0, tzinfo=timezone.utc))
         assert todos() == []
         assert f"Wikipedia Används för {PLAYED_SEASON}" in text(owner.get("/admin/kallor"))
         page = text(owner.get("/admin/tabeller"))
         assert "Tabellerna hämtas varje morgon." in page and "Hämta nya siffror nu" in page
+
+        call(season_change.lock, db, PLAYED_SEASON, "Automatiken")  # Then it is time to think about the next one
+        assert todos() == [("/admin/kallor", f"Resultaten för {NEW_SEASON} saknar källa", "Källor")]
+
+    def test_what_the_change_of_seasons_waits_for(self, todos, log_in, clock, call, db, monkeypatch):
+        """From a month before the first match until the season is over"""
+        def on(month, day):
+            clock.move_to(datetime(NEW_SEASON, month, day, 4, 30, tzinfo=timezone.utc))
+            log_in(OWNER, "Olga Ägare", "owner")
+            return [each for each in todos() if each[2] == "Tabeller"]
+
+        monkeypatch.delitem(season_change.CALENDAR[NEW_SEASON], "Ettan Södra")
+        assert todos() == [] == on(4, 21)
+        dates = (f"/admin/tabeller/{NEW_SEASON}/datum", "Datum saknas för Ettan Södra", "Tabeller")
+        assert on(4, 22) == on(5, 24) == [dates]
+        assert on(5, 25) == [("/admin/tabeller", f"Inget resultat från {NEW_SEASON} har kommit", "Tabeller"), dates]
+        season = automation.only_results(content.current.results[PLAYED_SEASON]) | {"season": NEW_SEASON}
+        teams = [team | {"wins": 1, "draws": 0, "losses": 0} for team in season["teams"]]
+        call(automation.publish_season, db, {**season, "teams": teams}, "Automatiken", "Ett test.")
+        assert on(5, 26) == on(12, 3) == []
+        missing = ("/admin/tabeller", f"Matcher saknas i tabellen för {NEW_SEASON}", "Tabeller")
+        assert on(12, 4) == [missing]
+        call(season_change.stay_on, db, PLAYED_SEASON, "Olga Ägare")
+        held_back = ("/admin/tabeller", f"Sajten visar {PLAYED_SEASON}, fast {NEW_SEASON} har börjat", "Tabeller")
+        assert on(12, 4) == [held_back, missing]
 
     def test_almost_no_room_for_more_phones(self, owner, todos, call, db, monkeypatch):
         """The owner knows before anybody gets a no"""
@@ -488,7 +515,7 @@ class TestQuestions:
         return client.get(f"/api/teams/aik?season={PLAYED_SEASON}").json()["team"]["goals_for"]
 
     @pytest.mark.parametrize("answer, goals", [("yes", 1), ("no", 0)])
-    def test_new_tables(self, owner, todos, call, db, answer, goals):
+    def test_new_tables(self, owner, going_on, todos, call, db, answer, goals):
         """The old ones are shown until somebody has answered"""
         before = self.scored(owner)
         old = automation.only_results(content.current.results[PLAYED_SEASON])
@@ -518,7 +545,7 @@ class TestQuestions:
             owner.post(f"/admin/tabeller/{PLAYED_SEASON}/tillbaka/{version['_id']}")
             assert self.scored(owner) == before
 
-    def test_an_uneven_table(self, owner, todos, call, db):
+    def test_an_uneven_table(self, owner, going_on, todos, call, db):
         """A team that has played fewer matches than the others. Something can be missing in the source."""
         play_as(call, db, "AIK", wins=0)
         assert todos() == []  # Somebody has looked at that table already
@@ -527,6 +554,8 @@ class TestQuestions:
             (f"/admin/godkann#{PLAYED_SEASON}%20Allsvenskan", "Tabellen i Allsvenskan ser ojämn ut", "Godkänn")]
         page = owner.get("/admin/godkann")
         assert "Ett lag har spelat" in text(page) and 'href="/admin/kallor?serie=allsvenskan"' in page.text
+        call(season_change.lock, db, PLAYED_SEASON, "Automatiken")  # Somebody has to open it before a result can be added
+        assert f'href="/admin/tabeller/{PLAYED_SEASON}"' in owner.get("/admin/godkann").text
         owner.post("/admin/godkann", data={"key": f"{PLAYED_SEASON} Allsvenskan", "answer": "yes"})
         assert todos() == []
 
@@ -1025,6 +1054,172 @@ class TestResults:
     def test_problems(self, owner, call, db, wrong, problem):
         assert problem in text(owner.post("/admin/kallor/resultat", data=self.FORM | wrong))
         assert call(db["seasons"].count_documents, {}) == 0
+
+
+    def test_a_season_that_is_locked(self, owner, call, db):
+        """There is no form, and a form that somebody had open already does nothing"""
+        call(db["seasons"].insert_one, {**content.current.results[NEW_SEASON], "_id": NEW_SEASON, "is_locked": True})
+        call(content.content_changed, db)
+        page = owner.get("/admin/kallor")
+        assert f"Säsongen {NEW_SEASON} är låst, så inga fler resultat går att lägga till." in text(page)
+        assert 'action="/admin/kallor/resultat"' not in page.text and f"Du själv {NEW_SEASON} är låst" in text(page)
+        assert "Lås upp den under Tabeller först." in text(owner.post("/admin/kallor/resultat", data=self.FORM))
+        assert self.read(owner, "aik") == (0, 0, 0)
+
+
+# --- The seasons ---
+
+class TestSeasons:
+    PAGE = "/admin/tabeller"
+
+    @pytest.fixture
+    def finish(self, call, db, clock, monkeypatch):
+        """The day after the last round of the new season. The numbers are the ones from the year before."""
+        norrland = season_change.CALENDAR[NEW_SEASON]["Division 2 Norrland"] | {"matches": 22}
+        monkeypatch.setitem(season_change.CALENDAR[NEW_SEASON], "Division 2 Norrland", norrland)
+        clock.move_to(datetime(NEW_SEASON, 11, 28, 4, 30, tzinfo=timezone.utc))
+        results = automation.only_results(content.current.results[PLAYED_SEASON]) | {"season": NEW_SEASON}
+        call(automation.publish_season, db, results, "Automatiken", "Ett test.")
+        call(season_change.end_seasons, db)
+
+    def test_before_the_first_match(self, owner, no_source):
+        page = owner.get(self.PAGE)
+        said = text(page)
+        assert f"Säsongen {NEW_SEASON} Börjar om 42 dagar Sajten visar slutställningen för {PLAYED_SEASON}. " in said
+        assert f"Den byter till {NEW_SEASON} av sig själv när det första resultatet har kommit." in said
+        assert "Allsvenskan 22–23 maj Sista omgången 27 november" in said and "Datum saknas" not in said
+        assert "Källan till resultaten saknas." in said and 'href="/admin/kallor">Välj källa' in page.text
+        assert f"{PLAYED_SEASON} Slutställning 148 lag. Låst med sina vikter." in said
+        assert f"{NEW_SEASON} Inte börjat 148 lag. Visas på sajten när den första matchen är spelad." in said
+
+    @pytest.mark.parametrize("day, status", [
+        (21, "Börjar i morgon"), (22, "Börjar nu"), (23, "Börjar nu"), (24, "Borde ha börjat")])
+    def test_the_countdown(self, log_in, clock, day, status):
+        clock.move_to(datetime(NEW_SEASON, 5, day, 10, 0, tzinfo=timezone.utc))
+        owner = log_in(OWNER, "Olga Ägare", "owner")
+        assert f"Säsongen {NEW_SEASON} {status} " in text(owner.get(self.PAGE))
+
+    def test_the_dates(self, owner, monkeypatch):
+        """Division 2 has one row until somebody asks for all of its series"""
+        here, source = f"{self.PAGE}/{NEW_SEASON}/datum", "https://example.com/omgangar"
+        monkeypatch.setitem(season_change.CALENDAR, NEW_SEASON, {
+            "Allsvenskan": {"first": f"{NEW_SEASON}-04-03", "last": f"{NEW_SEASON}-11-28", "source": source},
+            "Ettan Norra": {"first": f"{NEW_SEASON}-04-03", "source": source}})
+        said = text(owner.get(self.PAGE))
+        assert "Allsvenskan 3–4 april Sista omgången 28 november Superettan Inget datum Ettan 3–4 april" in said
+        assert "Ettan Södra saknar datum Division 2 Inget datum" in said
+        assert "Datum saknas för Superettan, Ettan Södra och division 2." in said
+
+        page = owner.get(here)
+        form = form_on(page)
+        assert len(form) == 2 * (1 + 1 + 2 + 1) and form["first-Allsvenskan"] == f"{NEW_SEASON}-04-03"
+        assert page.text.count(f'href="{source}"') == 2 and "Division 2, alla sex serier" in text(page)
+        for wrong, problem in (({"first-Superettan": f"{PLAYED_SEASON}-04-03"}, f"Dagarna måste vara under {NEW_SEASON}."),
+                               ({"first-Superettan": "i april"}, f"Dagarna måste vara under {NEW_SEASON}."),
+                               ({"last-Division 2": f"{NEW_SEASON}-04-01", "first-Division 2": f"{NEW_SEASON}-04-17"},
+                                "Den sista omgången i division 2 Norra Götaland kan inte vara före den första.")):
+            response = owner.post(here, data=form | wrong)
+            assert f"{problem} Inget är ändrat." in text(response) and response.url.path == here
+        assert "Inget var ändrat." in text(owner.post(here, data=form))
+
+        days = {"first-Division 2": f"{NEW_SEASON}-04-17", "last-Division 2": f"{NEW_SEASON}-10-09",
+                "first-Allsvenskan": f"{NEW_SEASON}0404"}  # An old browser lets people write what they want
+        said = text(owner.post(here, data=form | days))
+        assert "Datumen är sparade." in said and "Division 2 17–18 april Sista omgången 9 oktober" in said
+        assert "Allsvenskan 4 april" in said and "Datum saknas för Superettan och Ettan Södra." in said
+        assert owner.get(here).text.count(f'href="{source}"') == 1  # It says something else about Allsvenskan
+        assert f"Datumen för säsongen {NEW_SEASON} är ändrade" in text(owner.get("/admin/logg"))
+
+        form = form_on(owner.get(f"{here}?hela=true"))
+        assert len(form) == 2 * 10 and form["first-Division 2 Norrland"] == f"{NEW_SEASON}-04-17"
+        owner.post(here, data=form | {"first-Division 2 Norrland": f"{NEW_SEASON}-04-24"})
+        assert season_change.dates_of(NEW_SEASON, "Division 2 Norrland")["first"] == f"{NEW_SEASON}-04-24"
+        assert len(form_on(owner.get(here))) == 2 * 10  # They are not the same any more
+
+    def test_the_change(self, owner, play, call, db, api_client):
+        """Somebody holds it back, lets it go and regrets it"""
+        def shown():
+            content._checked_at = 0.0
+            return api_client.get("/api/seasons").json()["default_season"]
+
+        assert f"Sajten visar {PLAYED_SEASON} tills du säger något annat." in text(owner.post(f"{self.PAGE}/byt/av"))
+        page = owner.get(self.PAGE)
+        assert f"Den byter inte till {NEW_SEASON} förrän du säger till." in text(page)
+        assert "Slå på om sajten ska byta av sig själv." in text(page)
+        assert f'action="{self.PAGE}/byt/pa"' in page.text
+        assert "Nu byter sajten säsong av sig själv." in text(owner.post(f"{self.PAGE}/byt/pa"))
+        owner.post(f"{self.PAGE}/byt/av")
+
+        owner.post("/admin/kallor/resultat", data=TestResults.FORM)
+        assert shown() == PLAYED_SEASON
+        said = text(owner.get(self.PAGE))
+        assert f"Säsongen {NEW_SEASON} Visas inte Säsongen {NEW_SEASON} har börjat, men sajten visar {PLAYED_SEASON}." in said
+        assert "2 av 148 lag har fått sitt nummer." in said and "Byt säsong automatiskt." not in said
+        assert f"Sajten visar {NEW_SEASON} nu." in text(owner.post(f"{self.PAGE}/{NEW_SEASON}/visa"))
+        assert shown() == NEW_SEASON
+
+        said = text(owner.get(self.PAGE))
+        assert f"Säsongen {NEW_SEASON} I gång Sajten bytte till {NEW_SEASON} i dag kl. 05.30. 2 av 148 lag har fått " in said
+        assert "Allsvenskan 2 av 16 har fått sitt nummer Superettan 0 av 16 Börjar 22–23 maj" in said
+        assert f"Visa {PLAYED_SEASON} igen" in said and f"{NEW_SEASON} 148 lag i fyra serier" in said
+        owner.post(f"{self.PAGE}/{PLAYED_SEASON}/visa")
+        assert shown() == PLAYED_SEASON and "Sajten bytte till" not in text(owner.get(self.PAGE))
+        assert owner.post(f"{self.PAGE}/{PLAYED_SEASON - 1}/visa").status_code == 400
+
+    def test_when_everybody_has_begun(self, owner, log_in, play, clock):
+        for team in content.get_entries("teams", NEW_SEASON):
+            play(team["team_id"])
+        said = text(owner.get(self.PAGE))
+        assert "Alla 148 lag har fått sitt nummer. 74 av 2" in said.replace("\N{NO-BREAK SPACE}", " ")
+        assert "Allsvenskans sista omgång är den 27 november." in said and "Allsvenskan 8 av 240 matcher spelade" in said
+        assert "Lås nu" not in said and "igen" not in said
+        assert "pågår. Den kan låsas när den är slut." in text(owner.post(f"{self.PAGE}/{NEW_SEASON}/las/pa"))
+        assert "is_locked" not in content.current.results[NEW_SEASON]
+        clock.move_to(datetime(NEW_SEASON, 12, 4, 4, 30, tzinfo=timezone.utc))
+        said = text(log_in(OWNER, "Olga Ägare", "owner").get(self.PAGE))
+        assert "Matcher saknas" in said and "Allsvenskans sista omgång var den 27 november." in said and "Lås nu" in said
+        owner.post(f"{self.PAGE}/{NEW_SEASON}/las/pa")
+        assert content.current.is_locked(NEW_SEASON)
+
+    def test_when_it_is_over(self, finish, owner, todos):
+        said = text(owner.get(self.PAGE))
+        assert f"Säsongen {NEW_SEASON} Låses den 11 december Alla matcher är spelade." in said
+        assert "Allsvenskan Klar 240 matcher spelade" in said
+        assert f"{NEW_SEASON} Slutställning 148 lag. Inte låst." in said
+        page = text(owner.post(f"{self.PAGE}/{NEW_SEASON}/las/av"))
+        assert f"Säsongen {NEW_SEASON} låses inte förrän du säger till." in page and "Lås säsongen" in page
+        assert (f"{self.PAGE}/{NEW_SEASON}", f"Säsongen {NEW_SEASON} är inte låst", "Tabeller") in todos()
+        said = text(owner.get(self.PAGE))
+        assert f"Säsongen {NEW_SEASON} Inte låst Säsongen är slut, men den låses inte av sig själv." in said
+        assert "Lås nu" in said and "Vänta med att låsa" not in said
+        assert f"Säsongen {NEW_SEASON} är låst." in text(owner.post(f"{self.PAGE}/{NEW_SEASON}/las/pa"))
+        assert "Tabeller" not in [area for _, _, area in todos()]
+        assert f"Säsongen {NEW_SEASON + 1} Inget datum" in text(owner.get(self.PAGE))
+
+    def test_a_question_comes_first(self, finish, owner, call, db):
+        results = automation.only_results(content.current.results[NEW_SEASON])
+        call(automation.ask, db, {**results, "teams": results["teams"][1:]}, ["Borta ur tabellen: Mjällby AIF"])
+        said = text(owner.get(self.PAGE))
+        assert f"Säsongen {NEW_SEASON} Väntar på ditt svar" in said and "Lås nu" not in said
+        response = owner.post(f"{self.PAGE}/{NEW_SEASON}/las/pa")
+        assert response.url.path == "/admin/godkann" and "Svara på frågan om tabellerna först." in text(response)
+        assert not content.current.is_locked(NEW_SEASON)
+
+    def test_an_older_version(self, finish, owner, call, db):
+        """Nobody can go back to it in a season that is locked"""
+        results = automation.only_results(content.current.results[NEW_SEASON])
+        call(automation.publish_season, db, {**results, "teams": results["teams"][1:]}, "Automatiken", "Ett test.")
+        here, version = f"{self.PAGE}/{NEW_SEASON}", call(db["season_versions"].find({}).sort("replaced_at", -1).to_list)[0]
+        assert "Gå tillbaka" in text(owner.get(here))
+        owner.post(f"{here}/las/pa")
+        said = text(owner.get(here))
+        assert "Gå tillbaka" not in said and "Lås upp säsongen om du vill gå tillbaka till en av dem." in said
+        assert "Vikterna är Allsvenskan 3,0, Superettan 2,5, Ettan 2,0 och division 2 1,6." in said
+        response = owner.post(f"{here}/tillbaka/{version['_id']}")
+        assert response.status_code == 409 and "Lås upp den under Tabeller" in text(response)
+        assert "är upplåst. Lås den igen när du är klar." in text(owner.post(f"{here}/las/av"))
+        assert "Den äldre versionen visas nu." in text(owner.post(f"{here}/tillbaka/{version['_id']}"))
+        assert len(content.get_entries("teams", NEW_SEASON)) == 148
 
 
 # --- Control the automations ---
@@ -1689,8 +1884,16 @@ class TestNews:
 class TestSettings:
     WEIGHTS = {division: str(weight) for division, weight in content.MULTIPLIERS.items()}
 
+    def test_every_season_is_locked(self, owner, call, db):
+        """As in the winter. Then there is nothing to choose between."""
+        del content.files.results[NEW_SEASON]
+        call(content.content_changed, db)
+        page = owner.get("/admin/installningar")
+        assert form_on(page)["from"] == "next" and 'value="all"' not in page.text
+        assert f"{PLAYED_SEASON - 1} och {PLAYED_SEASON} är låsta och behåller sina vikter." in text(page)
+
     def test_the_weights(self, owner):
-        """They count from the next season, so that an old table stays as it was. The owner can choose all of them."""
+        """They count from the next season. A season that is locked keeps the ones that it has, until somebody opens it."""
         def points(season):
             content._checked_at = 0.0
             return owner.get(f"/api/teams/aik?season={season}").json()["team"]["weighted_points"]
@@ -1699,6 +1902,7 @@ class TestSettings:
             return owner.get(f"/api/divisions?season={season}").json()["multipliers"]["Allsvenskan"]
 
         before, form = points(PLAYED_SEASON), self.WEIGHTS | {"Allsvenskan": "6"}
+        assert form_on(owner.get("/admin/installningar"))["from"] == "next"
         response = owner.post("/admin/installningar/vikter", data=form | {"from": "next"})
         assert "gäller från säsongen 2027" in text(response)
         assert (points(PLAYED_SEASON), weight(PLAYED_SEASON), weight(NEW_SEASON)) == (before, 3, 6)
@@ -1706,9 +1910,13 @@ class TestSettings:
         assert form_on(owner.get("/admin/installningar"))["Allsvenskan"] == "6,0"
         assert "Vikterna är som förut." in text(owner.post("/admin/installningar/vikter", data=form))
 
-        owner.post("/admin/installningar/vikter", data=form | {"from": "all"})
+        owner.post(f"/admin/tabeller/{PLAYED_SEASON}/las/av")
+        assert (points(PLAYED_SEASON), weight(PLAYED_SEASON)) == (before, 3)  # That alone moves no team
+        response = owner.post("/admin/installningar/vikter", data=form | {"from": "all"})
+        assert "Alla säsonger som inte är låsta är omräknade." in text(response)
         assert (points(PLAYED_SEASON), weight(PLAYED_SEASON), weight(NEW_SEASON)) == (before * 2, 6, 6)
-        assert "Nya vikter för alla säsonger: Allsvenskan 6,0" in text(owner.get("/admin/logg"))
+        assert weight(PLAYED_SEASON - 1) == 3
+        assert "Nya vikter för alla säsonger som inte är låsta: Allsvenskan 6,0" in text(owner.get("/admin/logg"))
 
     @pytest.mark.parametrize("wrong", [{"Allsvenskan": "x"}, {"Allsvenskan": "nan"}, {"Allsvenskan": "11"},
                                        {"Superettan": "3.1"}, {"Division 7": "-1"}])

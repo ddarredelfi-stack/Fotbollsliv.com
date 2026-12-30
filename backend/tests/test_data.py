@@ -3,12 +3,13 @@ Checks the files in data/. Run these tests after every change there.
 """
 import subprocess
 import sys
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 
 import pytest
 
 import content
+import season_change
 
 COUNTIES = {
     "Blekinge", "Dalarna", "Gotland", "Gävleborg", "Halland", "Jämtland", "Jönköping", "Kalmar", "Kronoberg",
@@ -49,6 +50,17 @@ class TestSeasons:
             assert player["player_name"]
             assert 0 < player["goals"] <= sum(team["goals_for"] for team in clubs)
             assert player["division"] in {team["division"] for team in clubs}
+
+
+@pytest.mark.parametrize("season", sorted(season_change.CALENDAR))
+def test_the_calendar(season):
+    """The series are called the same as in the tables, and everything that is said about them has a source"""
+    series = season_change.CALENDAR[season]
+    assert set(series) <= set(season_change.series_of(season))
+    for name, about in series.items():
+        assert set(about) <= {"first", "last", "matches", "source"} and about["source"].startswith("https://"), name
+        days = [date.fromisoformat(about[key]) for key in ("first", "last") if key in about]
+        assert days == sorted(days) and {day.year for day in days} <= {season}, name
 
 
 def test_a_team_does_not_move():

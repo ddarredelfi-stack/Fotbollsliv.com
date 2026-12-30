@@ -11,6 +11,7 @@ import { colors, css, text } from '../lib/theme';
 import { Icon } from './Icon';
 import { Button, Press } from './Press';
 import { Shirt } from './Shirt';
+import { spokenPlace } from './Teams';
 import { Spoken } from './Texts';
 
 const isWeb = Platform.OS === 'web';
@@ -187,7 +188,7 @@ export function TeamSearch({
             onPress={() => pick(team)}
             testID={testID && `${testID}-result-${i}`}
           >
-            <Shirt of={team.shirt} size="row" label={`Plats ${team.rank}.`} style={styles.shirt} />
+            <Shirt of={team.shirt} size="row" label={spokenPlace(team)} style={styles.shirt} />
             <View style={[styles.names, css('result-names')]}>
               <Text style={text(16, 650, colors.ink, 1.25)} numberOfLines={1}>{team.team_name}</Text>
               <Text style={[text(14, 400, colors.muted, 1.25), css('result-series')]} numberOfLines={1}>

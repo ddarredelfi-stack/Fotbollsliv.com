@@ -239,15 +239,17 @@ class TestNotificationCheckUpdates:
         play("bk-hacken")
         assert len(check("phone", ["aik", "bk-hacken"])) == 1
 
-    def test_a_new_season_starts_from_the_beginning(self, api_client):
+    def test_a_new_season_starts_from_the_beginning(self, api_client, play):
         """What a device has seen in the autumn says nothing about the spring"""
-        old = {"season": NEW_SEASON - 1, "teams": [{"team": "aik", "matches_played": -1, "rank": 9}]}
+        play("aik")
+        old = {"season": NEW_SEASON - 1, "teams": [{"team": "aik", "matches_played": 0, "rank": None}]}
         body = {"team_ids": ["aik"], "seen": old}
         answer = api_client.post("/api/notifications/check-updates", json=body).json()
         assert answer["updates"] == []
         assert answer["seen"]["season"] == NEW_SEASON
         answer = api_client.post("/api/notifications/check-updates", json=body | {"seen": old | {"season": NEW_SEASON}})
-        assert len(answer.json()["updates"]) == 1
+        update, = answer.json()["updates"]
+        assert update["body"] == "AIK har spelat en match och fått nummer 1. Laget har 9,0 viktade poäng."
 
     def test_nothing_is_saved(self, check, play, call, db):
         """Anybody can ask, however many times they want"""

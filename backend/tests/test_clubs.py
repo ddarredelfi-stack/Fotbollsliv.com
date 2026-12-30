@@ -301,7 +301,7 @@ ARTICLE = ("{{Infobox|namn=Lindö FF}}\n'''Lindö FF''' är en [[fotboll]]sklubb
 
 
 @pytest.fixture
-def play_as(call, db, latest):
+def play_as(call, db, latest, going_on):
     """Other names in the tables for a season. None is a team that is not there."""
     def save(names, season=PLAYED_SEASON):
         results = automation.only_results(content.current.results[PLAYED_SEASON])

@@ -12,11 +12,10 @@ import { Wall } from '../components/Wall';
 import { useApi } from '../lib/api';
 import { divisionName, number, points } from '../lib/format';
 import { useDivisions, useSeason } from '../lib/seasons';
-import type { Team } from '../lib/teams';
+import type { TableAnswer } from '../lib/teams';
 import { colors, css, text } from '../lib/theme';
 
 interface Stats {
-  total_teams: number;
   division_counts: Record<string, number>;
   /** The addresses of what the results come from */
   sources: string[];
@@ -26,7 +25,7 @@ export default function AboutScreen() {
   const { latest: season } = useSeason();
   const { multipliers } = useDivisions();
   const { data: stats } = useApi<Stats>('/stats');
-  const first = useApi<{ entries: Team[] }>('/marathon-table', { per_page: 10 }).data?.entries[0];
+  const { data: table } = useApi<TableAnswer>('/marathon-table', { per_page: 10 });
 
   return (
     <Page
@@ -35,7 +34,7 @@ export default function AboutScreen() {
     >
       <Title>Så räknar vi</Title>
       <Intro>Alla svenska herrlag i en gemensam tabell, vilken serie de än spelar i.</Intro>
-      {first && stats && <Counting team={first} total={stats.total_teams} />}
+      {!!table?.entries.length && <Counting table={table} />}
 
       <Later>
         <Columns isEven>
@@ -55,15 +54,29 @@ export default function AboutScreen() {
         </Columns>
 
         <Columns isEven>
-          <Part>
-            <View style={css('text')}>
-              <SectionTitle>Varför?</SectionTitle>
-              <Paragraph>
-                Alla klubbar förtjänar en plats på kartan, både storlagen i Allsvenskan och klubben där du bor. Fotboll är mer
-                än toppen av pyramiden. I en gemensam tabell syns också laget som vinner nästan allt i division 2.
-              </Paragraph>
-            </View>
-          </Part>
+          <View>
+            <Part>
+              <View style={css('text')}>
+                <SectionTitle>Numret och pilen</SectionTitle>
+                <Paragraph>
+                  Ett lag får sitt nummer när det har spelat säsongens första match. Till dess hänger tröjan utan nummer.
+                </Paragraph>
+                <Paragraph>
+                  Pilen visar hur många platser laget har flyttat sig på en vecka. När säsongen är slut jämför den med året
+                  före, och då är numret lagets slutliga plats.
+                </Paragraph>
+              </View>
+            </Part>
+            <Part>
+              <View style={css('text')}>
+                <SectionTitle>Varför?</SectionTitle>
+                <Paragraph>
+                  Alla klubbar förtjänar en plats på kartan, både storlagen i Allsvenskan och klubben där du bor. Fotboll är
+                  mer än toppen av pyramiden. I en gemensam tabell syns också laget som vinner nästan allt i division 2.
+                </Paragraph>
+              </View>
+            </Part>
+          </View>
           <Part>
             <View style={css('text')}>
               <SectionTitle>Källor</SectionTitle>
@@ -110,7 +123,7 @@ export default function AboutScreen() {
 }
 
 /** How the first team in the table got its place */
-function Counting({ team, total }: { team: Team; total: number }) {
+function Counting({ table: { entries: [team], total, waiting } }: { table: TableAnswer }) {
   const deducted = 3 * team.wins + team.draws - team.points; // Now and then a team loses points for something it has done
   const look = { color: team.wall_text, about: team.wall_text };
   return (
@@ -134,7 +147,7 @@ function Counting({ team, total }: { team: Team; total: number }) {
           style={[styles.sum, styles.second, { borderTopColor: team.wall_text === colors.white ? 'rgba(255, 255, 255, 0.4)' : 'rgba(0, 0, 0, 0.3)' }]}
         />
         <Text style={[text(17, 650, team.wall_text, 1.5), styles.result, css('counting-text')]}>
-          Det är mest av alla {number(total)} lag, så {team.short_name} har nummer 1 på ryggen.
+          Det är mest av alla {number(total)} lag{waiting ? ' som har börjat' : ''}, så {team.short_name} har nummer 1 på ryggen.
         </Text>
       </View>
     </Wall>

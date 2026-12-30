@@ -21,11 +21,12 @@ import content
 import import_season
 import news
 import recognize
+import season_change
 import social_queue
-from config import CRON_SECRET, STOCKHOLM
+from config import CRON_SECRET
 from database import find_db, log_change, now_utc
 from notifications import PushError, send_push_notifications
-from swedish import MONTHS, capital, in_words, next_time, number
+from swedish import MONTHS, capital, in_words, local, next_time, number
 
 logger = logging.getLogger(__name__)
 
@@ -44,6 +45,10 @@ NUMBERS = ("division", "league_group", "wins", "draws", "losses", "goals_for", "
 
 class JobError(Exception):
     """Something that did not work. The text is shown in the admin panel."""
+
+
+class SeasonLocked(JobError):
+    """Somebody wants to change the numbers of a season that is locked"""
 
 
 @dataclass
@@ -97,11 +102,14 @@ async def undo(db, version_id: str, by: str) -> Optional[dict]:
     version = await db["season_versions"].find_one({"_id": version_id})
     if version:
         now, replaced = now_utc(), only_results(content.current.results[version["season"]])
+        check_lock(replaced, version["results"])
         await db["approvals"].insert_one({
             "_id": secrets.token_hex(8), "season": version["season"], "status": "no", "results": replaced,
             "fingerprint": fingerprint(replaced), "is_undone": True, "created_at": now, "decided_at": now,
             "decided_by": by,
         })
+        wrong = {"season": version["season"], "day": {"$gte": str(local(version["replaced_at"]).date())}}
+        await db["snapshots"].delete_many(wrong)  # Otherwise the arrows would start from there in a week
         await publish_season(db, correct(version["results"]), by, "en äldre version är tillbaka")
     return version
 
@@ -112,23 +120,46 @@ def fingerprint(results: dict) -> str:
     return hashlib.sha256(json.dumps([teams, results["scorers"]], sort_keys=True).encode()).hexdigest()
 
 
+def check_lock(old: dict, new: dict):
+    """A club can still get another name in a season that is locked"""
+    def without_names(results: dict) -> dict:
+        return {kind: [{**each, "team_name": ""} for each in results[kind]] for kind in ("teams", "scorers")}
+
+    season = old["season"]
+    if content.current.is_locked(season) and fingerprint(without_names(old)) != fingerprint(without_names(new)):
+        raise SeasonLocked(f"Säsongen {season} är låst. Lås upp den under Tabeller om något ska ändras.")
+
+
 def only_results(season: dict) -> dict:
     """Without what the database has added"""
     return {key: season[key] for key in ("season", "source", "teams", "scorers")}
 
 
 async def save_season(db, results: dict, by: str, what: str):
-    season = {"_id": results["season"], **only_results(results), "updated_at": now_utc(), "updated_by": by, "what": what}
-    await db["seasons"].replace_one({"_id": season["_id"]}, season, upsert=True)
+    """What season_change.py remembers about the season stays there"""
+    season, old = results["season"], content.current.results.get(results["season"], {})
+    changes = {"$set": {**only_results(results), "updated_at": now_utc(), "updated_by": by, "what": what}}
+    if state := {key: old[key] for key in content.SEASON_STATE if key in old}:
+        changes["$setOnInsert"] = state
+    await db["seasons"].update_one({"_id": season}, changes, upsert=True)
     await content.content_changed(db)
+
+
+async def save_snapshot(db, results: dict):
+    """How the tables are today, for the arrows in a week. When a season is over they are about the year instead."""
+    season, day = results["season"], str(season_change.today())
+    if not content.current.is_over(season):
+        snapshot = {"_id": f"{season}:{day}", "season": season, "day": day, "teams": content.snapshot_of(results)}
+        await db["snapshots"].replace_one({"_id": snapshot["_id"]}, snapshot, upsert=True)
 
 
 async def publish_season(db, results: dict, by: str, what: str):
     """Show these results, and keep the old ones so that it can be undone. "what" is for the list of changes."""
     season, known, compared = results["season"], content.current.ids, recognize.compared_season()
-    is_new = season not in content.current.results
+    shown, is_new = content.default_season(), season not in content.current.results
     if not is_new:
         old = content.current.results[season]
+        check_lock(old, results)
         await db["season_versions"].insert_one({
             "_id": secrets.token_hex(8), "season": season, "results": only_results(old), "replaced_at": now_utc(),
             **{key: old.get(key) for key in ("updated_at", "updated_by", "what")},  # How this version was made
@@ -137,6 +168,7 @@ async def publish_season(db, results: dict, by: str, what: str):
         too_many = [version["_id"] for version in (await versions.to_list())[KEEP_VERSIONS:]]
         await db["season_versions"].delete_many({"_id": {"$in": too_many}})
     await save_season(db, results, by, what)
+    await save_snapshot(db, results)
     if is_new:
         teams = content.get_entries("teams", season)
         found = sum(team["team_id"] in known for team in teams)
@@ -145,6 +177,8 @@ async def publish_season(db, results: dict, by: str, what: str):
     if compared != season and recognize.compared_season() == season and (gone := recognize.gone_teams(season)[0]):
         out = f"{capital(in_words(len(gone), 'ett'))} lag åkte ur {gone[0]['division'].lower()}."
         await log_change(db, "Automatiken", f"{out} {'Lagets sida' if len(gone) == 1 else 'Deras sidor'} ligger kvar.")
+    if content.default_season() != shown:
+        await season_change.remember_change(db, by)
 
 
 # --- The tables ---
@@ -341,12 +375,23 @@ def has_source(season: int) -> bool:
     return season <= import_season.LAST_SEASON
 
 
+def lacks_source() -> bool:
+    return not has_source(season_to_fetch())
+
+
+def season_to_fetch() -> int:
+    """The one of this year, or the next one if that is locked"""
+    year = local(now_utc()).year
+    return year + 1 if content.current.is_locked(year) else year
+
+
 async def update_tables(db, state: dict) -> Result:
-    """The teams are looked at too, also when there is a division that cannot be read, or no source at all"""
+    """The seasons and the teams are looked at too, also when there is a division that cannot be read, or no source at all"""
     try:
         result, problem = await fetch_tables(db, state), None
     except JobError as e:
         result, problem = None, e
+    await season_change.end_seasons(db)
     await recognize.look_up(db)
     await recognize.give_club_ids(db)
     if problem:
@@ -355,7 +400,7 @@ async def update_tables(db, state: dict) -> Result:
 
 
 async def fetch_tables(db, state: dict) -> Result:
-    season = now_utc().astimezone(STOCKHOLM).year
+    season = season_to_fetch()
     if not has_source(season):
         return Result(f"Ingen källa är kopplad för säsongen {season}. Tabellen för {content.default_season()} visas.")
     old = content.current.results.get(season)
@@ -473,7 +518,8 @@ async def write_backup(db) -> bytes:
         "automations": await db["automations"].find({}).to_list(),
         "social_posts": await db["social_posts"].find({}).to_list(),
         "seasons": [content.current.results[season] for season in sorted(content.current.results)],
-    }, ensure_ascii=False, indent=1, default=str)
+        "snapshots": await db["snapshots"].find({}).sort("_id", 1).to_list(),
+    }, ensure_ascii=False, default=str)
     return text.encode()
 
 
@@ -504,7 +550,7 @@ async def clean_up(db, state: dict) -> Result:
 JOBS = {job.key: job for job in (
     Job("tabeller", "Tabeller och skytteliga",
         "Hämtar resultaten, kontrollerar att de går ihop och räknar om platserna. Lägger upp en ny säsong när den "
-        "börjar. Frågar dig om något ser konstigt ut.",
+        "börjar och låser den två veckor efter sista matchen. Frågar dig om något ser konstigt ut.",
         update_tables, {"at": "05:30"}, can_ask=True),
     Job("nyheter", "Nyheter",
         "Samlar artiklar från nyhetskällorna och säger till om en källa har tystnat.",

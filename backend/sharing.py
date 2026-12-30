@@ -60,7 +60,9 @@ def team_picture(team_id: str):
     name = team["team_name"]
     year = "" if season == content.default_season() else f" {season}"
     lines = name.rsplit(" ", 1) if len(name) > 12 else [name]
-    return card(team, lines, place_among(team["rank"], len(get_entries("teams", season))) + year)
+    if not team["rank"]:
+        return card(team, lines, "Får sitt nummer efter första matchen")
+    return card(team, lines, place_among(team["rank"], sum(bool(each["rank"]) for each in get_entries("teams", season))) + year)
 
 
 def site_url(request: Request) -> str:
@@ -100,7 +102,7 @@ def robots(request: Request):
 @router.get("/sitemap.xml", include_in_schema=False)
 def sitemap(request: Request):
     """All pages. The ids of teams and posts have only letters, digits and dashes, so nothing needs escaping."""
-    teams = {team["team_id"]: None for season in sorted(content.current.seasons, reverse=True)
+    teams = {team["team_id"]: None for season in sorted(content.shown_seasons(), reverse=True)
              for team in get_entries("teams", season)}
     posts = [post["_id"] for post in content.published_posts()]
     pages = [*PAGES, *(["blogg"] if posts else []), *(f"blogg/{post}" for post in posts), *(f"lag/{team}" for team in teams)]

@@ -50,8 +50,8 @@ def draw(entry: dict, size: str = "large") -> Image.Image:
 
     name = entry["short_name"] if "short_name" in entry else surname(entry["player_name"])
     if size == "row":
-        return draw_shirt(SIZES[size], shirt_of(entry), entry["rank"], number_height=0.30)
-    return draw_shirt(SIZES[size], shirt_of(entry), entry["rank"], name)
+        return draw_shirt(SIZES[size], shirt_of(entry), entry["rank"] or "", number_height=0.30)
+    return draw_shirt(SIZES[size], shirt_of(entry), entry["rank"] or "", name)
 
 
 def find_entry(season: int, name: str) -> Optional[dict]:
@@ -60,16 +60,29 @@ def find_entry(season: int, name: str) -> Optional[dict]:
                  if entry["shirt"].startswith(f"{season}/{name}.webp")), None)
 
 
+@router.get("/api/shirts/{size}/{season}/sasongen.webp", include_in_schema=False)
+def get_season_shirt(size: str, season: int):
+    """For the season itself, with the year on the back. The next one is there too."""
+    from cloth import draw_shirt
+
+    if size not in SIZES or not {season, season - 1} & content.current.seasons.keys():
+        raise HTTPException(404, "Tröjan finns inte")
+    return as_webp(draw_shirt(SIZES[size], WHITE_ONE, f"{season % 100:02}", "Säsongen"), "public, max-age=86400, s-maxage=86400")
+
+
+def as_webp(image: Image.Image, cache: str) -> Response:
+    picture = io.BytesIO()
+    image.save(picture, "WEBP", quality=80, alpha_quality=80)
+    return Response(picture.getvalue(), media_type="image/webp", headers={"Cache-Control": cache})
+
+
 @router.get("/api/shirts/{size}/{season}/{name:path}.webp", include_in_schema=False)
 def get_shirt(size: str, season: int, name: str, v: str = ""):
     entry = find_entry(season, name)
     if size not in SIZES or not entry:
         raise HTTPException(404, "Tröjan finns inte")
-    picture = io.BytesIO()
-    draw(entry, size).save(picture, "WEBP", quality=80, alpha_quality=80)
     is_current = entry["shirt"].endswith(f"?v={v}")
-    headers = {"Cache-Control": FOR_EVER if is_current else "public, max-age=300, s-maxage=300"}
-    return Response(picture.getvalue(), media_type="image/webp", headers=headers)
+    return as_webp(draw(entry, size), FOR_EVER if is_current else "public, max-age=300, s-maxage=300")
 
 
 def make_ready_shirts():

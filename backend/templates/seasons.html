@@ -1,13 +1,54 @@
 {% extends "page.html" %}
-{% from "macros.html" import icon, status %}
+{% from "macros.html" import icon, status, switch %}
 {% block main %}
+{% set dates = "/admin/tabeller/%d/datum"|format(card.season) %}
 <p class="lead">{% if has_source %}Tabellerna hämtas varje morgon. {% endif %}Här rättar du ett lag, eller går tillbaka om något har blivit fel.</p>
-<div class="rows">
-  {% if next_season %}
-  <div class="season"><span class="year">{{ next_season }}</span><span><b>Inte börjat</b><small>Läggs upp när en källa till resultaten är kopplad.</small></span></div>
+<section class="now" aria-labelledby="sasongen">
+  <div class="now-top">
+    <div><h2 id="sasongen">Säsongen {{ card.season }}</h2>{{ status(card.status) }}</div>
+    <p>{{ card.text }}</p>
+  </div>
+  <dl class="now-series">
+    {% for each in card.series %}
+    <div>
+      <dt>{{ each.name }}</dt>
+      <dd><b>{{ each.big }}</b>{% if each.of %}<progress max="{{ each.of }}" value="{{ each.done }}" aria-label="{{ each.name }}"></progress>{% endif %}{% if each.small %}<small>{{ each.small }}</small>{% endif %}</dd>
+    </div>
+    {% endfor %}
+  </dl>
+  {% if card.has_dates and not card.without_date %}<a class="link" href="{{ dates }}">Ändra datum</a>{% endif %}
+  {% if card.needs_source %}
+  <div class="now-row"><p>{{ icon("warning", 2.2) }}<span><b>Källan till resultaten saknas.</b> Utan den kommer inget första resultat, och då byter inte sajten.</span></p><a class="button" href="/admin/kallor">Välj källa</a></div>
   {% endif %}
+  {% if card.without_date %}
+  <div class="now-row"><p>{{ icon("calendar", 2.2) }}<span><b>Datum saknas för {{ card.without_date }}.</b> Sajten skriver ut när serien börjar för lagen som väntar på sitt nummer.</span></p><a class="button light" href="{{ dates }}">Skriv in datum</a></div>
+  {% endif %}
+  {% if card.changes_by_itself is not none %}
+  <div class="now-row"><p><span><b>Byt säsong automatiskt.</b> {% if card.changes_by_itself %}Stäng av om du vill byta själv.{% else %}Slå på om sajten ska byta av sig själv.{% endif %}</span></p>{{ switch("/admin/tabeller/byt", card.changes_by_itself, "Byt säsong automatiskt") }}</div>
+  {% endif %}
+  {% if card.can_show %}
+  <form class="now-row" method="post" action="/admin/tabeller/{{ card.can_show }}/visa">
+    {% if card.can_show < card.season %}
+    <p><span><b>Blev något fel?</b> Då går det att visa {{ card.can_show }} igen. Siffrorna för {{ card.season }} finns kvar.</span></p><button class="button light">Visa {{ card.can_show }} igen</button>
+    {% else %}
+    <p><span><b>Stämmer siffrorna?</b> Då kan sajten börja visa {{ card.can_show }}.</span></p><button class="button">Visa {{ card.can_show }}</button>
+    {% endif %}
+  </form>
+  {% endif %}
+  {% if card.has_question %}
+  <div class="now-row"><p>{{ icon("warning", 2.2) }}<span><b>Stämmer de nya tabellerna?</b> Säsongen låses inte medan frågan väntar.</span></p><a class="button" href="/admin/godkann">Svara</a></div>
+  {% endif %}
+  {% if card.can_lock %}
+  <form class="now-row" method="post" action="/admin/tabeller/{{ card.season }}/las/pa">
+    <p><span><b>När säsongen är låst</b> ändrar varken automatiken eller nya vikter tabellen. Du kan alltid låsa upp den.</span></p>
+    <div class="buttons"><button class="button">Lås nu</button>{% if card.can_wait %}<button class="button light" formaction="/admin/tabeller/{{ card.season }}/las/av">Vänta med att låsa</button>{% endif %}</div>
+  </form>
+  {% endif %}
+</section>
+<h2 class="all-seasons">Alla säsonger</h2>
+<div class="rows">
   {% for row in seasons %}
-  <a class="season" href="/admin/tabeller/{{ row.season }}"><span class="year">{{ row.season }}</span><span><b>{{ row.title }}</b><small>{{ row.text }}</small></span>{{ icon("next", 2.2) }}</a>
+  <a class="season" href="/admin/tabeller/{{ row.season }}"><span class="year">{{ row.season }}</span><span><b>{{ row.title }}</b><small{% if row.is_locked %} class="locked"{% endif %}>{% if row.is_locked %}{{ icon("lock", 2.2) }}{% endif %}{{ row.text }}</small></span>{{ icon("next", 2.2) }}</a>
   {% endfor %}
 </div>
 <form class="buttons" method="post" action="/admin/automationer/tabeller/kor">

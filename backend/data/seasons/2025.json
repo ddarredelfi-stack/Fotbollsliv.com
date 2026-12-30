@@ -1,5 +1,7 @@
 {
 "season": 2025,
+"is_locked": true,
+"weights": {"Allsvenskan": 3.0, "Superettan": 2.5, "Division 1": 2.0, "Division 2": 1.6},
 "source": [
   "https://sv.wikipedia.org/wiki/Fotbollsallsvenskan_2025",
   "https://sv.wikipedia.org/wiki/Superettan_2025",
