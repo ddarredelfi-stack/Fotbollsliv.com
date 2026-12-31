@@ -35,7 +35,9 @@ DRAWING = 1  # Add one when cloth.py draws the shirts in another way, so that br
 A_WEEK = timedelta(days=7)
 SEASON_STATE = ("over_on", "is_locked", "weights")  # What season_change.py remembers about a season, next to its results
 COUNTED = ("wins", "draws", "losses", "goals_for", "goals_against", "deducted")  # What a snapshot has about each team
-A_FEW = 0.05  # Of the teams can wait for a number, or get one in a week. If there are more, a place says little.
+# So many of the teams can wait for a number, get one in a week, or play in a division that was not in the table a year
+# ago. If there are more, a place says little.
+A_FEW = 0.05
 
 # From the top division down. The weights can be changed in the admin panel.
 MULTIPLIERS = {
@@ -183,13 +185,19 @@ def as_it_was(results: dict, snapshot: List[list], names: Dict[str, str]) -> dic
     return {**results, "teams": teams, "scorers": []}
 
 
+def has_same_divisions(teams: List[dict], others: List[dict]) -> bool:
+    """If almost every team plays in a division that the other table has as well"""
+    divisions = divisions_of(others)
+    return sum(team["division"] not in divisions for team in teams) <= A_FEW * len(teams)
+
+
 def add_changes(teams: List[dict], before: List[dict], week_ago: List[dict], is_over: bool):
     """How each team has moved. The arrow shows the last week, and when the season is over the last year. "last_rank" is
     where it starts, or None if that says nothing: when there were other divisions in the table a year ago, or when many
     teams have just got their first number. The ones that wait for a number are last, in the same order as a year ago."""
     last_year, last_week = ({team["team_id"]: team["rank"] for team in table} for table in (before, week_ago))
     ranked = [team for team in teams if team["rank"]]
-    is_same_table = divisions_of(teams) == divisions_of(before)
+    is_same_table = has_same_divisions(teams, before) and has_same_divisions(before, teams)
     is_whole_table = is_same_table and len(teams) - len(ranked) <= A_FEW * len(teams)
     newcomers = sum(not last_week.get(team["team_id"]) for team in ranked)
     for team in teams:

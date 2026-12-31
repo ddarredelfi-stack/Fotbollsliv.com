@@ -112,6 +112,20 @@ class TestArrows:
         assert len(teams) == 16 and find("ik-sirius")["last_year"] == 1
         assert not any(team["climbed"] or team["is_new"] or team["last_rank"] for team in teams)
 
+    @pytest.mark.parametrize("many, is_compared", [(1, True), (7, True), (8, False)])
+    def test_a_few_teams_in_a_new_division(self, many, is_compared):
+        """The others keep their arrows, and the climbers of the year are still there"""
+        season = content.current.results[PLAYED_SEASON]
+        climbers = [team["team_id"] for team in content.find_climbers(content.get_entries("teams", PLAYED_SEASON))]
+        last = [team["team_name"] for team in content.get_entries("teams", PLAYED_SEASON)[-many:]]
+        season["teams"] = [{**team, "division": "Division 3"} if team["team_name"] in last else team for team in season["teams"]]
+        content.current.__post_init__()
+        teams, before = content.get_entries("teams", PLAYED_SEASON), ranks(PLAYED_SEASON - 1)
+        assert sum(team["division"] == "Division 3" for team in teams) == many
+        arrows = {team["team_id"]: team["last_rank"] for team in teams if team["last_rank"]}
+        assert arrows == ({name: rank for name, rank in before.items() if name in ranks(PLAYED_SEASON)} if is_compared else {})
+        assert [team["team_id"] for team in content.find_climbers(teams)] == (climbers if is_compared else [])
+
     def test_the_last_week(self, morning):
         morning(5, 23, aik=2, gais=1)
         assert (ranks(), find("aik")["last_rank"], find("aik")["since"]) == ({"aik": 1, "gais": 2}, None, "week")
