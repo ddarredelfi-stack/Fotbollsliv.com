@@ -261,9 +261,8 @@ filer och backend blir en funktion i Stockholm.
 - **Publicera:** en push till `main` publicerar sajten.
 - **Förhandsvisa:** en push till en annan gren ger en egen adress, som bara medlemmar i Vercel-teamet kan öppna.
 
-`main` har fortfarande den gamla koden. Den hoppar Vercel över, eftersom `vercel.json` saknas där. Tills grenarna är
-sammanslagna publiceras testsajten, https://fotbollsliv.vercel.app, från `claude/overtagande-fran-emergent` som en
-driftsättning med målet `production`.
+Tills domänen flyttas ligger sajten på https://fotbollsliv.vercel.app. Den gamla koden finns kvar i historiken, till och
+med `550eb34`.
 
 Adresser som slutar på `.vercel.app` ber sökmotorerna att hålla sig borta, och besöken där räknas inte. På den riktiga
 adressen börjar mätningen först när besökaren har sagt ja till kakor. Mät-id:n från Google och Meta, och om frågan ska

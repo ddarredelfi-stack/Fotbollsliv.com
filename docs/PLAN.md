@@ -73,7 +73,7 @@ Varje steg börjar med ett förslag som ägaren säger ja till. Resultatet syns 
 ### 4. Öppna på fotbollsliv.com
 
 - [ ] Ägaren hämtar det som ska sparas från den gamla sajten
-- [ ] Grenen slås ihop med `main`, så att varje ändring publiceras av sig själv
+- [x] Grenen är ihopslagen med `main`, så att varje ändring där publiceras av sig själv
 - [ ] Domänen pekas om. Bara webbadressen flyttas, mejlen ligger kvar där den är
 - [ ] Domänen läggs in i Google Search Console
 - [ ] Den gamla tjänsten sägs upp när allt har fungerat en vecka
