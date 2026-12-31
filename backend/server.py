@@ -16,6 +16,7 @@ import accounts
 import admin
 import admin_clubs
 import admin_content
+import admin_google
 import admin_social
 import admin_seasons
 import admin_teams
@@ -408,7 +409,7 @@ async def compare_teams(team1: str = Query(...), team2: str = Query(...), season
 for router in (
     api_router, accounts.router, notifications.router, automation.router, sharing.router, shirts.router,
     social.router, admin.router, admin_seasons.router, admin_teams.router, admin_clubs.router, admin_content.router,
-    admin_social.router,
+    admin_social.router, admin_google.router,
 ):
     app.include_router(router)
 app.mount("/admin/static", admin.static_files)

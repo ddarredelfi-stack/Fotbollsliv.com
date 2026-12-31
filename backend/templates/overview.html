@@ -1,5 +1,6 @@
 {% extends "page.html" %}
 {% from "macros.html" import icon, status, shirt, post_picture, stop_box, change_row, answer %}
+{% from "google_macros.html" import big_numbers %}
 {% block under %}<p class="lead">Vecka {{ week }}. {{ running }}</p>{% endblock %}
 {% block action %}
 {% if not paused %}<form method="post" action="/admin/nodstopp"><button class="button light" name="stop" value="true" data-confirm="Ska allt som går av sig självt stoppas?">{{ icon("pause", 2.4) }}Stoppa allt</button></form>{% endif %}
@@ -26,6 +27,13 @@
   </ul>
   {% endif %}
 </section>
+{% if google %}
+<section class="section">
+  <div class="heading-row"><h2>Så går det på Google</h2><a href="/admin/google">Se mer</a></div>
+  <p class="help">De senaste fyra veckorna, jämfört med de fyra före.</p>
+  {{ big_numbers(google) }}
+</section>
+{% endif %}
 <section class="section">
   <div class="heading-row"><h2>Veckans inlägg</h2><a href="/admin/inlagg">Alla inlägg</a></div>
   {% if days|selectattr("posts")|list %}
@@ -69,6 +77,5 @@
   <dl class="figures">
     {% for text, number in figures %}<div><dt>{{ text }}</dt><dd>{{ number|thousands }}</dd></div>{% endfor %}
   </dl>
-  <p class="help">Besöken räknas i Google Analytics.{% if is_owner %} Mät-id:t ändrar du under <a href="/admin/installningar#matning">Inställningar</a>.{% endif %}</p>
 </section>
 {% endblock %}

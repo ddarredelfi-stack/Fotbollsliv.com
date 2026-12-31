@@ -60,6 +60,17 @@ Build a mobile application for Swedish football statistics, mirroring fotbollsli
 - A queue in the admin panel. From the start every post waits for a yes, and each template can be set to go out by itself
 - The site never sends the same post twice on its own. When it cannot tell if a post came out, the panel asks
 
+### Google in the Admin Panel (Dec 2026)
+- What people search for, how the site is used and which of our pages are in Google, from Search Console and Analytics
+- An automation asks Google every morning. The panel tells when a page disappears, and keeps the searches week by week
+- Six things are counted for those who have said yes to cookies: a search, a filter, a team, a comparison, a follow and a
+  share. Never what somebody has written
+- It takes a key for a service account that may only read. The panel shows the steps, and which of them are done
+
+### Personal Data (Dec 2026)
+- /personuppgifter tells what is saved, why and for how long, and which company is responsible. It is linked from the end
+  of every page and from the box about cookies
+
 ### Push Notifications (Mar 2026)
 - Backend: /api/notifications/register, update-teams, check-updates. An automation sends them every day
 - Frontend: NotificationProvider context, toggle in the tab Mitt lag

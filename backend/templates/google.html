@@ -1,0 +1,11 @@
+{# What the three pages about Google have in common: the tabs, the period and what does not work #}
+{% extends "page.html" %}
+{% block under %}<p class="lead">{% block lead %}{% endblock %}</p>{% endblock %}
+{% block main %}
+<nav class="tabs google-tabs" aria-label="Google">
+  {% for address, name in tabs %}<a href="/admin/google{{ address }}"{% if address == tab %} aria-current="page"{% endif %}>{{ name }}</a>{% endfor %}
+</nav>
+{% if problem %}<p class="problem">{{ problem }} Siffrorna är de senaste som panelen fick.</p>{% endif %}
+{% block content %}{% endblock %}
+<p class="section"><a class="link" href="/admin/google/koppla">Kopplingen till Google</a></p>
+{% endblock %}

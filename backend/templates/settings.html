@@ -25,7 +25,7 @@
 <div class="narrow">
   <section class="section">
     <h2>Besökare</h2>
-    <div class="choice"><span>Konton för besökare<small>När det är av kan ingen skapa ett nytt konto. De som finns fungerar. Skriv en text om personuppgifter innan du öppnar.</small></span>{{ switch("/admin/installningar/konton", accounts_open, "Konton för besökare") }}</div>
+    <div class="choice"><span>Konton för besökare<small>När det är av kan ingen skapa ett nytt konto. De som finns fungerar. Läs sidan Personuppgifter på sajten innan du öppnar.</small></span>{{ switch("/admin/installningar/konton", accounts_open, "Konton för besökare") }}</div>
     <div class="choice"><span>Fråga om kakor<small>Mätningen laddas först när besökaren har sagt ja. När det är av får ingen frågan, och inga besök räknas.</small></span>{{ switch("/admin/installningar/kakor", measuring.ask, "Fråga om kakor") }}</div>
   </section>
   <form class="section" id="matning" method="post" action="/admin/installningar/matning">

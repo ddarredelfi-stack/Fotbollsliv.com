@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useEffect, useMemo, useState } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { api, useApi } from './api';
+import { tellGoogle } from './consent';
 import { errorStatus, isRejected } from './errors';
 
 interface User {
@@ -107,9 +108,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   const follow = async (teamId: string, on: boolean) => {
-    if (!user) return saveTeams(withTeam(savedTeams, teamId, on));
-    await api(`/user/${on ? 'follow' : 'unfollow'}-team`, { body: { team_id: teamId }, token });
-    setUser({ ...user, followed_teams: withTeam(user.followed_teams, teamId, on) });
+    if (user) {
+      await api(`/user/${on ? 'follow' : 'unfollow'}-team`, { body: { team_id: teamId }, token });
+      setUser({ ...user, followed_teams: withTeam(user.followed_teams, teamId, on) });
+    } else {
+      await saveTeams(withTeam(savedTeams, teamId, on));
+    }
+    if (on) tellGoogle('follow_team', { team: teamId });
   };
 
   return (

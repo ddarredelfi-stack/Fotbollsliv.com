@@ -1,0 +1,18 @@
+{# The parts that the pages about Google and the start page use #}
+{% from "macros.html" import icon, shirt %}
+
+{# Big numbers, with how they have changed if there is something to compare with #}
+{% macro big_numbers(figures) %}
+<dl class="figures with-change">
+  {% for text, number, change, colour in figures %}<div><dt>{{ text }}{% if change %}<span class="move {{ colour }}">{{ change }}</span>{% endif %}</dt><dd>{{ number }}</dd></div>{% endfor %}
+</dl>
+{% endmacro %}
+
+{# A long list shows its first ten until somebody asks for the rest. Without JavaScript all of it is there from the start,
+   so admin.js is what shows the button. #}
+{% macro show_all(id, total) %}
+{% if total > 10 %}<div class="buttons" hidden><button class="button light" type="button" data-more="{{ id }}">Visa alla {{ total }}</button></div>{% endif %}
+{% endmacro %}
+
+{# The shirt of a team, or an icon for the other pages. The name is next to it. #}
+{% macro page_picture(page) %}{% if page.team_id %}{{ shirt(page.shirt) }}{% else %}<span class="round">{{ icon(page.icon) }}</span>{% endif %}{% endmacro %}

@@ -18,6 +18,8 @@ import httpx
 from fastapi import APIRouter, Depends, Header, HTTPException
 
 import content
+import google_api
+import google_numbers
 import import_season
 import news
 import recognize
@@ -32,7 +34,7 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api")
 
-MAX_SECONDS = 45  # For each of the six jobs, since Vercel stops everything after 300
+MAX_SECONDS = 40  # For each of the seven jobs, since Vercel stops everything after 300
 LOCK = timedelta(minutes=10)  # A run that has not ended after this never will, for example because the server stopped
 SLACK = timedelta(minutes=2)  # So that a job every half hour does not have to wait for the next tick
 RETRY = timedelta(hours=1)
@@ -57,6 +59,7 @@ class Result:
     details: List[str] = field(default_factory=list)
     waiting: bool = False  # Somebody has to approve it
     is_quiet: bool = False  # Nothing has happened, so it does not have to be in the list of runs
+    goes_on: bool = False  # There is more to do, so it is run at the next tick too
 
 
 @dataclass(frozen=True)
@@ -509,6 +512,17 @@ async def send_posts(db, state: dict) -> Result:
     return Result(" ".join(done) or "Inget att skicka.", is_quiet=not done)
 
 
+async def ask_google(db, state: dict) -> Result:
+    if problem := google_api.problem_with_key():
+        return Result(f"Google är inte kopplat än. {problem}", is_quiet=True)
+    found = await google_numbers.fetch(db)
+    if found.problems:
+        raise JobError(" ".join(filter(None, [*found.problems, found.summary()])))
+    if not found.summary():
+        return Result("Google släpper inte in panelen än.", is_quiet=True)
+    return Result(found.summary(), found.details, goes_on=found.goes_on)
+
+
 async def write_backup(db) -> bytes:
     """What nobody can fetch again. The files in data/seasons are included, so that everything is in one place."""
     settings = await db["settings"].find_one({"_id": "site"}) or {}
@@ -519,6 +533,7 @@ async def write_backup(db) -> bytes:
         "social_posts": await db["social_posts"].find({}).to_list(),
         "seasons": [content.current.results[season] for season in sorted(content.current.results)],
         "snapshots": await db["snapshots"].find({}).sort("_id", 1).to_list(),
+        "google_weeks": await db["google_weeks"].find({}).sort("_id", 1).to_list(),
     }, ensure_ascii=False, default=str)
     return text.encode()
 
@@ -562,6 +577,10 @@ JOBS = {job.key: job for job in (
         "Gör bilden och texten när något händer i tabellen och skickar på den tid du har valt. Skickar aldrig samma "
         "inlägg två gånger på egen hand.",
         send_posts, {"every": 10}, can_ask=True, asks=True),
+    Job("google", "Google",
+        "Frågar Google varje morgon vad folk söker på, hur sajten används och vilka sidor som finns med. Sparar sökningarna "
+        "vecka för vecka och säger till om en sida försvinner.",
+        ask_google, {"at": "06:10"}),
     Job("kopia", "Säkerhetskopia",
         "Sparar en kopia av tabeller, texter och inställningar varje natt.",
         save_backup, {"at": "03:30"}),
@@ -617,6 +636,8 @@ async def run_job(db, job: Job, by: Optional[str] = None) -> Optional[dict]:
     next_run_at = next_time(state["schedule"], ended_at)
     if 0 < failures <= RETRIES:
         next_run_at = min(next_run_at, ended_at + RETRY)
+    if result.goes_on:
+        next_run_at = ended_at
     await automations.update_one({"_id": job.key}, {"$set": {
         "running_until": ended_at, "last_run": run, "next_run_at": next_run_at, "failures": failures,
         "failing_since": (state["failing_since"] or started_at) if failures else None,

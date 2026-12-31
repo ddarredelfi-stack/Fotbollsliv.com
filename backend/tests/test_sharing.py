@@ -246,7 +246,7 @@ class TestSearchEngines:
             return re.findall(r"<loc>http://testserver/(.*?)</loc>", api_client.get("/sitemap.xml").text)
 
         teams = {team["team_id"] for season in content.current.seasons for team in content.get_entries("teams", season)}
-        assert sorted(pages()) == sorted(["", "tabell", "skytteliga", "nyheter", "jamfor", "om", "kontakt",
+        assert sorted(pages()) == sorted(["", "tabell", "skytteliga", "nyheter", "jamfor", "om", "kontakt", "personuppgifter",
                                           *(f"lag/{team_id}" for team_id in teams)])
         assert all(re.fullmatch("[a-z0-9-]+", team_id) for team_id in teams)
         for post_id, draft in (("en-text-a1b2c3", False), ("ett-utkast-a1b2c3", True)):

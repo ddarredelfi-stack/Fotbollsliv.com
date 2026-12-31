@@ -1,0 +1,62 @@
+{# What people look for in Google, and the pages that they open #}
+{% extends "google.html" %}
+{% from "google_macros.html" import big_numbers, page_picture, show_all %}
+{% block lead %}Så hittar folk sajten på Google. {{ period }}{% endblock %}
+{% block content %}
+{% if not figures %}
+<p class="empty"><b>Search Console är inte kopplat än</b>Då ser du vad folk söker på och vilka sidor de öppnar. <a href="/admin/google/koppla">Koppla Google</a></p>
+{% else %}
+{{ big_numbers(figures) }}
+<section class="section">
+  <div class="heading-row"><h2>Klick per dag</h2>{% if chart.best %}<p class="readout" id="dag" aria-live="polite" data-first="{{ chart.best }}">{{ chart.best }}</p>{% endif %}</div>
+  {% if chart.best %}
+  <svg class="chart" width="100%" height="250" role="img" aria-label="Klick från Google per dag. {{ chart.best }}. Alla dagar står i tabellen under.">
+    <svg y="24" width="100%" height="192">
+      {% for bar in chart.bars %}<g data-day="{{ bar.text }}: {{ number(bar.clicks, "klick", "klick") }}"><rect class="hit" x="{{ bar.x }}%" y="0" width="{{ chart.width }}%" height="100%"><title>{{ bar.text }}: {{ number(bar.clicks, "klick", "klick") }}</title></rect>{% if bar.clicks %}<rect class="bar" x="{{ bar.left }}%" y="{{ bar.y }}%" width="{{ chart.bar }}%" height="{{ bar.height }}%" rx="3"/>{% endif %}</g>{% endfor %}
+    </svg>
+    <line class="floor" x1="0" x2="100%" y1="217" y2="217"/>
+    {% for bar in chart.bars %}{% if bar.is_best %}<text class="best" x="{{ bar.middle }}%" y="16" text-anchor="middle">{{ bar.clicks|thousands }}</text>{% endif %}{% if bar.label %}<text x="{{ bar.left }}%" y="240">{{ bar.label }}</text>{% endif %}{% endfor %}
+  </svg>
+  <details class="opens"><summary class="link">Visa siffrorna</summary>
+    <div class="scroll"><table class="table days"><thead><tr><th class="left">Dag</th><th>Klick</th><th>Visningar</th></tr></thead><tbody>
+      {% for bar in chart.bars|reverse %}<tr><td class="left">{{ bar.text }}</td><td>{{ bar.clicks|thousands }}</td><td>{{ bar.views|thousands }}</td></tr>{% endfor %}
+    </tbody></table></div>
+  </details>
+  {% else %}
+  <p class="empty">Ingen har klickat sig hit från Google under perioden.</p>
+  {% endif %}
+</section>
+{% if searches or pages %}
+<div class="columns">
+  <section class="section">
+    <h2>Det folk söker på</h2>
+    {% if searches %}
+    <div class="scroll"><table class="table found" id="sokningar">
+      <thead><tr><th class="left">Sökning</th><th>Klick</th><th>Visningar</th><th>Plats</th></tr></thead>
+      <tbody>{% for row in searches %}<tr><td class="left"><b>{{ row.query }}</b></td><td>{{ row.clicks|thousands }}</td><td>{{ row.views|thousands }}</td><td>{{ row.place|decimal }}</td></tr>{% endfor %}</tbody>
+    </table></div>
+    {{ show_all("sokningar", searches|length) }}
+    {% endif %}
+    <p class="help">Plats 1 är överst i Google. De ovanligaste sökningarna visar Google inte, så raderna blir färre än klicken där uppe.</p>
+  </section>
+  <section class="section">
+    <h2>Sidorna de öppnar</h2>
+    <div class="scroll"><table class="table found">
+      <thead><tr><th class="left">Sida</th><th>Klick</th><th>Visningar</th><th>Plats</th></tr></thead>
+      <tbody>{% for row in pages %}<tr><td class="left"><span class="team-cell">{{ page_picture(row) }}{{ row.name }}</span></td><td>{{ row.clicks|thousands }}</td><td>{{ row.views|thousands }}</td><td>{{ row.place|decimal }}</td></tr>{% endfor %}</tbody>
+    </table></div>
+  </section>
+</div>
+{% endif %}
+{% if almost %}
+<section class="section">
+  <h2>Nästan på första sidan</h2>
+  <p class="lead">Många söker på det här och ser sajten, men för långt ner för att klicka. Här finns mest att vinna.</p>
+  <div class="scroll"><table class="table found">
+    <thead><tr><th class="left">Sökning</th><th class="left wide-only">Sidan som visas</th><th>Visningar</th><th>Plats</th></tr></thead>
+    <tbody>{% for row in almost %}<tr><td class="left"><b>{{ row.query }}</b><small class="small-only">{{ row.name }}</small></td><td class="left wide-only muted">{{ row.name }}</td><td>{{ row.views|thousands }}</td><td>{{ row.place|decimal }}</td></tr>{% endfor %}</tbody>
+  </table></div>
+</section>
+{% endif %}
+{% endif %}
+{% endblock %}

@@ -32,6 +32,7 @@ export const MORE: MenuItem[] = [
   { href: '/om', title: 'Så räknar vi' },
   { href: '/kontakt', title: 'Kontakt' },
   { href: '/kontakt', title: 'Annonsera' },
+  { href: '/personuppgifter', title: 'Personuppgifter' },
 ];
 
 /** Go back, or to the table if the page was opened directly from a link and there is nothing to go back to */

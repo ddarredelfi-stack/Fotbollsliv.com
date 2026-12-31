@@ -10,6 +10,7 @@ Sajten, iPhone, Android      frontend/  ──┐                              �
 Adminpanelen                 /admin     ──┼──>  backend/ (FastAPI)  ─────┼──>  MongoDB (det som ändrats, konton, historik)
 Vercels schema, var 10:e minut          ──┘                              ├──>  Wikipedia (resultat t.o.m. 2026, tips om nya namn), RSS (nyheter)
                                                                          ├──>  Buffer (inlägg till Instagram och X)
+                                                                         ├──>  Google (sökningar, besök, sidor som finns med)
                                                                          └──>  Expo Push (notiser till telefoner)
 ```
 
@@ -34,7 +35,8 @@ Vercels schema, var 10:e minut          ──┘                              �
 | `accounts.py`, `notifications.py` | Besökarnas konton och notiserna till telefoner |
 | `social.py`, `social_pictures.py` | Mallarna för inläggen till Instagram och X: texterna och bilderna |
 | `social_queue.py`, `buffer.py` | Kön med inlägg, det som behöver ett ja och kontakten med Buffer, som skickar dem |
-| `admin.py`, `admin_seasons.py`, `admin_teams.py`, `admin_clubs.py`, `admin_content.py`, `admin_social.py` | Adminpanelens sidor. Utseendet ligger i `templates/` och `static/` |
+| `google_api.py`, `google_numbers.py` | Frågorna till Google, och det som panelen visar om sökningar, besök och sidor |
+| `admin.py`, `admin_seasons.py`, `admin_teams.py`, `admin_clubs.py`, `admin_content.py`, `admin_social.py`, `admin_google.py` | Adminpanelens sidor. Utseendet ligger i `templates/` och `static/` |
 | `questions.py` | Det som automatiken frågar ägaren om |
 | `swedish.py` | Datum, tal och uppräkningar på svenska |
 | `config.py`, `database.py` | Miljövariablerna och databasen |
@@ -91,6 +93,7 @@ Besökare kan inte skapa konto förrän ägaren öppnar för det, under *Instäl
 | Automation | Förval | Vad den gör |
 | --- | --- | --- |
 | Tabeller och skytteliga | 05:30 | Hämtar resultaten och räknar om rankingen. Lägger upp en ny säsong när den börjar och låser den när den är slut. För 2027 saknas en källa |
+| Google | 06:10 | Frågar Google om sökningar, besök och vilka sidor som finns med. Säger till om en sida försvinner |
 | Nyheter | Varje halvtimme | Samlar artiklar och säger till om en källa har tystnat |
 | Notiser till följare | 09:00 | Berättar för den som följer ett lag att det har spelat |
 | Inlägg till Instagram och X | Var tionde minut | Planerar inläggen, frågar ägaren och skickar det som är dags |
@@ -143,6 +146,34 @@ Inget skickas förrän ägaren har valt vilka konton inläggen ska gå till. Så
    och `assets:write`.
 4. Spara den i Vercel som `BUFFER_API_KEY` och publicera en gång till.
 5. Öppna *Källor* i panelen, tryck på *Kontrollera igen* och välj konton. Sajten byter aldrig konto på egen hand.
+
+### Sökningar, besök och sidor i Google
+
+Under *Google* i panelen står vad folk söker på, hur sajten används och vilka av våra sidor som finns i Google. Det
+kommer från Search Console och Google Analytics, som är gratis. Panelen sparar sökningarna vecka för vecka, eftersom
+Google glömmer dem efter 16 månader.
+
+Så här kopplar du. Panelen visar samma steg, vilka som är klara och vad som är fel om något inte fungerar:
+
+1. Gör ett [servicekonto](https://console.cloud.google.com/iam-admin/serviceaccounts) hos Google och en nyckel till det, i
+   formatet JSON.
+2. Spara hela filen i Vercel som `GOOGLE_SERVICE_ACCOUNT_JSON` och publicera en gång till.
+3. Öppna *Google* i panelen. Där står kontots adress. Lägg till den i Search Console med behörigheten *Begränsad*, och i
+   Analytics med rollen *Läsbehörig*.
+4. Skriv in egendomens nummer från Analytics i panelen.
+
+Kontot kan bara läsa. Så länge sajten ligger på en testadress frågar panelen inte om sidorna, eftersom sökmotorerna inte
+får visa dem.
+
+Har besökaren sagt ja till kakor räknas också att den söker efter ett lag, filtrerar tabellen, öppnar ett lag, jämför
+två lag, börjar följa ett lag eller delar en sida. Sajten skickar det med `tellGoogle` i `frontend/lib/consent.ts`, och
+panelens namn på händelserna är `EVENTS` i `backend/google_numbers.py`. Ett test säger till om de inte stämmer överens.
+
+### Personuppgifter
+
+Sidan `/personuppgifter` berättar vad som sparas om besökarna, varför och hur länge. Texten ligger i
+`frontend/app/personuppgifter.tsx`. Ändra den när sajten börjar spara något nytt, eller när ett nytt företag får se
+uppgifterna. Den säger inget om notiserna än, och det måste den göra innan apparna släpps.
 
 ### Resultaten i `backend/data/`
 
@@ -222,6 +253,7 @@ Mallar finns i `backend/.env.example` och `frontend/.env.example`. Själva `.env
 | `CRON_SECRET` | backend | Hemlig nyckel för schemat som väcker automationerna. Vercel skickar med den av sig själv. Utan den körs inget |
 | `ADMIN_SETUP_CODE` | backend | Engångskod för att skapa ägarens konto. Minst 16 tecken. Kan tas bort när kontot finns |
 | `BUFFER_API_KEY` | backend | Nyckel från Buffer, som skickar [inläggen](#inläggen-till-instagram-och-x). Utan den planeras de, men inget skickas |
+| `GOOGLE_SERVICE_ACCOUNT_JSON` | backend | Nyckel till ett servicekonto hos Google, hela JSON-filen. Utan den visar panelen inget om [sökningar och besök](#sökningar-besök-och-sidor-i-google) |
 | `CORS_ORIGINS` | backend | Webbadresser som får anropa API:et från en annan domän. Förval: alla |
 | `SITE_URL` | backend | Sajtens adress, till `sitemap.xml` och `robots.txt`. Behövs inte på Vercel. I `docker-compose.yml` gäller den båda delarna |
 | `PORT` | båda Docker-bilderna | Porten. Förval: 8001 för backend, 80 för webben |
@@ -290,7 +322,8 @@ databas, så ladda ner en ibland, under *Inställningar* i panelen.
 
 `www.fotbollsliv.com` pekar fortfarande på den gamla sajten. När domänen ska flyttas lägger du till den i Vercel-projektet
 och ändrar A- och CNAME-posterna till värdena som Vercel visar. Rör inte MX- och TXT-posterna, de sköter e-posten.
-Publicera sedan en gång till, så att sidorna och delade länkar anger den nya adressen.
+Publicera sedan en gång till, så att sidorna och delade länkar anger den nya adressen. Från nästa morgon frågar panelen
+också Google om sidorna.
 
 ### Egen server
 
@@ -339,4 +372,5 @@ fullt. Gränsen heter `MAX_PHONES` i `backend/notifications.py`.
 Koden, tabellerna och driften är fria från Emergent. Två saker finns kvar där:
 
 1. **Domänens DNS**, som pekar på Emergents servrar tills domänen flyttas.
-2. **Gamla konton, blogginlägg och annonser.** Exportera det du vill behålla innan du stänger kontot där.
+2. **Gamla blogginlägg, konton och annonser**, som bara finns i databasen där. Hämta det du vill behålla innan du stänger
+   appen.

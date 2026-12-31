@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Platform, StyleSheet, Text, View } from 'react-native';
 import { ErrorState, Loading, Missing } from '../components/ErrorState';
 import { Icon } from '../components/Icon';
@@ -13,6 +13,7 @@ import { spokenPlace } from '../components/Teams';
 import { Heading, SectionTitle, Spoken } from '../components/Texts';
 import { Wall } from '../components/Wall';
 import { useApi } from '../lib/api';
+import { tellGoogle } from '../lib/consent';
 import { errorStatus } from '../lib/errors';
 import { divisionInText, inWords, number, places, points, signed } from '../lib/format';
 import { useChoice, useWhenReady } from '../lib/navigation';
@@ -30,6 +31,12 @@ export default function CompareScreen() {
   const [choosing, setChoosing] = useState<Side>();
   const isReady = !!useWhenReady(true);
   const { latest } = useSeason();
+
+  // The same two teams in the other order are not a new comparison
+  const [team1, team2] = first && second && first !== second ? [first, second].sort() : [];
+  useEffect(() => {
+    if (team1) tellGoogle('compare_teams', { team1, team2 });
+  }, [team1, team2]);
 
   // Until somebody has chosen there are two good teams from the same town, or else the first two in the table
   const { data: stats } = useApi<{ derby: Team[] }>('/stats');

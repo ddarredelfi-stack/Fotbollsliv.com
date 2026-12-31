@@ -1,0 +1,56 @@
+{# How somebody lets the panel in at Google. What to do is there until it is done. #}
+{% extends "page.html" %}
+{% from "macros.html" import status, field %}
+{% block under %}<p class="lead">{% if is_connected %}Allt är kopplat, så här behöver du inte göra något.{% else %}Här ser du vad folk söker på, hur sajten används och vilka sidor som finns i Google. Först behöver Google släppa in panelen. Det görs en gång.{% endif %}</p>{% endblock %}
+{% macro trouble(problem) %}
+{% if problem.text %}<p class="problem">{{ problem.text }}{% if problem.url %} <a href="{{ problem.url }}" target="_blank" rel="noopener">Slå på det hos Google</a>{% endif %}</p>{% endif %}
+{% endmacro %}
+{% block main %}
+{% if has_numbers %}<a class="link" href="/admin/google">Till siffrorna</a>{% endif %}
+<section class="section narrow">
+  <ol class="chain connect">
+    <li><div><b>Gör en nyckel hos Google</b> {{ status(steps.file.status) }}
+      {% if not steps.key.is_done %}
+      <p>Öppna sidan för servicekonton och välj projektet som du redan har där.</p>
+      <ol class="steps">
+        <li>Klicka på Create service account, skriv ett namn och klicka på Done.</li>
+        <li>Klicka på kontot i listan och välj fliken Keys.</li>
+        <li>Klicka på Add key, Create new key, JSON och Create. En fil laddas ner.</li>
+      </ol>
+      <a class="button light" href="https://console.cloud.google.com/iam-admin/serviceaccounts" target="_blank" rel="noopener">Öppna Google</a>
+      {% endif %}</div></li>
+    <li><div><b>Spara nyckeln i Vercel</b> {{ status(steps.key.status) }}
+      {% if not steps.key.is_done %}
+      <p>Ge den namnet GOOGLE_SERVICE_ACCOUNT_JSON och klistra in allt som står i filen. Säg till Claude när det är klart, så publiceras sajten en gång till. Skicka aldrig nyckeln i en chatt eller ett mejl.</p>
+      {{ trouble(problems.key) }}
+      <a class="button light" href="https://vercel.com/d?to=%2F%5Bteam%5D%2F%5Bproject%5D%2Fsettings%2Fenvironment-variables" target="_blank" rel="noopener">Öppna Vercel</a>
+      {% endif %}</div></li>
+    <li><div><b>Släpp in kontot i Search Console</b>{% if address %} {{ status(steps.search.status) }}{% endif %}
+      {% if not steps.search.is_done %}
+      <p>Öppna Inställningar, sedan Användare och behörigheter, och lägg till {{ "den här adressen" if address else "kontots adress" }}. Behörigheten Begränsad räcker.</p>
+      {% endif %}
+      {% if address %}
+      <p class="copy"><code>{{ address }}</code></p>
+      {{ trouble(problems.search) }}
+      {% if not steps.search.is_done %}<a class="button light" href="https://search.google.com/search-console/users" target="_blank" rel="noopener">Öppna Search Console</a>{% endif %}
+      {% else %}
+      <p>Adressen står här när nyckeln är sparad.</p>
+      {% endif %}</div></li>
+    <li><div><b>Släpp in kontot i Analytics</b>{% if address %} {{ status(steps.visits.status) }}{% endif %}
+      {% if not steps.visits.is_done %}
+      <p>Öppna Administratör, sedan Åtkomsthantering, och lägg till samma adress. Rollen Läsbehörig räcker. Skriv sedan in egendomens nummer här.</p>
+      {% endif %}
+      {% if address %}
+      {{ trouble(problems.visits) }}
+      {% if wrong_id %}<p class="problem">Sajten räknar besöken med {{ measured or "inget mät-id" }}, men egendomen har {{ wrong_id }}. {% if is_owner %}<a href="/admin/installningar#matning">Byt mät-id</a> eller skriv in en annan egendom.{% else %}Säg till ägaren.{% endif %}</p>{% endif %}
+      {% if not steps.visits.is_done %}<a class="button light" href="https://analytics.google.com/analytics/web/" target="_blank" rel="noopener">Öppna Analytics</a>{% endif %}
+      {% endif %}
+      {% if is_owner %}
+      <form method="post" action="/admin/google/koppla">{{ field("Egendomens nummer", "property", property_id, "Det står i egendomens inställningar i Analytics. Bara siffror.", inputmode="numeric", autocomplete="off", maxlength="40") }}
+        <div class="buttons"><button class="button" data-busy="Kontrollerar…">Spara och kontrollera</button></div></form>
+      {% else %}
+      <p>Bara ägaren kan skriva in egendomens nummer.</p>
+      {% endif %}</div></li>
+  </ol>
+</section>
+{% endblock %}

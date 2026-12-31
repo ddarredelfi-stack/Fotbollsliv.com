@@ -5,6 +5,7 @@ import {
 } from 'react-native';
 import { router, type Href } from 'expo-router';
 import { useApi } from '../lib/api';
+import { tellGoogle } from '../lib/consent';
 import { seriesName } from '../lib/format';
 import { teamPath, type Team } from '../lib/teams';
 import { colors, css, text } from '../lib/theme';
@@ -111,6 +112,7 @@ export function TeamSearch({
   const pick = (team: Team) => {
     write('');
     Keyboard.dismiss(); // On a phone it would be in front of what is shown now
+    tellGoogle('search', { search_term: team.team_name }); // The team, and never what somebody wrote
     if (onPick) onPick(team);
     else router.push(teamPath(team.team_id) as Href);
   };

@@ -442,3 +442,37 @@ if (weights) {
   preview.hidden = false;
   show();
 }
+
+// --- Google ---
+
+/** Point at something in "area" and read what it is in "line" */
+function readOut(area, each, line, textOf) {
+  if (!area || !line) return;
+  const show = (found) => {
+    $$(".on", area).forEach((other) => other.classList.remove("on"));
+    found?.classList.add("on");
+    line.replaceChildren(...(found ? textOf(found) : [line.dataset.first]));
+  };
+  const point = (event) => { const found = event.target.closest(each); if (found) show(found); };
+  area.addEventListener("pointerover", point);
+  area.addEventListener("pointerdown", point);
+  area.addEventListener("pointerleave", (event) => { if (event.pointerType === "mouse") show(null); });
+}
+
+readOut($(".chart"), "g[data-day]", $("#dag"), (day) => {
+  const [when, clicks] = day.dataset.day.split(": ");
+  return [`${when}: `, make("b", {}, clicks)];
+});
+readOut($(".hangers"), "i", $("#lag"), (team) => [make("b", {}, team.title), ` ${team.dataset.text}`]);
+
+// A long list shows its first ten until somebody asks for the rest
+$$("[data-more]").forEach((button) => {
+  const rest = $$(`#${button.dataset.more} :is(tbody > tr, li)`).slice(10);
+  if (!rest.length) return;
+  rest.forEach((row) => { row.hidden = true; });
+  button.parentElement.hidden = false;
+  button.addEventListener("click", () => {
+    rest.forEach((row) => { row.hidden = false; });
+    button.parentElement.hidden = true;
+  });
+});

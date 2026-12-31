@@ -73,6 +73,9 @@ const isReal = () => window.location.hostname.endsWith('fotbollsliv.com');
 
 type Tell = (...args: unknown[]) => void;
 
+/** How to tell Google something. It is not there until somebody has said yes. */
+let google: Tell | undefined;
+
 function load(address: string) {
   const script = document.createElement('script');
   script.async = true;
@@ -82,14 +85,14 @@ function load(address: string) {
 
 function startGoogle(id: string, browser: Record<string, unknown>) {
   browser[`ga-disable-${id}`] = false;
-  if (browser.dataLayer) return;
+  if (google) return;
   const layer: unknown[] = (browser.dataLayer = []);
   // Google reads the list of arguments itself, and not an array
-  const tell = function () {
+  google = function () {
     layer.push(arguments);
   } as Tell;
-  tell('js', new Date());
-  tell('config', id);
+  google('js', new Date());
+  google('config', id);
   load(`https://www.googletagmanager.com/gtag/js?id=${id}`);
 }
 
@@ -124,4 +127,12 @@ export function follow(consent?: Consent, measuring?: Measuring) {
       if (/^(_ga|_fbp|_fbc)/.test(name)) document.cookie = `${name}=; max-age=0; path=/; domain=.${domain}`;
     }
   }
+}
+
+/** What we count besides the pages. The admin panel has a name for each of them, in google_numbers.py. */
+type Happening = 'search' | 'filter_table' | 'select_content' | 'compare_teams' | 'follow_team' | 'share';
+
+/** Tells Google what somebody does on the site. Only for those who have said yes, so in the apps nothing happens. */
+export function tellGoogle(what: Happening, details: Record<string, string | undefined>) {
+  if (state === 'yes') google?.('event', what, details);
 }

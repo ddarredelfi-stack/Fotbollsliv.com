@@ -2,7 +2,7 @@ import { Slot, usePathname } from 'expo-router';
 import React, { useEffect, useLayoutEffect, useRef } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { useAuth } from '../lib/auth';
-import { askAgain, useConsent, useMeasuring } from '../lib/consent';
+import { askAgain, tellGoogle, useConsent, useMeasuring } from '../lib/consent';
 import { CHANNELS, MENU } from '../lib/navigation';
 import { colors, css, text } from '../lib/theme';
 import { Consent } from './Consent';
@@ -54,6 +54,15 @@ function useScrollPosition(path: string) {
   }, [path]);
 }
 
+/** Which teams people go to, whatever they press to get there. The first page of a visit is nothing that they have chosen
+ * here, and Google does not listen that early. */
+function useCountedTeams(path: string) {
+  useEffect(() => {
+    const [, kind, id] = path.split('/');
+    if (kind === 'lag') tellGoogle('select_content', { content_type: kind, content_id: id });
+  }, [path]);
+}
+
 /** Not needed when the owner has turned off the question */
 const COOKIES: [string, PressProps] = ['Kakor', { onPress: askAgain, testID: 'cookies-btn' }];
 
@@ -63,6 +72,7 @@ export function Frame() {
   const { user } = useAuth();
   const measuring = useMeasuring(useConsent());
   useScrollPosition(path);
+  useCountedTeams(path);
   const current = (href: string) => ({ 'aria-current': href === path ? 'page' : undefined });
   const account = user ? 'Ditt konto' : 'Logga in';
 
@@ -120,6 +130,7 @@ export function Frame() {
             title="Fotbollsliv"
             links={[
               ['Så räknar vi', { href: '/om' }], ['Kontakt', { href: '/kontakt' }], ['Annonsera', { href: '/kontakt' }],
+              ['Personuppgifter', { href: '/personuppgifter' }],
               ...(measuring?.ask === false ? [] : [COOKIES]), [account, { href: '/login' }],
             ]}
           />

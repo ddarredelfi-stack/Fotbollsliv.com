@@ -56,6 +56,7 @@ PAGES = [
     ("Team page", "/lag/aik", 200, lambda page: "AIK" in page),
     ("Page of a team that is newer than the build", "/lag/a-new-team", 200, lambda page: "page-data" in page),
     ("Page of a blog post", "/blogg/a-post", 200, lambda page: "page-data" in page),
+    ("Page about personal data, with the company behind the site", "/personuppgifter", 200, lambda page: "559162-9828" in page),
     ("Address from before", "/maratontabell", 200, lambda page: "FBK Karlstad" in page),
     ("Shirt without a team", "/shirts/empty.webp", 200, lambda picture: picture[8:12] == b"WEBP"),
     ("Unknown page", "/unknown-page", 404, lambda page: "page-data" in page),

@@ -1,0 +1,91 @@
+{# Which of our pages Google has, and what is missing #}
+{% extends "google.html" %}
+{% from "macros.html" import status, shirt %}
+{% from "google_macros.html" import page_picture, show_all %}
+{% block lead %}Google frågas varje morgon om alla sidor.{% if checked %} Senast {{ checked }}.{% endif %}{% endblock %}
+{% block content %}
+{% if gone %}
+<section class="waiting" id="saknas" aria-labelledby="borta">
+  <h2 id="borta">{{ in_words(gone|length)|capital }} {{ "sida" if gone|length == 1 else "sidor" }} har försvunnit</h2>
+  <p>Ser sidan rätt ut kan du be Google läsa den igen.</p>
+  <ul>
+    {% for page in gone %}
+    <li class="matter">
+      <div class="thumb">{{ page_picture(page) }}</div>
+      <div><h3>{{ page.name }}</h3><p>Försvann {{ page.gone_at|day }}. {{ page.text }}</p></div>
+      {% if page.link %}<div class="buttons"><a class="button white" href="{{ page.link }}" target="_blank" rel="noopener">Be Google läsa igen<span class="spoken">: {{ page.name }}</span></a></div>{% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+  <form class="buttons" method="post" action="/admin/google/sidor/sett"><button class="button outline">Jag har sett det</button></form>
+</section>
+{% endif %}
+{% if not checked %}
+<p class="empty">{% if is_live %}<b>Sidorna är inte kollade än</b>Google frågas om dem i morgon bitti.{% else %}<b>Sajten är inte flyttad än</b>Testsajten är stängd för Google. Sidorna kollas varje morgon när den ligger på fotbollsliv.com.{% endif %}</p>
+{% else %}
+<section class="section closet" aria-labelledby="finns">
+  <h2 id="finns">{{ found }} av {{ number(total, "sida", "sidor") }} finns i Google</h2>
+  <p class="readout" id="lag" aria-live="polite" data-first="Varje tröja är en lagsida. De bleka saknas i Google.">Varje tröja är en lagsida. De bleka saknas i Google.</p>
+  <div class="hangers">
+    {% for group in groups %}
+    {% set there = group.teams|selectattr("is_in")|list|length %}
+    <div class="hanger">
+      <h3>{{ group.name }} <span>{{ there }} av {{ group.teams|length }}</span></h3>
+      <div role="img" aria-label="{{ group.name }}: {{ there }} av {{ group.teams|length }} lagsidor finns i Google">{% for team in group.teams %}<i{% if not team.is_in %} class="out"{% endif %} title="{{ team.name }}" data-text="{{ team.text }}">{{ shirt(team.shirt) }}</i>{% endfor %}</div>
+    </div>
+    {% endfor %}
+  </div>
+</section>
+{% endif %}
+{% if weeks or waiting or rest or old or has_list %}
+<div class="columns">
+  {% if weeks or waiting or rest %}
+  <section class="section">
+    {% if weeks %}
+    <h2>Vecka för vecka</h2>
+    <svg class="chart weeks" width="100%" height="226" role="img" aria-label="Sidor i Google vecka för vecka: {% for each in weeks %}vecka {{ each.week }} {{ each.count }}{{ ", " if not loop.last }}{% endfor %}">
+      <svg y="26" width="100%" height="166">{% for each in weeks if each.count %}<rect class="bar" x="{{ each.x }}%" y="{{ each.y }}%" width="11.9%" height="{{ each.height }}%" rx="3"/>{% endfor %}</svg>
+      <line class="floor" x1="0" x2="100%" y1="193" y2="193"/>
+      {% for each in weeks %}<svg x="{{ each.middle }}%" y="26" width="1" height="166" overflow="visible"><text class="best" y="{{ each.y }}%" dy="-8" text-anchor="middle">{{ each.count }}</text></svg><text x="{{ each.middle }}%" y="216" text-anchor="middle">v. {{ each.week }}</text>{% endfor %}
+    </svg>
+    {% endif %}
+    {% if waiting %}
+    <h2>{{ in_words(waiting|length)|capital }} {{ "sida" if waiting|length == 1 else "sidor" }} väntar</h2>
+    <p class="help">Google har inte läst {{ "den" if waiting|length == 1 else "dem" }} än. Det kan ta från några dagar till några veckor, och du behöver inte göra något.</p>
+    <ul class="unread" id="vantar">{% for page in waiting %}<li>{{ page_picture(page) }}{{ page.name }}</li>{% endfor %}</ul>
+    {{ show_all("vantar", waiting|length) }}
+    {% endif %}
+    {% if rest %}
+    <h2>{{ in_words(rest|length)|capital }} {{ "sida" if rest|length == 1 else "sidor" }} är inte med</h2>
+    <ul class="rows" id="inte-med">
+      {% for page in rest %}<li class="row">{{ page_picture(page) }}<span class="text"><b>{{ page.name }}</b><small>{{ page.text }}</small></span>{% if page.link %}<a class="link" href="{{ page.link }}" target="_blank" rel="noopener">Se hos Google<span class="spoken">: {{ page.name }}</span></a>{% endif %}</li>{% endfor %}
+    </ul>
+    {{ show_all("inte-med", rest|length) }}
+    {% endif %}
+  </section>
+  {% endif %}
+  {% if old or has_list %}
+  <section class="section">
+    {% if old %}
+    <h2>Den gamla sajtens adresser</h2>
+    <p class="help">De här hittar folk fortfarande på Google.</p>
+    <ul class="rows old">
+      {% for address, clicks, goes in old %}<li class="row"><span class="text"><b>{{ address }}</b><small>{{ number(clicks, "klick", "klick") }}</small></span>{{ status(goes) }}</li>{% endfor %}
+    </ul>
+    {% endif %}
+    {% if has_list %}
+    <h2>Listan till Google</h2>
+    <p class="help">Sajten har en lista med alla sina sidor, som Google hämtar själv.</p>
+    <ul class="rows"><li class="row">
+      {% if not sitemap %}
+      <span class="text"><b>{{ number(total, "sida", "sidor") }}</b><small>Google hittar listan ändå. Lägger du till den i Search Console ser du här när den hämtades.</small></span><a class="link" href="https://search.google.com/search-console/sitemaps" target="_blank" rel="noopener">Lägg till</a>
+      {% else %}
+      <span class="text"><b>{{ number(sitemap.pages, "sida", "sidor") }}</b><small>{% if sitemap.fetched_at %}Hämtad {{ sitemap.fetched_at|when }}{% else %}Google har inte hämtat den än{% endif %}</small></span>{{ status((number(sitemap.problems, "fel", "fel"), "danger", "warning") if sitemap.problems else ("Inga fel", "ok", "check") if sitemap.fetched_at else ("Väntar", "warn", "clock")) }}
+      {% endif %}
+    </li></ul>
+    {% endif %}
+  </section>
+  {% endif %}
+</div>
+{% endif %}
+{% endblock %}

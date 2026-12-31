@@ -24,6 +24,7 @@ styra allt utan att röra koden.
 | Automation | Hur ofta | Vad den gör | Läge |
 | --- | --- | --- | --- |
 | Tabeller och skytteliga | Varje morgon | Hämtar resultaten, räknar om rankingen, lägger upp en ny säsong när den börjar och låser den när den är slut | Klar |
+| Google | Varje morgon | Frågar Google vad folk söker på, hur sajten används och vilka sidor som finns med. Säger till om en sida försvinner | Klar. Väntar på nyckeln |
 | Nyheter | Varje halvtimme | Samlar artiklar från sportmedierna och säger till om en källa tystnat | Klar |
 | Notiser | Varje förmiddag | Berättar för följare att deras lag har spelat | Klar |
 | Säkerhetskopia | Varje natt | Sparar allt innehåll, utom det som handlar om personer | Klar |
@@ -41,15 +42,15 @@ Varje steg börjar med ett förslag som ägaren säger ja till. Resultatet syns 
 ### 1. Motorn, panelen och databasen
 
 - [x] Automationerna i tabellen ovan, utom de två som är till senare
-- [x] Panelen på `/admin`, för dator och mobil: Översikt, Att göra, Godkänn, Tabeller, Lag och tröjor, Nyheter, Blogg,
-      Annonser, Automationer, Inlägg, Källor, Användare, Inställningar och Ändringslogg
+- [x] Panelen på `/admin`, för dator och mobil: Översikt, Att göra, Godkänn, Google, Tabeller, Lag och tröjor, Nyheter,
+      Blogg, Annonser, Automationer, Inlägg, Källor, Användare, Inställningar och Ändringslogg
 - [x] Inloggning med roller: ägare och redaktör
-- [ ] Ägaren slår på databasen (gratis, några klick i Vercel) och skapar sitt konto i panelen
+- [x] Ägaren har slagit på databasen och skapat sitt konto i panelen
 - [x] Resultaten från 2027 hämtas inte från Wikipedia. Tabellen för 2026 visas tills en ny källa är kopplad
 - [x] En gräns för hur många telefoner som kan anmälas till notiserna, så att ingen kan fylla databasen
 - [x] Klubbregistret. Varje lag har ett eget id, så att historik, följare och länkar följer med när det byter namn eller går
       ihop med ett annat. Automatiken frågar ägaren när ett lag är borta
-- [ ] Ägaren svarar på frågorna om IF Sylvia, IF Karlstad 2 och Umeå FC Akademi, när databasen är på
+- [ ] Ägaren svarar på den sista frågan om lagen från 2025, den om IF Sylvia
 - [ ] En källa för resultaten 2027 som vi har lov att använda
 
 ### 2. Det nya utseendet
@@ -68,15 +69,19 @@ Varje steg börjar med ett förslag som ägaren säger ja till. Resultatet syns 
 - [x] Färdiga sidor med mindre än hälften så mycket kod att ladda
 - [ ] Minst 90 av 100 i Googles test för mobil, mätt på den publicerade sajten
 - [x] En ruta för samtycke. Google Analytics börjar mäta först när besökaren har sagt ja
-- [ ] En text om personuppgifter
+- [x] Sidan om personuppgifter, med en länk längst ner på varje sida och i rutan för samtycke
+- [ ] Ägaren läser sidan om personuppgifter och säger vad som ska ändras
+- [x] Google i panelen: vad folk söker på, hur sajten används och vilka sidor som finns med
+- [ ] Ägaren gör en nyckel hos Google och släpper in panelen. Stegen står i panelen
+- [ ] Fler sidor som Google kan hitta: en för varje serie, varje län och de största derbyna
 
 ### 4. Öppna på fotbollsliv.com
 
-- [ ] Ägaren hämtar det som ska sparas från den gamla sajten
+- [ ] Ägaren hämtar blogginläggen från den gamla sajten. De finns bara i databasen där
+- [ ] Den gamla tjänsten sägs upp så snart inläggen är hämtade. Sajten där ligger redan nere
 - [x] Grenen är ihopslagen med `main`, så att varje ändring där publiceras av sig själv
 - [ ] Domänen pekas om. Bara webbadressen flyttas, mejlen ligger kvar där den är
-- [ ] Domänen läggs in i Google Search Console
-- [ ] Den gamla tjänsten sägs upp när allt har fungerat en vecka
+- [ ] Domänen läggs in i Google Search Console, med listan över sidorna
 
 ### 5. Inläggen
 
@@ -100,12 +105,13 @@ Varje steg börjar med ett förslag som ägaren säger ja till. Resultatet syns 
 
 ### 7. Alla tider och division 3–5
 
-- [ ] Division 3 och nedåt. Resultaten ägs av Svenska Fotbollförbundet, så det krävs ett avtal
+- [ ] Division 3 och nedåt. Det krävs ett avtal med Svenska Fotbollförbundet, eller lov från någon som samlar tabellerna
 - [ ] En flik där alla säsonger räknas ihop
 
 ### 8. Apparna
 
 - [ ] Samma kod blir appar för iPhone och Android
+- [ ] Sidan om personuppgifter berättar också vad notiserna sparar
 
 ### Senare
 

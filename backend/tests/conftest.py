@@ -5,28 +5,37 @@ touch the network.
 The database is an imitation of MongoDB in memory. To run the same tests against a real MongoDB:
     TEST_MONGO_URL=mongodb://localhost:27017 pytest
 """
+import base64
 import copy
 import json
 import os
+import time
 import uuid
+from collections import defaultdict
 from datetime import datetime, timedelta, timezone
+from urllib.parse import parse_qs, unquote
 
 # Before server is imported, so that a developer's own .env is never used in the tests
 os.environ.update(
     MONGO_URL="", MONGODB_URI="", DB_NAME="", CRON_SECRET="test-secret", ADMIN_SETUP_CODE="test-code", CORS_ORIGINS="",
-    BUFFER_API_KEY="",
+    BUFFER_API_KEY="", GOOGLE_SERVICE_ACCOUNT_JSON="",
 )
 
 import httpx
 import mongomock
 import pytest
 import time_machine
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import rsa
+from cryptography.hazmat.primitives.asymmetric.padding import PKCS1v15
 from fastapi.testclient import TestClient
 from pymongo import AsyncMongoClient, MongoClient
 
 import automation
 import buffer
 import content
+import google_api
+import google_numbers
 import import_season
 import news
 import season_change
@@ -70,6 +79,7 @@ class FakeNetwork(httpx.AsyncBaseTransport):
         self.uninstalled = set()  # Push tokens of phones that no longer have the app
         self.push_batches = []
         self.buffer = None  # Until somebody has connected Instagram and X
+        self.google = None  # and Google
 
     async def handle_async_request(self, request):
         if request.url.host == "exp.host":
@@ -90,6 +100,8 @@ class FakeNetwork(httpx.AsyncBaseTransport):
 
         if self.buffer and request.url.host in ("api.buffer.com", "uploads.buffer.com"):
             return await self.buffer.answer(request)
+        if self.google and request.url.host.endswith(".googleapis.com"):
+            return await self.google.answer(request)
 
         assert request.url.host in self.feeds, f"Unexpected request to {request.url}"
         self.feed_calls += 1
@@ -166,6 +178,106 @@ class FakeBuffer:
 
     def answer_account(self, variables):
         return {"data": {"account": {"organizations": [{"id": each} for each in self.organizations]}}}
+
+
+class FakeGoogle:
+    """Has the site in Search Console and in Analytics, and remembers what it is asked"""
+    ACCOUNT = "panelen@example.iam.gserviceaccount.com"
+    KEY = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+
+    def __init__(self):
+        self.sites = {"sc-domain:fotbollsliv.com": "siteRestrictedUser"}
+        self.searches = []  # (Date, what somebody looked for, address, clicks, views, place)
+        self.not_done = "2027-04-08"  # The first day that is still counted
+        self.not_done_is_called = "firstIncompleteDate"
+        self.sitemaps = []
+        self.pages = {}  # Address -> what is said about it. The others are in Google.
+        self.reports = {}  # (What makes a row of its own, the first day) -> rows. Without a day: for all of them.
+        self.streams = ["G-YF6Y4F8S4R"]
+        self.asked = []  # (Part, what)
+        self.problems = {}  # Part -> what it says instead: a response, an exception, or a function that gives one of them
+
+    @property
+    def file(self) -> dict:
+        """What Google gives to somebody who makes a key"""
+        pem = self.KEY.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
+                                     serialization.NoEncryption()).decode()
+        return {"type": "service_account", "private_key_id": "a1b2", "private_key": pem, "client_email": self.ACCOUNT}
+
+    async def answer(self, request):
+        path, body = unquote(request.url.path), await request.aread()
+        part = next(part for part, is_it in {
+            "token": path == "/token", "rows": path.endswith("/searchAnalytics/query"), "sitemaps": path.endswith("/sitemaps"),
+            "sites": path.endswith("/sites"), "page": path.endswith("index:inspect"),
+            "visits": path.endswith(":batchRunReports"), "streams": path.endswith("/dataStreams"),
+        }.items() if is_it)
+        what = json.loads(body) if body and part != "token" else body.decode()
+        self.asked.append((part, what))
+        if part != "token":
+            assert request.headers["authorization"] == "Bearer test-token"
+        problem = self.problems.get(part)
+        problem = problem(what) if callable(problem) else problem
+        if isinstance(problem, Exception):
+            raise problem
+        return problem or httpx.Response(200, json=getattr(self, f"answer_{part}")(what))
+
+    def count(self, part) -> int:
+        return sum(each == part for each, _ in self.asked)
+
+    def answer_token(self, what):
+        sent = {name: value for name, (value,) in parse_qs(what).items()}
+        assert sent["grant_type"] == "urn:ietf:params:oauth:grant-type:jwt-bearer"
+        signed, _, signature = sent["assertion"].rpartition(".")
+        about, who, signature = (base64.urlsafe_b64decode(each + "==") for each in (*signed.split("."), signature))
+        self.KEY.public_key().verify(signature, signed.encode(), PKCS1v15(), hashes.SHA256())
+        who = json.loads(who)
+        assert json.loads(about) == {"alg": "RS256", "typ": "JWT", "kid": "a1b2"}
+        assert (who["iss"], who["aud"]) == (self.ACCOUNT, "https://oauth2.googleapis.com/token")
+        assert who["iat"] <= time.time() < who["exp"] <= who["iat"] + 3600
+        assert all(scope.endswith(".readonly") for scope in who["scope"].split())
+        return {"access_token": "test-token", "expires_in": 3599, "token_type": "Bearer"}
+
+    def answer_sites(self, what):
+        return {"siteEntry": [{"siteUrl": url, "permissionLevel": level} for url, level in self.sites.items()]}
+
+    def answer_rows(self, what):
+        found = defaultdict(list)
+        for date, query, page, *numbers in self.searches:
+            if what["startDate"] <= date <= what["endDate"]:
+                found[tuple({"date": date, "query": query, "page": page}[by] for by in what["dimensions"])].append(numbers)
+        rows = [{"keys": list(keys), "clicks": float(sum(clicks for clicks, _, _ in each)),
+                 "impressions": float(sum(views for _, views, _ in each)), "ctr": 0,
+                 "position": sum(views * place for _, views, place in each) / sum(views for _, views, _ in each)}
+                for keys, each in found.items()]
+        rows.sort(key=(lambda row: row["keys"]) if what["dimensions"] == ["date"] else lambda row: -row["clicks"])
+        answer = {"rows": rows[:what.get("rowLimit", 1000)]} if rows else {}  # That is how it is when there are none
+        if what.get("dataState") == "all" and self.not_done and self.not_done <= what["endDate"]:
+            answer["metadata"] = {self.not_done_is_called: self.not_done}
+        return answer
+
+    def answer_sitemaps(self, what):
+        return {"sitemap": self.sitemaps} if self.sitemaps else {}
+
+    def answer_page(self, what):
+        address = what["inspectionUrl"]
+        found = {"verdict": "PASS", "coverageState": "Skickad och indexerad", "lastCrawlTime": "2027-04-01T08:00:00Z",
+                 "robotsTxtState": "ALLOWED", "indexingState": "INDEXING_ALLOWED", "pageFetchState": "SUCCESSFUL",
+                 "googleCanonical": address, "userCanonical": address} | self.pages.get(address, {})
+        return {"inspectionResult": {"inspectionResultLink": f"https://search.google.com/search-console/inspect?id={address}",
+                                     "indexStatusResult": found}}
+
+    def answer_visits(self, what):
+        def report(question):
+            by = question.get("dimensions", [{"name": ""}])[0]["name"]
+            rows = self.reports.get((by, question["dateRanges"][0]["startDate"]), self.reports.get(by, []))
+            return {"rows": [{"dimensionValues": [{"value": each} for each in row[:1 if by else 0]],
+                              "metricValues": [{"value": str(each)} for each in row[1 if by else 0:]]} for row in rows]}
+        assert len(what["requests"]) <= 5
+        return {"reports": [report(question) for question in what["requests"]]}
+
+    def answer_streams(self, what):
+        return {"dataStreams": [*({"type": "WEB_DATA_STREAM", "webStreamData": {"measurementId": each}} for each in self.streams),
+                                {"type": "ANDROID_APP_DATA_STREAM", "androidAppStreamData": {}}]}
 
 
 class AsyncCursor:
@@ -248,6 +360,17 @@ def fake_buffer(new_buffer, call, db):
     call(social_queue.check_accounts, db)
     call(social_queue.choose_accounts, db, {"instagram": "on-instagram", "x": "on-x"})
     return new_buffer
+
+
+@pytest.fixture
+def google(network, monkeypatch, call, db):
+    """Somebody has let the panel in, and the site is the one that people find in Google"""
+    network.google = FakeGoogle()
+    monkeypatch.setattr(google_api, "GOOGLE_SERVICE_ACCOUNT_JSON", json.dumps(network.google.file))
+    monkeypatch.setattr(google_numbers, "SITE_URL", "https://fotbollsliv.com")
+    call(db["settings"].update_one, {"_id": "site"}, {"$set": {"google_property": "123456789"}}, True)
+    call(content.refresh, db)
+    return network.google
 
 
 @pytest.fixture(autouse=True)

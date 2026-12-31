@@ -1,4 +1,4 @@
-import React, { memo, useState } from 'react';
+import React, { memo, useEffect, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { Chip, Chips, Switcher } from '../../components/Chips';
 import { ErrorState, Loading } from '../../components/ErrorState';
@@ -11,6 +11,7 @@ import { Cell, NameCell, Row, ShirtCell } from '../../components/Table';
 import { Change, hasChanges, LockerRoom, spokenPlace, TeamName } from '../../components/Teams';
 import { Intro, SectionTitle, Spoken, Title } from '../../components/Texts';
 import { useApi } from '../../lib/api';
+import { tellGoogle } from '../../lib/consent';
 import {
   aboutTheArrow, capital, countyName, divisionInText, divisionName, inWords, number, place, points, signed, whatTheyWaitFor,
 } from '../../lib/format';
@@ -31,6 +32,11 @@ export default function TableScreen() {
   const [county, setCounty] = useChoice('lan');
   const [view, setView] = useChoice('vy');
   const [column, setColumn] = useState<Column>('weighted');
+
+  useEffect(() => {
+    const season = chosen ? `${chosen}` : undefined;
+    if (season || division || county) tellGoogle('filter_table', { season, division, county });
+  }, [chosen, division, county]);
 
   // The first rows are in the page from the start, and the others come when it is on the screen
   const isReady = !!useWhenReady(true);

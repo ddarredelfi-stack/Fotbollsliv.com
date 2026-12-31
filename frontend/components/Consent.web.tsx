@@ -3,7 +3,7 @@ import { StyleSheet, Text, View } from 'react-native';
 import { answer, follow, useConsent, useMeasuring } from '../lib/consent';
 import { colors, css, text } from '../lib/theme';
 import { notify } from './Notice';
-import { Button } from './Press';
+import { Button, InlineLink } from './Press';
 import { Heading } from './Texts';
 
 /**
@@ -41,9 +41,10 @@ export function Consent() {
     >
       <Heading level={2} size={28}>Får vi räkna besöken?</Heading>
       <Text style={text(16, 400, colors.ink, 1.5)}>
-        Vi vill veta vilka lag och sidor som läses mest. Då sparas en kaka i din webbläsare.
+        Vi vill veta vad som läses och används mest. Då sparas kakor i din webbläsare.
         {measuring?.meta ? ' Meta får också veta att du har varit här, så att vi ser om våra annonser fungerar.' : ''} Säger
-        du nej fungerar sajten precis som vanligt.
+        du nej fungerar sajten precis som vanligt.{' '}
+        <InlineLink href="/personuppgifter">Så hanterar vi dina uppgifter</InlineLink>
       </Text>
       <View style={styles.buttons}>
         <Button title="Nej tack" onPress={() => say(false)} style={styles.button} testID="consent-no" />

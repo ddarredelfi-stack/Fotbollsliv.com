@@ -1,0 +1,57 @@
+{# What Google Analytics knows about the visits #}
+{% extends "google.html" %}
+{% from "google_macros.html" import big_numbers %}
+{% block lead %}Så används sajten. {{ period }} Bara de som har sagt ja till kakor räknas, så det riktiga antalet är högre.{% endblock %}
+{% block content %}
+{% if not is_connected %}
+<p class="empty"><b>Analytics är inte kopplat än</b>Då ser du hur många som besöker sajten och vad de gör där. <a href="/admin/google/koppla">Koppla Google</a></p>
+{% elif not figures %}
+<p class="empty"><b>Inga besök under perioden</b>Besöken räknas på fotbollsliv.com, och bara när besökaren har sagt ja till kakor.</p>
+{% else %}
+{{ big_numbers(figures) }}
+{% if read %}
+<section class="section">
+  <h2>Mest lästa lagen</h2>
+  <ol class="most-read">
+    {% for team, count in read %}
+    <li><a href="/admin/lag/{{ team.team_id }}"><img src="/api/shirts/small/{{ team.shirt }}" alt="" width="450" height="473" loading="lazy"><b>{{ team.team_name }}</b><small>{{ number(count, "visning", "visningar") }}</small></a></li>
+    {% endfor %}
+  </ol>
+</section>
+{% endif %}
+<div class="columns">
+  <section class="section">
+    <h2>Så hittar de hit</h2>
+    <ul class="bars">
+      {% for name, count, share in ways %}<li><span>{{ name }} <small>{{ number(count, "besök", "besök") }}</small></span><b>{{ share }} %</b><progress max="100" value="{{ share }}" aria-hidden="true"></progress></li>{% endfor %}
+    </ul>
+  </section>
+  <section class="section">
+    <h2>Det här gör de</h2>
+    {% if does %}
+    <ul class="rows counts">
+      {% for name, count in does %}<li class="row"><span class="text">{{ name }}</span><span><b>{{ count|thousands }}</b> {{ "gång" if count == 1 else "gånger" }}</span></li>{% endfor %}
+    </ul>
+    {% else %}
+    <p class="empty">Inget är räknat än.</p>
+    {% endif %}
+  </section>
+</div>
+<div class="columns">
+  <section class="section">
+    <h2>Telefon eller dator</h2>
+    <ul class="bars">
+      {% for name, count, share in screens %}<li><span>{{ name }}</span><b>{{ share }} %</b><progress max="100" value="{{ share }}" aria-hidden="true"></progress></li>{% endfor %}
+    </ul>
+  </section>
+  {% if counties %}
+  <section class="section">
+    <h2>Vanligaste länen</h2>
+    <ul class="rows counts">
+      {% for name, count in counties %}<li class="row"><span class="text">{{ name }}</span><span><b>{{ count|thousands }}</b> besök</span></li>{% endfor %}
+    </ul>
+  </section>
+  {% endif %}
+</div>
+{% endif %}
+{% endblock %}

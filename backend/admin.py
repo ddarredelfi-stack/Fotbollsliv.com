@@ -23,6 +23,7 @@ from jinja2 import Environment, FileSystemLoader, StrictUndefined
 
 import automation
 import content
+import google_numbers
 import news
 import notifications
 import season_change
@@ -55,7 +56,7 @@ HEADERS = {
 }
 
 MENU = [  # Name, address and icon. Only owners see the last group in full.
-    ("", [("Översikt", "/admin", "home"), ("Godkänn", "/admin/godkann", "check")]),
+    ("", [("Översikt", "/admin", "home"), ("Godkänn", "/admin/godkann", "check"), ("Google", "/admin/google", "search")]),
     ("Innehåll", [("Tabeller", "/admin/tabeller", "table"), ("Lag och tröjor", "/admin/lag", "shirt"),
                   ("Nyheter", "/admin/nyheter", "news"), ("Blogg", "/admin/blogg", "pen"),
                   ("Annonser", "/admin/annonser", "ad")]),
@@ -163,7 +164,7 @@ templates.filters.update(when=when, day=day_of, date=date_of, clock=clock, for_i
                          county=county_name, urldecode=unquote)
 # In the addresses of the files, so that the browser fetches them again when they have changed
 version = hashlib.sha256(b"".join(path.read_bytes() for path in sorted((ROOT_DIR / "static").iterdir())))
-templates.globals.update(number=number, ROLES=ROLES, VERSION=version.hexdigest()[:10],
+templates.globals.update(number=number, in_words=in_words, ROLES=ROLES, VERSION=version.hexdigest()[:10],
                          season_now=content.default_season)
 
 
@@ -231,6 +232,30 @@ def find_stop(settings: dict) -> List[Todo]:
     return []
 
 
+async def find_google_todos(db, state: dict) -> List[Todo]:
+    """Until it is connected, if it stops working, and when pages of ours are not there any more"""
+    todos, area, url = [], "Google", "/admin/google/koppla"
+    if state["on"] and not google_numbers.is_connected(state):
+        stopped = [problem["text"] for part, problem in state.get("closed", {}).items()
+                   if google_numbers.has_worked(state, part)]
+        if stopped:
+            todos.append(Todo("Google släpper inte in panelen", area, url, " ".join(stopped), "Till kopplingen"))
+        else:
+            todos.append(Todo("Google är inte kopplat än", area, url, "Då ser du vad folk söker på, hur sajten används "
+                              "och vilka sidor som finns i Google.", "Koppla"))
+    ids, used = state.get("measuring_ids"), content.current.measuring["google"]
+    if ids and used not in ids:
+        todos.append(Todo("Besöken räknas på fel ställe i Analytics", area, url,
+                          f"Sajten har {used or 'inget mät-id'}, men egendomen i panelen har {listed(ids)}."))
+    if gone := [google_numbers.about_page(page["_id"]) for page in await google_numbers.find_gone(db)]:
+        todos.append(Todo(
+            f"{capital(in_words(len(gone)))} {'sida' if len(gone) == 1 else 'sidor'} har försvunnit ur Google", area,
+            "/admin/google/sidor#saknas", f"{listed([page['name'] for page in gone], 5)} fanns där tidigare.",
+            shirt=gone[0]["shirt"],
+        ))
+    return todos
+
+
 async def find_todos(db) -> List[Todo]:
     settings, now = content.current.settings, now_utc()
     todos = find_stop(settings)
@@ -261,6 +286,8 @@ async def find_todos(db) -> List[Todo]:
         if source["name"] in sources and source["silent_since"] and now - source["silent_since"] > SILENT:
             todos.append(Todo(f"{source['name']} har inte svarat sedan {when(source['silent_since'])}", "Nyheter",
                               "/admin/nyheter", "Kontrollera adressen till flödet, eller stäng av källan."))
+
+    todos += await find_google_todos(db, states["google"])
 
     places = social_queue.list_accounts(states["inlagg"])
     problems = {place["name"]: place["account"]["problem"] for place in places if place["account"]}
@@ -451,8 +478,11 @@ async def create_owner(request: Request, code: str = Form("", max_length=200), n
 
 # --- The start page ---
 
-def lacks_source(job: automation.Job) -> bool:
-    return job.key == "tabeller" and automation.lacks_source()
+def what_is_missing(job: automation.Job, state: dict) -> str:
+    """Why an automation has nothing to do, if that is so"""
+    if job.key == "tabeller" and automation.lacks_source():
+        return "Saknar källa"
+    return "Inte kopplad än" if job.key == "google" and not google_numbers.is_connected(state) else ""
 
 
 def job_status(job: automation.Job, state: dict) -> tuple[str, str, str]:
@@ -468,8 +498,8 @@ def job_status(job: automation.Job, state: dict) -> tuple[str, str, str]:
         return "Fungerar inte", "danger", "warning"
     if state["failures"]:
         return "Försöker igen", "warn", "clock"
-    if lacks_source(job):
-        return "Saknar källa", "warn", "clock"
+    if missing := what_is_missing(job, state):
+        return missing, "warn", "clock"
     if not last:
         return "Inte körd än", "", "clock"
     if last["status"] == "waiting":
@@ -492,7 +522,7 @@ def how_it_runs(jobs: List[dict], stop: List[Todo]) -> str:
     if stop:
         return "Automatiken är stoppad." if content.current.settings.get("paused") else f"{stop[0].title}."
     going = [row for row in jobs
-             if row["state"]["on"] and row["state"]["failures"] <= RETRIES and not lacks_source(row["job"])]
+             if row["state"]["on"] and row["state"]["failures"] <= RETRIES and not what_is_missing(row["job"], row["state"])]
     if len(going) == len(jobs):
         return f"Alla {in_words(len(jobs))} automationer går."
     return f"{capital(in_words(len(going), 'en'))} av {in_words(len(jobs))} automationer går."
@@ -535,6 +565,7 @@ async def overview(panel: Panel = Depends(get_panel)):
             *[(name, count) for name, count in (("besökare med konto", accounts), ("telefoner med notiser", phones))
               if count],
         ],
+        google=await google_numbers.figures_for_overview(panel.db),
         changes=await panel.db["changes"].find({}).sort("at", -1).limit(6).to_list(),
     )
 

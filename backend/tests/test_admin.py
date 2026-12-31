@@ -14,6 +14,7 @@ import accounts
 import admin
 import admin_clubs
 import admin_content
+import admin_google
 import admin_seasons
 import admin_social
 import admin_teams
@@ -21,6 +22,7 @@ import automation
 import colors
 import content
 import database
+import google_numbers
 import notifications
 import register
 import season_change
@@ -90,6 +92,12 @@ def play_as(call, db, name, **changes):
     call(automation.save_season, db, {**results, "teams": teams}, "Automatiken", "ett test")
 
 
+@pytest.fixture(autouse=True)
+def connected_to_google(monkeypatch):
+    """So that it is nothing to do. How somebody does it is in test_google.py."""
+    monkeypatch.setattr(google_numbers, "is_connected", lambda state: True)
+
+
 @pytest.fixture
 def browser(api_client, db, clock, monkeypatch):
     """Browsers say where a form was sent from"""
@@ -135,7 +143,7 @@ def pages(router, method):
 
 ALL_PAGES = [(method, path, route) for method in ("GET", "POST")
              for router in (admin.router, admin_seasons.router, admin_teams.router, admin_clubs.router,
-                            admin_content.router, admin_social.router)
+                            admin_content.router, admin_social.router, admin_google.router)
              for path, route in pages(router, method)]
 
 
@@ -394,7 +402,7 @@ class TestTodo:
         assert todos() == []
         assert "Inget väntar på dig Resten sköter sig självt." in text(owner.get("/admin"))
         assert "Inget att göra" in owner.get("/admin/logg").text
-        assert "Alla sex automationer går." in text(owner.get("/admin"))
+        assert "Alla sju automationer går." in text(owner.get("/admin"))
 
     def test_the_schedule_has_stopped(self, owner, todos, clock, tick):
         clock.shift(timedelta(minutes=70))
@@ -421,7 +429,7 @@ class TestTodo:
         tick(minutes=30)
         assert todos() == [("/admin/automationer/nyheter", "Nyheter fungerar inte", "Automationer")]
         assert "Sedan i dag 06.00. Ingen av nyhetskällorna svarar." in text(owner.get("/admin"))
-        assert "Fem av sex automationer går." in text(owner.get("/admin"))
+        assert "Sex av sju automationer går." in text(owner.get("/admin"))
         assert "Ingen av nyhetskällorna svarar." in text(owner.get("/admin/automationer/nyheter"))
         network.feeds = working
         owner.post("/admin/automationer/nyheter/kor")
@@ -443,7 +451,7 @@ class TestTodo:
         page = text(owner.get("/admin"))
         assert f"Tabellen för {PLAYED_SEASON} visas så länge." in page
         assert re.search("Tabeller och skytteliga Nästa gång i morgon 05.30 Saknar källa", page)
-        assert "Fem av sex automationer går." in page
+        assert "Sex av sju automationer går." in page
         page = text(owner.get("/admin/kallor"))
         assert f"Wikipedia Avstängd Härifrån kom säsongen {PLAYED_SEASON}. Från {NEW_SEASON} hämtas inga resultat här." in page
         assert "Senaste godkända tabellen Sparad" in page  # Nobody has checked it today

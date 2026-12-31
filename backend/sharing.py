@@ -13,7 +13,7 @@ from content import get_entries
 
 WIDTH, HEIGHT = 1200, 630  # What Facebook, X, LinkedIn and Messages want
 MARGIN = 43
-PAGES = ["", "tabell", "skytteliga", "nyheter", "jamfor", "om", "kontakt"]
+PAGES = ["", "tabell", "skytteliga", "nyheter", "jamfor", "om", "kontakt", "personuppgifter"]
 
 router = APIRouter(dependencies=[Depends(content.fresh_content)])
 
@@ -99,14 +99,18 @@ def robots(request: Request):
     return Response(text, media_type="text/plain", headers={"Cache-Control": "public, max-age=3600, s-maxage=3600"})
 
 
-@router.get("/sitemap.xml", include_in_schema=False)
-def sitemap(request: Request):
-    """All pages. The ids of teams and posts have only letters, digits and dashes, so nothing needs escaping."""
+def every_page() -> List[str]:
+    """What the search engines should have, like "lag/umea-ff". The first page is ""."""
     teams = {team["team_id"]: None for season in sorted(content.shown_seasons(), reverse=True)
              for team in get_entries("teams", season)}
     posts = [post["_id"] for post in content.published_posts()]
-    pages = [*PAGES, *(["blogg"] if posts else []), *(f"blogg/{post}" for post in posts), *(f"lag/{team}" for team in teams)]
-    addresses = [f"{site_url(request)}/{page}" for page in pages]
+    return [*PAGES, *(["blogg"] if posts else []), *(f"blogg/{post}" for post in posts), *(f"lag/{team}" for team in teams)]
+
+
+@router.get("/sitemap.xml", include_in_schema=False)
+def sitemap(request: Request):
+    """The ids of teams and posts have only letters, digits and dashes, so nothing needs escaping"""
+    addresses = [f"{site_url(request)}/{page}" for page in every_page()]
     xml = '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
     xml += "".join(f"<url><loc>{address}</loc></url>\n" for address in addresses) + "</urlset>\n"
     return Response(xml, media_type="application/xml", headers={"Cache-Control": "public, max-age=3600, s-maxage=3600"})
