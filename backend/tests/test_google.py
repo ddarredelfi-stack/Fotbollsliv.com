@@ -362,6 +362,14 @@ class TestEveryMorning:
         code = [file.read_text("utf-8") for part in ("app", "components", "lib") for file in (site / part).rglob("*.ts*")]
         assert set(re.findall(r"tellGoogle\('(\w+)'", "\n".join(code))) == set(google_numbers.EVENTS)
 
+    def test_a_yes_is_only_for_counting(self):
+        """The page about personal data says that Google counts the visits, and nothing about ads"""
+        code = (Path(__file__).parents[2] / "frontend/lib/consent.ts").read_text("utf-8")
+        said_first = code[:code.index("google('config'")]
+        assert dict(re.findall(r"(\w+): '(granted|denied)'", said_first)) == {
+            "analytics_storage": "granted", "ad_storage": "denied", "ad_user_data": "denied",
+            "ad_personalization": "denied"}
+
     def test_every_page_once_a_day(self, run, google, clock):
         pages = len(sharing.every_page())
         run("google")

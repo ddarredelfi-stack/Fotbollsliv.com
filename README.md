@@ -169,6 +169,10 @@ Har besökaren sagt ja till kakor räknas också att den söker efter ett lag, f
 två lag, börjar följa ett lag eller delar en sida. Sajten skickar det med `tellGoogle` i `frontend/lib/consent.ts`, och
 panelens namn på händelserna är `EVENTS` i `backend/google_numbers.py`. Ett test säger till om de inte stämmer överens.
 
+Google får bara räkna besöken. Sajten säger nej till annonserna, även om de är påslagna i Analytics. En sak går bara att
+stänga av där, under *Datainsamling*: *Insamling av data som tillhandahålls av användaren*. Annars får Google en kod av
+e-postadressen för den som är inloggad.
+
 ### Personuppgifter
 
 Sidan `/personuppgifter` berättar vad som sparas om besökarna, varför och hur länge. Texten ligger i

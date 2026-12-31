@@ -92,6 +92,13 @@ function startGoogle(id: string, browser: Record<string, unknown>) {
     layer.push(arguments);
   } as Tell;
   google('js', new Date());
+  // The yes is for counting the visits. Without this Google tells its network for ads about them too.
+  google('consent', 'default', {
+    analytics_storage: 'granted',
+    ad_storage: 'denied',
+    ad_user_data: 'denied',
+    ad_personalization: 'denied',
+  });
   google('config', id);
   load(`https://www.googletagmanager.com/gtag/js?id=${id}`);
 }
