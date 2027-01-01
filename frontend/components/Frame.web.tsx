@@ -69,12 +69,13 @@ const COOKIES: [string, PressProps] = ['Kakor', { onPress: askAgain, testID: 'co
 /** What is around the pages on the site. The apps have Frame.tsx. */
 export function Frame() {
   const path = usePathname();
-  const { user } = useAuth();
+  const { user, canLogIn } = useAuth();
   const measuring = useMeasuring(useConsent());
   useScrollPosition(path);
   useCountedTeams(path);
   const current = (href: string) => ({ 'aria-current': href === path ? 'page' : undefined });
-  const account = user ? 'Ditt konto' : 'Logga in';
+  const account = user ? 'Ditt konto' : canLogIn && 'Logga in';
+  const toAccount: [string, PressProps][] = account ? [[account, { href: '/login' }]] : [];
 
   return (
     <>
@@ -100,10 +101,12 @@ export function Frame() {
             ))}
           </Later>
         </View>
-        <Press href="/login" style={[styles.account, css('account')]} {...current('/login')}>
-          <Icon name="person" size={25} color="currentColor" />
-          <Text style={[text(16, 650), css('account-text')]}>{account}</Text>
-        </Press>
+        {account && (
+          <Press href="/login" style={[styles.account, css('account')]} {...current('/login')}>
+            <Icon name="person" size={25} color="currentColor" />
+            <Text style={[text(16, 650), css('account-text')]}>{account}</Text>
+          </Press>
+        )}
       </View>
 
       <Slot />
@@ -131,7 +134,7 @@ export function Frame() {
             links={[
               ['Så räknar vi', { href: '/om' }], ['Kontakt', { href: '/kontakt' }], ['Annonsera', { href: '/kontakt' }],
               ['Personuppgifter', { href: '/personuppgifter' }],
-              ...(measuring?.ask === false ? [] : [COOKIES]), [account, { href: '/login' }],
+              ...(measuring?.ask === false ? [] : [COOKIES]), ...toAccount,
             ]}
           />
           <Links title="Följ oss" links={CHANNELS.map(({ title, href }): [string, PressProps] => [title, { href }])} />
@@ -171,12 +174,13 @@ const styles = StyleSheet.create({
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   logo: { minHeight: 44, justifyContent: 'center', alignSelf: 'center' },
   left: { alignSelf: 'flex-start' },
-  menuBox: { marginLeft: 'auto', marginRight: 12 },
+  menuBox: { marginLeft: 'auto' },
   menu: { flexDirection: 'row', gap: 2 },
   item: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 15, borderRadius: 22 },
   current: { backgroundColor: colors.ink },
   account: {
-    width: 48, height: 48, borderRadius: 24, flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
+    width: 48, height: 48, marginLeft: 12, borderRadius: 24, flexDirection: 'row', alignItems: 'center',
+    justifyContent: 'center',
   },
   footer: { marginTop: 56, paddingTop: 34, paddingHorizontal: 20, backgroundColor: colors.ink },
   about: { alignItems: 'flex-start' },

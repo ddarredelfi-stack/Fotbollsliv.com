@@ -86,7 +86,8 @@ behöver ingen göra någonting.
 Har ägaren glömt sitt lösenord sätter du en ny `ADMIN_SETUP_CODE`, publicerar och gör om steg 3 med samma e-post. En
 redaktör får ett nytt lösenord av ägaren, under *Användare*.
 
-Besökare kan inte skapa konto förrän ägaren öppnar för det, under *Inställningar*.
+Besökare kan inte skapa konto förrän ägaren öppnar för det, under *Inställningar*. Till dess visar sajten inte
+*Logga in*. Stänger ägaren igen kan de som redan har ett konto fortfarande logga in.
 
 ### Automationerna
 
@@ -162,8 +163,7 @@ Så här kopplar du. Panelen visar samma steg, vilka som är klara och vad som �
    Analytics med rollen *Läsbehörig*.
 4. Skriv in egendomens nummer från Analytics i panelen.
 
-Kontot kan bara läsa. Så länge sajten ligger på en testadress frågar panelen inte om sidorna, eftersom sökmotorerna inte
-får visa dem.
+Kontot kan bara läsa. På en testadress frågar panelen inte om sidorna, eftersom sökmotorerna inte får visa dem där.
 
 Har besökaren sagt ja till kakor räknas också att den söker efter ett lag, filtrerar tabellen, öppnar ett lag, jämför
 två lag, börjar följa ett lag eller delar en sida. Sajten skickar det med `tellGoogle` i `frontend/lib/consent.ts`, och
@@ -297,8 +297,8 @@ filer och backend blir en funktion i Stockholm.
 - **Publicera:** en push till `main` publicerar sajten.
 - **Förhandsvisa:** en push till en annan gren ger en egen adress, som bara medlemmar i Vercel-teamet kan öppna.
 
-Tills domänen flyttas ligger sajten på https://fotbollsliv.vercel.app. Den gamla koden finns kvar i historiken, till och
-med `550eb34`.
+Sajten ligger på https://fotbollsliv.com. Samma sajt svarar på https://fotbollsliv.vercel.app. Den gamla koden finns
+kvar i historiken, till och med `550eb34`.
 
 Adresser som slutar på `.vercel.app` ber sökmotorerna att hålla sig borta, och besöken där räknas inte. På den riktiga
 adressen börjar mätningen först när besökaren har sagt ja till kakor. Mät-id:n från Google och Meta, och om frågan ska
@@ -324,10 +324,13 @@ databas, så ladda ner en ibland, under *Inställningar* i panelen.
 
 ### Domänen
 
-`www.fotbollsliv.com` pekar fortfarande på den gamla sajten. När domänen ska flyttas lägger du till den i Vercel-projektet
-och ändrar A- och CNAME-posterna till värdena som Vercel visar. Rör inte MX- och TXT-posterna, de sköter e-posten.
-Publicera sedan en gång till, så att sidorna och delade länkar anger den nya adressen. Från nästa morgon frågar panelen
-också Google om sidorna.
+Domänen `fotbollsliv.com` sköts hos GoDaddy. Där pekar två A-poster för `@` på Vercel, med värdena som står under
+*Domains* i Vercel-projektet. `www.fotbollsliv.com` följer med genom sin CNAME-post, och Vercel skickar den vidare till
+`fotbollsliv.com`. Certifikatet förnyas av sig självt. Rör inte MX- och TXT-posterna, de sköter e-posten.
+
+`fotbollsliv.se` vidarebefordras till `fotbollsliv.com` hos GoDaddy. Lägg inte in den i Vercel.
+
+Byter sajten adress publicerar du en gång till, så att sidorna och delade länkar anger den nya.
 
 ### Egen server
 
@@ -373,8 +376,5 @@ fullt. Gränsen heter `MAX_PHONES` i `backend/notifications.py`.
 
 ## Kvar hos Emergent
 
-Koden, tabellerna och driften är fria från Emergent. Två saker finns kvar där:
-
-1. **Domänens DNS**, som pekar på Emergents servrar tills domänen flyttas.
-2. **Gamla blogginlägg, konton och annonser**, som bara finns i databasen där. Hämta det du vill behålla innan du stänger
-   appen.
+Koden, tabellerna, driften och domänen är fria från Emergent. Kvar där finns bara de gamla blogginläggen, kontona och
+annonserna, i databasen. Hämta det du vill behålla innan du stänger appen.

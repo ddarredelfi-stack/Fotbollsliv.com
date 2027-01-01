@@ -72,7 +72,7 @@ async def new_password(password: str) -> dict:
 @router.post("/auth/register")
 async def register(request: RegisterRequest, db=Depends(get_db)):
     await content.refresh(db)
-    if not content.current.settings.get("accounts_open"):  # Set in the admin panel
+    if not content.current.can_register:
         raise HTTPException(403, "Det går inte att skapa konto än")
     return {"user": public_user(await create_user(db, request.name, request.email, request.password))}
 

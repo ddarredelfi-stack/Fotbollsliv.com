@@ -19,9 +19,9 @@ const LONGEST_NAME = 40;
 const lastName = (name: string) => name.trim().split(/\s+/).pop();
 
 export default function LoginScreen() {
-  const { user, followed, login, register, logout } = useAuth();
+  const { user, followed, canRegister, login, register, logout } = useAuth();
   const [isNewChosen, setIsNew] = useChoice('nytt');
-  const isNew = !!isNewChosen;
+  const isNew = !!isNewChosen && canRegister;
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [name, setName] = useState('');
@@ -42,6 +42,10 @@ export default function LoginScreen() {
       </Page>
     );
   }
+
+  const why = canRegister
+    ? 'Med ett konto kommer dina lag med när du byter telefon eller dator.'
+    : 'Just nu går det inte att skapa nya konton. Du kan följa dina lag ändå, under Mitt lag.';
 
   const submit = async () => {
     if (!email || !password || (isNew && !name.trim())) return setProblem('Fyll i alla fält.');
@@ -78,11 +82,7 @@ export default function LoginScreen() {
         </Wall>
         <View style={[styles.form, css('login-form')]}>
           <Heading level={1} size={44} style={css('login-title')}>{isNew ? 'Nytt konto' : 'Logga in'}</Heading>
-          <Intro>
-            {isNew
-              ? 'Skriv ditt namn, så får du en egen tröja. Nummer 12 är publikens.'
-              : 'Med ett konto kommer dina lag med när du byter telefon eller dator.'}
-          </Intro>
+          <Intro>{isNew ? 'Skriv ditt namn, så får du en egen tröja. Nummer 12 är publikens.' : why}</Intro>
           {isNew && (
             <Field label="Namn" value={name} onChangeText={setName} autoComplete="name" maxLength={LONGEST_NAME} testID="name-input" />
           )}
@@ -114,16 +114,18 @@ export default function LoginScreen() {
               style={styles.grow}
               testID="submit-btn"
             />
-            <Button
-              title={isNew ? 'Jag har redan ett konto' : 'Nytt konto'}
-              kind="light"
-              onPress={() => {
-                setIsNew(isNew ? undefined : '1');
-                setProblem('');
-              }}
-              style={styles.grow}
-              testID={isNew ? 'login-tab' : 'register-tab'}
-            />
+            {canRegister && (
+              <Button
+                title={isNew ? 'Jag har redan ett konto' : 'Nytt konto'}
+                kind="light"
+                onPress={() => {
+                  setIsNew(isNew ? undefined : '1');
+                  setProblem('');
+                }}
+                style={styles.grow}
+                testID={isNew ? 'login-tab' : 'register-tab'}
+              />
+            )}
           </View>
         </View>
       </View>

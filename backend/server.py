@@ -159,9 +159,11 @@ async def get_measuring():
 
 @api_router.get("/seasons", dependencies=[Depends(cache_in_cdn)])
 async def get_seasons():
-    """"moved" has the teams that somebody can have begun to follow when they had another id"""
+    """Every page asks for this, so it also says what a visitor can do with an account. "moved" has the teams that
+    somebody can have begun to follow when they had another id."""
     return {"seasons": sorted(content.shown_seasons(), reverse=True), "default_season": default_season(),
-            "moved": content.current.register.moved()}
+            "moved": content.current.register.moved(), "can_log_in": content.current.can_log_in,
+            "can_register": content.current.can_register}
 
 
 @api_router.get("/divisions", dependencies=[Depends(cache_in_cdn)])

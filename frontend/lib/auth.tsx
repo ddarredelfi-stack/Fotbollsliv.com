@@ -11,6 +11,13 @@ interface User {
   followed_teams: string[];
 }
 
+/** A part of what the server answers about the seasons, which every page asks for */
+interface Seasons {
+  moved?: Record<string, string>;
+  can_log_in?: boolean;
+  can_register?: boolean;
+}
+
 interface AuthContextType {
   user: User | null;
   /** Do we know which teams the user follows? Not before we have asked, or when the server does not answer. */
@@ -18,6 +25,10 @@ interface AuthContextType {
   /** Somebody without an account can also follow teams. They are then only saved on this phone or computer. */
   followed: string[];
   follow: (teamId: string, on: boolean) => Promise<void>;
+  /** Visitors can have an account. Until then nothing on the site leads to the page where they log in. */
+  canLogIn: boolean;
+  /** They can also create one. The owner opens for that in the admin panel. */
+  canRegister: boolean;
   login: (email: string, password: string) => Promise<void>;
   register: (email: string, password: string, name: string) => Promise<void>;
   logout: () => Promise<void>;
@@ -40,7 +51,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   // What is saved is from when somebody began to follow the team. Since then the club can have changed its name, or gone
   // into another one. The server knows what it is now.
-  const moved = useApi<{ moved?: Record<string, string> }>('/seasons').data?.moved;
+  const seasons = useApi<Seasons>('/seasons').data;
+  const moved = seasons?.moved;
   const chosen = user?.followed_teams ?? savedTeams;
   const followed = useMemo(() => [...new Set(chosen.map((id) => moved?.[id] ?? id))], [chosen, moved]);
   const withTeam = (teams: string[], teamId: string, on: boolean) => [
@@ -124,6 +136,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         isKnown: !isLoading && (!!user || !token),
         followed,
         follow,
+        canLogIn: !!seasons?.can_log_in,
+        canRegister: !!seasons?.can_register,
         login,
         register,
         logout,

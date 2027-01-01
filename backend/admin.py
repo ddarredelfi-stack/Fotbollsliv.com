@@ -831,7 +831,7 @@ async def settings_page(panel: Panel = Depends(get_owner)):
         # What it takes to work out the ranking again in the browser
         table=[[team["short_name"], content.division_name(team["division"]), team["division"], team["points"],
                 team["goal_difference"], team["goals_for"], team["team_name"], team["shirt"]] for team in teams if team["rank"]],
-        accounts_open=content.current.settings.get("accounts_open", False), measuring=content.current.measuring,
+        accounts_open=content.current.can_register, measuring=content.current.measuring,
         backups=await panel.db["backups"].find({}, {"saved_at": 1}).sort("saved_at", -1).to_list(),
     )
 
@@ -873,7 +873,8 @@ async def open_accounts(state: str, panel: Panel = Depends(get_owner)):
     allow = is_on(state)
     await save_setting(panel, accounts_open=allow)
     await panel.log("Besökare kan skapa konto" if allow else "Besökare kan inte längre skapa konto")
-    return panel.go("/admin/installningar", "Nu kan besökare skapa konto." if allow
+    return panel.go("/admin/installningar",
+                    "Nu kan besökare skapa konto. Logga in syns på sajten inom några minuter." if allow
                     else "Nu kan ingen skapa konto. De som redan har ett kan logga in.")
 
 

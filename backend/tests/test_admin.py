@@ -1933,16 +1933,26 @@ class TestSettings:
         assert content.current.multipliers_for(NEW_SEASON) == content.MULTIPLIERS
 
     def test_accounts_for_visitors(self, owner, api_client):
-        """Nobody can create one until the owner opens for it"""
+        """Nobody can create one until the owner opens for it, and the site shows no way to log in until then."""
+        def site():
+            content._checked_at = 0.0
+            answer = api_client.get("/api/seasons").json()
+            return answer["can_log_in"], answer["can_register"]
+
         account = {"email": VISITOR, "password": PASSWORD, "name": "Vera"}
+        assert site() == (False, False)  # The owner has an account, but for the panel
         closed = api_client.post("/api/auth/register", json=account)
         assert (closed.status_code, closed.json()["detail"]) == (403, "Det går inte att skapa konto än")
         owner.post("/admin/installningar/konton/pa")
+        assert site() == (True, True)
         assert api_client.post("/api/auth/register", json=account).status_code == 200
 
         owner.post("/admin/installningar/konton/av")
+        assert site() == (True, False)
         assert api_client.post("/api/auth/register", json=account | {"email": "x@example.com"}).status_code == 403
         assert api_client.post("/api/auth/login", json=account).status_code == 200  # The ones who have one keep it
+        owner.post("/admin/anvandare/ta-bort", data={"email": VISITOR, "account": "true"})
+        assert site() == (False, False)
 
     def test_what_counts_the_visits(self, owner):
         """The site asks for this before it asks the visitor"""

@@ -24,7 +24,7 @@ styra allt utan att röra koden.
 | Automation | Hur ofta | Vad den gör | Läge |
 | --- | --- | --- | --- |
 | Tabeller och skytteliga | Varje morgon | Hämtar resultaten, räknar om rankingen, lägger upp en ny säsong när den börjar och låser den när den är slut | Klar |
-| Google | Varje morgon | Frågar Google vad folk söker på, hur sajten används och vilka sidor som finns med. Säger till om en sida försvinner | Klar. Väntar på nyckeln |
+| Google | Varje morgon | Frågar Google vad folk söker på, hur sajten används och vilka sidor som finns med. Säger till om en sida försvinner | Klar |
 | Nyheter | Varje halvtimme | Samlar artiklar från sportmedierna och säger till om en källa tystnat | Klar |
 | Notiser | Varje förmiddag | Berättar för följare att deras lag har spelat | Klar |
 | Säkerhetskopia | Varje natt | Sparar allt innehåll, utom det som handlar om personer | Klar |
@@ -37,7 +37,7 @@ Schemana är förval och ändras i panelen.
 
 ## Steg för steg
 
-Varje steg börjar med ett förslag som ägaren säger ja till. Resultatet syns på testsajten innan det går ut.
+Varje steg börjar med ett förslag som ägaren säger ja till, med bilder av hur det blir.
 
 ### 1. Motorn, panelen och databasen
 
@@ -60,7 +60,7 @@ Varje steg börjar med ett förslag som ägaren säger ja till. Resultatet syns 
 - [x] Alla sidor på sajten ombyggda, för mobil, surfplatta och dator
 - [x] Lagens färger, med källa. Fem lag saknar färger och har en grå tröja tills någon väljer dem i panelen
 - [x] Panelen i samma utseende
-- [ ] Ägaren går igenom testsajten och säger vad som ska ändras
+- [ ] Ägaren går igenom sajten och säger vad som ska ändras
 
 ### 3. Google, delning och samtycke
 
@@ -72,7 +72,7 @@ Varje steg börjar med ett förslag som ägaren säger ja till. Resultatet syns 
 - [x] Sidan om personuppgifter, med en länk längst ner på varje sida och i rutan för samtycke
 - [ ] Ägaren läser sidan om personuppgifter och säger vad som ska ändras
 - [x] Google i panelen: vad folk söker på, hur sajten används och vilka sidor som finns med
-- [ ] Ägaren gör en nyckel hos Google och släpper in panelen. Stegen står i panelen
+- [x] Ägaren har gjort en nyckel hos Google och släppt in panelen
 - [ ] Fler sidor som Google kan hitta: en för varje serie, varje län och de största derbyna
 
 ### 4. Öppna på fotbollsliv.com
@@ -80,8 +80,11 @@ Varje steg börjar med ett förslag som ägaren säger ja till. Resultatet syns 
 - [ ] Ägaren hämtar blogginläggen från den gamla sajten. De finns bara i databasen där
 - [ ] Den gamla tjänsten sägs upp så snart inläggen är hämtade. Sajten där ligger redan nere
 - [x] Grenen är ihopslagen med `main`, så att varje ändring där publiceras av sig själv
-- [ ] Domänen pekas om. Bara webbadressen flyttas, mejlen ligger kvar där den är
-- [ ] Domänen läggs in i Google Search Console, med listan över sidorna
+- [x] Domänen är flyttad. fotbollsliv.com visar den nya sajten, www.fotbollsliv.com och fotbollsliv.se leder dit, och
+      mejlen ligger kvar där den var
+- [x] Domänen finns i Google Search Console
+- [ ] Ägaren skickar in listan över sidorna i Google Search Console
+- [x] *Logga in* är dolt tills ägaren öppnar för besökarnas konton
 
 ### 5. Inläggen
 

@@ -30,7 +30,7 @@ const isWeb = Platform.OS === 'web';
 type MyTeam = Team & { season: number; start: Start | null };
 
 export default function MyTeamsScreen() {
-  const { user, followed, follow, logout } = useAuth();
+  const { user, followed, follow, canLogIn } = useAuth();
   const { latest } = useSeason();
   const today = useToday();
   const [isAdding, setIsAdding] = useState(false);
@@ -48,6 +48,15 @@ export default function MyTeamsScreen() {
       notify(errorMessage(problem));
     }
   };
+
+  // On the site the way to the account is at the top too, so those who are new there only see the search
+  const showsAccount = !!user || (canLogIn && (!isWeb || !!followed.length));
+  const aboutTheTeams = !!followed.length && (
+    <>
+      <Latest followed={followed} names={teams.map((team) => team.team_name)} isWide={!showsAccount} />
+      {canNotify && <Notifications />}
+    </>
+  );
 
   const newsAbout = (team: MyTeam) => {
     if (team.season !== latest) return `Säsongen ${team.season}`;
@@ -115,30 +124,7 @@ export default function MyTeamsScreen() {
         </>
       )}
 
-      {/* On the site the way to the account is at the top too, so those who are new there only see the search */}
-      {(!isWeb || !!followed.length || !!user) && (
-        <Columns isEven>
-          {!!followed.length && <Latest followed={followed} names={teams.map((team) => team.team_name)} />}
-          {canNotify && !!followed.length && <Notifications />}
-          <Part>
-            <SectionTitle
-              about={user
-                ? `Du är inloggad som ${user.name} (${user.email}).`
-                : 'Med ett konto kommer dina lag med när du byter telefon eller dator.'}
-            >
-              Ditt konto
-            </SectionTitle>
-            <View style={[styles.buttons, css('actions')]}>
-              {user ? <Button title="Logga ut" kind="light" onPress={logout} testID="logout-btn" /> : (
-                <>
-                  <Button title="Skapa konto" href="/login?nytt=1" style={styles.grow} testID="register-btn" />
-                  <Button title="Logga in" kind="light" href="/login" style={styles.grow} testID="login-btn" />
-                </>
-              )}
-            </View>
-          </Part>
-        </Columns>
-      )}
+      {showsAccount ? <Columns isEven>{aboutTheTeams}<Account /></Columns> : aboutTheTeams}
 
       {!isWeb && (
         <Part>
@@ -151,7 +137,7 @@ export default function MyTeamsScreen() {
 }
 
 /** What has been written about the teams, and what has happened to them since the last time somebody looked */
-function Latest({ followed, names }: { followed: string[]; names: string[] }) {
+function Latest({ followed, names, isWide }: { followed: string[]; names: string[]; isWide: boolean }) {
   const { data } = useApi<NewsAnswer>('/news');
   const [updates, setUpdates] = useState<string[]>([]);
   const [isWaiting, setIsWaiting] = useState(false);
@@ -171,7 +157,7 @@ function Latest({ followed, names }: { followed: string[]; names: string[] }) {
   return (
     <Part>
       <SectionTitle>Nytt om {followed.length > 1 ? 'dina lag' : 'ditt lag'}</SectionTitle>
-      {news.length ? <NewsList items={news} teams={data!.teams} testID="my-news" /> : (
+      {news.length ? <NewsList items={news} teams={data!.teams} isWide={isWide} testID="my-news" /> : (
         <Text style={[text(16, 400, colors.muted), styles.empty]}>
           {data ? `Inga nyheter om ${names.length === 1 ? names[0] : 'dina lag'} just nu.` : ' '}
         </Text>
@@ -186,6 +172,31 @@ function Latest({ followed, names }: { followed: string[]; names: string[] }) {
         style={styles.check}
         testID="check-updates-btn"
       />
+    </Part>
+  );
+}
+
+function Account() {
+  const { user, logout, canRegister } = useAuth();
+  return (
+    <Part>
+      <SectionTitle
+        about={user
+          ? `Du är inloggad som ${user.name} (${user.email}).`
+          : 'Med ett konto kommer dina lag med när du byter telefon eller dator.'}
+      >
+        Ditt konto
+      </SectionTitle>
+      <View style={[styles.buttons, css('actions')]}>
+        {user ? <Button title="Logga ut" kind="light" onPress={logout} testID="logout-btn" /> : (
+          <>
+            {canRegister && (
+              <Button title="Skapa konto" href="/login?nytt=1" style={styles.grow} testID="register-btn" />
+            )}
+            <Button title="Logga in" kind="light" href="/login" style={styles.grow} testID="login-btn" />
+          </>
+        )}
+      </View>
     </Part>
   );
 }

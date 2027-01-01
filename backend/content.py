@@ -225,6 +225,7 @@ class Content:
     settings: dict = field(default_factory=dict)
     week_ago: dict[int, dict] = field(default_factory=dict)  # Season -> the teams and their results seven days ago
     day: str = ""  # When that was. The next day there is something else to compare with.
+    can_log_in: bool = False  # A visitor can have an account, so the site shows the way there
     seasons: dict[int, dict] = field(init=False)  # Season -> teams and players with points and ranking
     started: List[int] = field(init=False)  # The seasons in which matches have been played
     register: Register = field(init=False)  # The clubs that have changed their names or gone into another one
@@ -299,6 +300,11 @@ class Content:
     def measuring(self) -> dict:
         return MEASURING | self.settings.get("measuring", {})
 
+    @property
+    def can_register(self) -> bool:
+        """The owner opens for accounts in the admin panel"""
+        return self.settings.get("accounts_open", False)
+
 
 files = Content(
     {int(path.stem): json.loads(path.read_text("utf-8")) for path in (DATA_DIR / "seasons").glob("*.json")}
@@ -311,9 +317,12 @@ async def refresh(db):
     """Read what has changed in the database, and once a day how the tables were a week ago"""
     global current
     settings, today = await db["settings"].find_one({"_id": "site"}) or {}, datetime.now(STOCKHOLM).date()
+    # Those who have an account keep it when the owner closes for new ones. Without a role it is not for the panel.
+    can_log_in = bool(settings.get("accounts_open")
+                      or await db["users"].find_one({"role": {"$exists": False}}, {"_id": 1}))
     is_same_day = current.day in ("", str(today))  # It is empty until something has been saved in the database
     if settings.get("content_version") == current.settings.get("content_version") and is_same_day:
-        current.settings = settings
+        current.settings, current.can_log_in = settings, can_log_in
         return
     seasons, posts, ads = [await db[name].find({}).to_list() for name in ("seasons", "posts", "ads")]
     results, week_ago = files.results | {doc["_id"]: doc for doc in seasons}, {}
@@ -322,7 +331,7 @@ async def refresh(db):
         older = {"_id": {"$gte": f"{season}:", "$lte": f"{season}:{today - A_WEEK}"}}  # See save_snapshot in automation.py
         if snapshot := await db["snapshots"].find_one(older, sort=[("_id", -1)]):
             week_ago[season] = as_it_was(data, snapshot["teams"], names)
-    current = Content(results, posts, ads, settings, week_ago, str(today))
+    current = Content(results, posts, ads, settings, week_ago, str(today), can_log_in)
 
 
 async def content_changed(db):
