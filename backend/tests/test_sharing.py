@@ -14,6 +14,7 @@ import cloth
 import clubs
 import colors
 import content
+import groups
 import sharing
 import shirts
 from admin_teams import PATTERNS
@@ -247,7 +248,7 @@ class TestSearchEngines:
 
         teams = {team["team_id"] for season in content.current.seasons for team in content.get_entries("teams", season)}
         assert sorted(pages()) == sorted(["", "tabell", "skytteliga", "nyheter", "jamfor", "om", "kontakt", "personuppgifter",
-                                          *(f"lag/{team_id}" for team_id in teams)])
+                                          *(f"lag/{team_id}" for team_id in teams), *groups.every_page()])
         assert all(re.fullmatch("[a-z0-9-]+", team_id) for team_id in teams)
         for post_id, draft in (("en-text-a1b2c3", False), ("ett-utkast-a1b2c3", True)):
             published = datetime(2026, 1, 1, tzinfo=timezone.utc)

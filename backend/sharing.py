@@ -5,8 +5,10 @@ from typing import List
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.responses import HTMLResponse
+from PIL import Image
 
 import content
+import groups
 import shirts
 from config import SITE_URL
 from content import get_entries
@@ -39,6 +41,10 @@ def card(team: dict, lines: List[str], text: str) -> Response:
     size = min(156, 528 / max(pictures.text_width(line, 1000, -0.02) / 1000 for line in lines))
     pictures.write_lines(image, MARGIN, HEIGHT - 114 - 0.9 * size * len(lines), lines, size, color)
     pictures.write(image, (MARGIN, HEIGHT - 52), text, 37, color, width=100, weight=700)
+    return as_jpeg(image)
+
+
+def as_jpeg(image: Image.Image) -> Response:
     data = io.BytesIO()
     image.save(data, "JPEG", quality=86, subsampling=0, optimize=True)
     headers = {"Cache-Control": "public, max-age=3600, s-maxage=3600, stale-while-revalidate=86400"}
@@ -63,6 +69,22 @@ def team_picture(team_id: str):
     if not team["rank"]:
         return card(team, lines, "Får sitt nummer efter första matchen")
     return card(team, lines, place_among(team["rank"], sum(bool(each["rank"]) for each in get_entries("teams", season))) + year)
+
+
+@router.get("/api/share/derby/{slug}.jpg", include_in_schema=False)
+def derby_picture(slug: str):
+    """Half of the picture for each team"""
+    import pictures  # Needs numpy, see shirts.py
+
+    page = groups.derby_page(slug)
+    if not page or "compare" in page:
+        raise HTTPException(404, "Derbyt finns inte")
+    image, half = Image.new("RGB", (WIDTH, HEIGHT)), WIDTH // 2
+    for i, team in enumerate(page["teams"]):
+        wall = pictures.wall((half, HEIGHT), team["wall"])
+        pictures.hang(wall, shirts.draw(team), left=40, top=44, width=520)
+        image.paste(wall, (i * half, 0))
+    return as_jpeg(image)
 
 
 def site_url(request: Request) -> str:
@@ -104,7 +126,8 @@ def every_page() -> List[str]:
     teams = {team["team_id"]: None for season in sorted(content.shown_seasons(), reverse=True)
              for team in get_entries("teams", season)}
     posts = [post["_id"] for post in content.published_posts()]
-    return [*PAGES, *(["blogg"] if posts else []), *(f"blogg/{post}" for post in posts), *(f"lag/{team}" for team in teams)]
+    return [*PAGES, *(["blogg"] if posts else []), *(f"blogg/{post}" for post in posts), *(f"lag/{team}" for team in teams),
+            *groups.every_page()]
 
 
 @router.get("/sitemap.xml", include_in_schema=False)

@@ -20,7 +20,7 @@ export function Row({ children, isHeader, testID }: { children: React.ReactNode;
 interface CellProps {
   children?: React.ReactNode;
   /** How wide it is, together with the class in lib/style.ts. "text" and "name" share what is left. */
-  column: 'shirt' | 'name' | 'text' | 'small' | 'matches' | 'goals' | 'results' | 'weighted' | 'change';
+  column: 'position' | 'shirt' | 'name' | 'text' | 'small' | 'matches' | 'goals' | 'results' | 'weighted' | 'change';
   isHeader?: boolean;
   /** On a phone too. There is only room for one number in each row there, and that is larger. */
   isShown?: boolean;
@@ -89,6 +89,7 @@ const styles = StyleSheet.create({
   },
   header: { minHeight: 48, paddingVertical: 2, borderBottomWidth: 2, borderBottomColor: colors.ink, backgroundColor: colors.white },
   cell: { textAlign: 'right' },
+  position: { width: 24 },
   shirt: { width: 50 },
   name: { flex: 1, minWidth: 0, textAlign: 'left' },
   text: { flex: 1, minWidth: 0, textAlign: 'left' },

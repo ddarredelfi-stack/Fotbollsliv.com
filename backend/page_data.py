@@ -17,6 +17,7 @@ os.environ["MONGO_URL"] = os.environ["MONGODB_URI"] = ""  # Only what is in the 
 from fastapi.testclient import TestClient  # noqa: E402
 
 import content  # noqa: E402
+import groups  # noqa: E402
 import server  # noqa: E402
 
 FILE = Path(__file__).parent.parent / "frontend" / "data" / "pages.json"
@@ -24,7 +25,7 @@ FILE = Path(__file__).parent.parent / "frontend" / "data" / "pages.json"
 # As the pages write them, see useApi in frontend/lib/api.ts
 ADDRESSES = [
     "/seasons", "/divisions", "/stats", "/marathon-table?per_page=10", "/marathon-table?per_page=50",
-    "/top-scorers", "/top-scorers?limit=7",
+    "/top-scorers", "/top-scorers?limit=7", "/derbies",
 ]
 
 
@@ -32,7 +33,11 @@ def answers() -> dict:
     teams = sorted({team["team_id"] for season in content.current.seasons for team in content.get_entries("teams", season)})
     client = TestClient(server.app)
     pages = {}
-    for address in [*ADDRESSES, *(f"/teams/{team_id}" for team_id in teams)]:
+    for address in [
+        *ADDRESSES, *(f"/teams/{team_id}" for team_id in teams), *(f"/series/{slug}" for slug in groups.series_pages()),
+        *(f"/counties/{slug}" for slug in groups.counties()),
+        *(f"/derbies/{derby['slug']}" for derby in groups.derbies_in(content.default_season())),
+    ]:
         answer = client.get(f"/api{address}")
         answer.raise_for_status()
         pages[address] = answer.json()

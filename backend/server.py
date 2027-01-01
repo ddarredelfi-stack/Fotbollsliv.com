@@ -22,6 +22,7 @@ import admin_seasons
 import admin_teams
 import automation
 import content
+import groups
 import news
 import notifications
 import season_change
@@ -392,7 +393,40 @@ async def get_team_page(team_id: str, season: Optional[int] = None):
         "ahead_of": {"division": highest, "teams": beaten[highest]} if highest else None,
         "history": year_by_year(team),
         "scorers": [player for player in get_entries("players", season) if player["team_id"] == team_id],
+        "pages": groups.pages_about(team, season),
     }
+
+
+@api_router.get("/series/{slug}", dependencies=[Depends(cache_in_cdn)])
+async def get_series_page(slug: str):
+    """Everything on the page of a series in one season"""
+    found = groups.find_series(slug)
+    if not found:
+        raise HTTPException(404, "Serien finns inte")
+    return groups.series_page(found)
+
+
+@api_router.get("/counties/{slug}", dependencies=[Depends(cache_in_cdn)])
+async def get_county_page(slug: str):
+    if slug not in groups.counties():
+        raise HTTPException(404, "Länet har ingen egen sida")
+    return groups.county_page(slug)
+
+
+@api_router.get("/derbies", dependencies=[Depends(cache_in_cdn)])
+async def get_derbies():
+    """All of them in the latest season, the ones with the best teams first"""
+    season = default_season()
+    return {"season": season, "derbies": groups.derbies_in(season)}
+
+
+@api_router.get("/derbies/{slug}", dependencies=[Depends(cache_in_cdn)])
+async def get_derby_page(slug: str):
+    """If the two teams are not in the same series any more there is only "compare", with their ids"""
+    page = groups.derby_page(slug)
+    if not page:
+        raise HTTPException(404, "Derbyt finns inte")
+    return page
 
 
 @api_router.get("/compare-teams", dependencies=[Depends(cache_in_cdn)])
@@ -405,7 +439,13 @@ async def compare_teams(team1: str = Query(...), team2: str = Query(...), season
     else:
         season = await season_param(season)
     entries = get_entries("teams", season)
-    return {"team1": find_team(entries, team1), "team2": find_team(entries, team2), "season": season}
+    one, other = find_team(entries, team1), find_team(entries, team2)
+    derby = groups.derby_address(one["team_id"], other["team_id"])
+    return {
+        "team1": one, "team2": other, "season": season,
+        # The page about the two of them, if there is one
+        "derby": derby if derby in [each["slug"] for each in groups.derbies_in(default_season())] else None,
+    }
 
 
 for router in (

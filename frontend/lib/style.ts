@@ -189,7 +189,7 @@ body{margin:0;overflow-x:clip;background:${colors.white};color:${colors.ink};fon
 #root .account-text{position:static;width:auto;height:auto;clip-path:none}
 #root .logo{height:40px!important}
 #root .footer{margin-top:104px;padding:56px 40px 52px}
-#root .footer-in{grid-template-columns:2fr 1fr 1fr 1fr;gap:48px}
+#root .footer-in{grid-template-columns:2fr 1fr 1fr 1fr 1fr;gap:40px}
 #root .footer-about{grid-column:auto}
 #root .footer-title{font-size:24px}
 #root .notice{bottom:32px}
@@ -319,6 +319,13 @@ body{margin:0;overflow-x:clip;background:${colors.white};color:${colors.ink};fon
 #root .duel-name{font-size:17px}
 #root .duel-bar{height:12px;bottom:18px}
 #root .meetings{display:grid;grid-template-columns:1fr 1fr;column-gap:48px}
+#root .even .meetings{display:block}
+#root .group-top{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:64px;align-items:center}
+#root .group-wall{height:480px}
+#root .group-shirt{width:410px;top:16px}
+#root .position-column{width:40px}
+#root .series .name-column{flex:1 1 30%}
+#root .derbies{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px}
 
 #root .question{display:grid;grid-template-columns:1fr 1fr;gap:60px;align-items:center}
 #root .question>.question-shirt{grid-area:1/2;margin-block:0}

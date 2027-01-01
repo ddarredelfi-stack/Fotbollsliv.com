@@ -41,8 +41,8 @@ server {
     rewrite "^/lag/(.+?)-(superettan|div[1-7]|division-[1-7])" /lag/$1 permanent;
 
     # A team that is newer than this build has no file of its own, and neither has a blog post
-    location ~ ^/lag/[^/]+$ {
-        try_files $uri $uri.html /lag/[slug].html;
+    location ~ ^/(lag|serie|lan|derby)/[^/]+$ {
+        try_files $uri $uri.html /$1/[slug].html;
         add_header Cache-Control no-cache;
     }
     location ~ ^/blogg/[^/]+$ {

@@ -1,7 +1,7 @@
 # Fotbollsliv
 
-Sajt och app för svensk herrfotboll: en gemensam super-maratontabell för alla divisioner, skytteliga, nyheter, lagsidor
-och lagjämförelse. Samma kod blir webbplats, iPhone-app och Android-app.
+Sajt och app för svensk herrfotboll: en gemensam super-maratontabell för alla divisioner, skytteliga, nyheter, lagjämförelse
+och sidor för lag, serier, län och derbyn. Samma kod blir webbplats, iPhone-app och Android-app.
 
 ## Arkitektur
 
@@ -23,6 +23,7 @@ Vercels schema, var 10:e minut          ──┘                              �
 | --- | --- |
 | `server.py` | Startar allt och svarar på det som sajten och apparna frågar efter |
 | `content.py` | Innehållet: läser `data/` och databasen och räknar fram rankingen |
+| `groups.py` | Sidorna för serier, län och derbyn, och deras adresser |
 | `automation.py` | Automationerna, deras schema, frågor till ägaren och ångra |
 | `import_season.py`, `news.py` | Hämtar en säsong från Wikipedia, till och med 2026, och nyheter från sportmedierna |
 | `season_change.py` | Säsongsbytet: när serierna börjar och slutar, vilken säsong sajten visar och låset |
@@ -69,6 +70,21 @@ sedan på Vercel. När laget får en ny plats eller nya färger får bilden en n
 | Inläggen till Instagram och X | Texterna i `backend/social.py` och bilderna i `backend/social_pictures.py` |
 | Typsnittet Mona Sans | `frontend/scripts/fonts.py` gör de små filer som sajten och apparna laddar |
 | Hur tung sajten är att ladda | `frontend/metro.config.js` |
+
+### Serier, län och derbyn
+
+Förutom en sida för varje lag har sajten en för varje serie och säsong, som `/serie/ettan-sodra`, en för varje län, som
+`/lan/skane`, och en för varje derby, som `/derby/aik-djurgardens-if`. Alla derbyn samlas på `/derbyn`. Sidorna räknas fram
+ur tabellerna och kommer med i `sitemap.xml` av sig själva.
+
+- **Ett derby** är två lag i samma serie med högst 15 km mellan sig. Avståndet heter `NEARBY` i `backend/content.py`.
+- **Ett län** får en sida när det har minst två lag.
+- **En serie** har adressen utan år för den senaste säsongen. När en ny börjar får den förra sitt år, som
+  `/serie/ettan-sodra-2026`.
+- **Division 2 Norrland** spelas i grupper, så den sidan visar inga platser i serien. Det står i `IN_GROUPS` i
+  `backend/groups.py`.
+
+Spelar två lag inte längre i samma serie leder derbyts adress till jämförelsen av dem.
 
 Var lagen finns på kartan kommer från Wikipedia och [GeoNames](https://www.geonames.org), med licensen CC BY 4.0.
 

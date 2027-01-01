@@ -17,6 +17,7 @@ from urllib.parse import unquote, urlsplit
 
 import content
 import google_api
+import groups
 import sharing
 from config import DOMAIN, SITE_URL
 from database import now_utc
@@ -39,8 +40,9 @@ NAMES = {  # The pages that are not about a team or in the blog, with an icon
     "": ("Startsidan", "home"), "tabell": ("Tabellen", "table"), "skytteliga": ("Skytteligan", "person"),
     "nyheter": ("Nyheterna", "news"), "jamfor": ("Jämför två lag", "people"), "om": ("Så räknar vi", "log"),
     "kontakt": ("Kontakt", "send"), "personuppgifter": ("Personuppgifter", "lock"), "blogg": ("Bloggen", "pen"),
-    "mitt-lag": ("Mitt lag", "shirt"), "login": ("Logga in", "person"),
+    "mitt-lag": ("Mitt lag", "shirt"), "login": ("Logga in", "person"), "derbyn": ("Alla derbyn", "people"),
 }
+GROUPS = {"serie": "table", "lan": "shirt", "derby": "people"}  # Icons for the pages in groups.py
 MOVED = {  # Addresses on the old site, and the page that they lead to. The rules are in vercel.json and app/team.tsx.
     "mer": "mitt-lag", "maratontabell": "tabell", "spelare": "skytteliga", "annonsera": "kontakt", "logga-in": "login",
     "registrera": "login", "team": "tabell",
@@ -67,6 +69,8 @@ def about_page(page: str) -> dict:
         return {"page": page, "name": found[1]["team_name"], "shirt": found[1]["shirt"], "icon": "shirt", "team_id": key}
     if kind == "blogg" and (post := next((post for post in content.published_posts() if post["_id"] == key), None)):
         name, icon = post["title"], "pen"
+    if found := groups.name_of_page(kind, key):
+        name, icon = found, GROUPS[kind]
     return {"page": page, "name": name, "shirt": None, "icon": icon, "team_id": None}
 
 

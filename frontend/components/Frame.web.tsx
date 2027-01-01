@@ -137,6 +137,12 @@ export function Frame() {
               ...(measuring?.ask === false ? [] : [COOKIES]), ...toAccount,
             ]}
           />
+          <Links
+            title="Upptäck"
+            links={[
+              ['Serierna', { href: '/serie/allsvenskan' }], ['Länen', { href: '/lan/stockholm' }], ['Derbyna', { href: '/derbyn' }],
+            ]}
+          />
           <Links title="Följ oss" links={CHANNELS.map(({ title, href }): [string, PressProps] => [title, { href }])} />
         </Later>
       </View>

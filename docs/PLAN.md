@@ -73,7 +73,7 @@ Varje steg börjar med ett förslag som ägaren säger ja till, med bilder av hu
 - [ ] Ägaren läser sidan om personuppgifter och säger vad som ska ändras
 - [x] Google i panelen: vad folk söker på, hur sajten används och vilka sidor som finns med
 - [x] Ägaren har gjort en nyckel hos Google och släppt in panelen
-- [ ] Fler sidor som Google kan hitta: en för varje serie, varje län och de största derbyna
+- [x] Fler sidor som Google kan hitta: en för varje serie och säsong, varje län och varje derby. Sajten har nu 295 sidor
 
 ### 4. Öppna på fotbollsliv.com
 
@@ -83,7 +83,7 @@ Varje steg börjar med ett förslag som ägaren säger ja till, med bilder av hu
 - [x] Domänen är flyttad. fotbollsliv.com visar den nya sajten, www.fotbollsliv.com och fotbollsliv.se leder dit, och
       mejlen ligger kvar där den var
 - [x] Domänen finns i Google Search Console
-- [ ] Ägaren skickar in listan över sidorna i Google Search Console
+- [x] Ägaren har skickat in listan över sidorna i Google Search Console
 - [x] *Logga in* är dolt tills ägaren öppnar för besökarnas konton
 
 ### 5. Inläggen

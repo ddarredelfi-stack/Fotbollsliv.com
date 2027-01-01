@@ -17,6 +17,7 @@ import automation
 import content
 import google_api
 import google_numbers
+import groups
 import sharing
 from conftest import NEW_SEASON, PLAYED_SEASON, FakeGoogle
 from test_admin import EDITOR, browser, form_on, known, log_in, owner, text, todos  # noqa: F401
@@ -608,7 +609,7 @@ class TestPanel:
         assert "Allsvenskan 15 av 16" in words and "Ettan 32 av 32" in words and "Senast 2025 " in words
         assert '<i class="out" title="AIK" data-text="väntar på att Google ska läsa sidan">' in page.text
         assert page.text.count('<i class="out"') == 1
-        assert page.text.count('data-text="finns i Google"') == pages - len(sharing.PAGES) - 1
+        assert page.text.count('data-text="finns i Google"') == pages - len(sharing.PAGES) - len(groups.every_page()) - 1
         assert "En sida väntar" in words and "En sida är inte med" in words
         assert "Så räknar vi Google har läst sidan men valt att inte ha med den just nu." in words
         assert "/lag/kosta-if-div4 9 klick Laget har ingen sida än" in words

@@ -67,6 +67,11 @@ export function seriesName({ division, league_group }: Pick<Team, 'division' | '
   return division === 'Division 2' ? `${division} ${league_group}` : league_group;
 }
 
+/** "division 2 Norrland" in the middle of a sentence */
+export function seriesInText(name: string): string {
+  return name.replace(/^Division/, 'division');
+}
+
 // The others have a name of their own, like Skåne
 const COUNTIES: Record<string, string> = {
   Jönköping: 'Jönköpings län', Kalmar: 'Kalmar län', Stockholm: 'Stockholms län', Uppsala: 'Uppsala län', Örebro: 'Örebro län',

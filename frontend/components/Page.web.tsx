@@ -14,6 +14,8 @@ export interface PageProps {
   image?: string;
   /** Keep the page out of the search engines */
   isHidden?: boolean;
+  /** The address that the search engines should have, when the same page has more than one: "/derby/aik-djurgardens-if" */
+  address?: string;
   /** What the page is about, in the words of schema.org */
   facts?: object;
   /** All the way out to the edges, for a page that begins with a wall. The rest of it is in an Inner, see Layout.tsx. */
@@ -26,10 +28,10 @@ export interface PageProps {
 }
 
 /** A page on the site. The menus around it are in Frame.web.tsx. */
-export function Page({ title, description, image = '/api/share.jpg', isHidden, facts, isFull, isStill, children }: PageProps) {
+export function Page({ title, description, image = '/api/share.jpg', isHidden, address, facts, isFull, isStill, children }: PageProps) {
   const path = usePathname();
   // The page for "[slug]" does not have an address of its own until somebody has opened it
-  const url = !isHidden && !path.includes('[') && SITE_URL && SITE_URL + path;
+  const url = !isHidden && !path.includes('[') && SITE_URL && SITE_URL + (address ?? path);
   useEndOfFirstPage();
   return (
     <>

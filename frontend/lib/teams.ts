@@ -86,6 +86,17 @@ export interface Player {
   weighted_goals: number;
 }
 
+/** Two teams that are close to each other and play in the same series. The best one is first. */
+export interface Derby {
+  /** The end of the address of its page: "aik-djurgardens-if" */
+  slug: string;
+  teams: [TeamShirt, TeamShirt];
+  series: string;
+  county: string;
+  /** In kilometres. 0 if they are from the same town. */
+  distance: number;
+}
+
 /** The page of a team always shows its latest season */
 export function teamPath(teamId: string): string {
   return `/lag/${encodeURIComponent(teamId)}`;

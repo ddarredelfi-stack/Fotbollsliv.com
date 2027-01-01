@@ -2,6 +2,7 @@ import { router, useLocalSearchParams, type Href } from 'expo-router';
 import React, { useEffect, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { ErrorState, Loading, Missing } from '../../components/ErrorState';
+import { Ways, type Way } from '../../components/Groups';
 import { Icon } from '../../components/Icon';
 import { Later } from '../../components/Later';
 import { Inner, Part } from '../../components/Layout';
@@ -16,7 +17,7 @@ import { Sum } from '../../components/Sum';
 import { TeamList } from '../../components/Teams';
 import { SectionTitle, Title } from '../../components/Texts';
 import { Wall } from '../../components/Wall';
-import { address, useApi } from '../../lib/api';
+import { useApi } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { SITE_URL } from '../../lib/config';
 import { errorMessage, errorStatus } from '../../lib/errors';
@@ -63,6 +64,12 @@ interface TeamPage {
   ahead_of: { division: string; teams: number } | null;
   history: Year[];
   scorers: Player[];
+  /** Where to read more. No series if its season has not begun, and no county if this is the only team in it. */
+  pages: {
+    series: { name: string; slug: string } | null;
+    county: string | null;
+    derbies: { slug: string; names: [string, string] }[];
+  };
   /** What it has been called before, with the last season that it was. Most teams have nothing of this. */
   former?: { name: string; until: number }[];
   /** What it is called now, if that is something else than in its latest season */
@@ -113,6 +120,7 @@ export default function TeamScreen() {
 
   const {
     team, season, total, waiting, is_over: isOver, start, arena, neighbours, county, nearby, ahead_of: ahead, history, scorers, merged,
+    pages,
   } = data;
   const isLatest = season === latest;
   const isNumbered = hasNumber(team);
@@ -255,15 +263,26 @@ export default function TeamScreen() {
               <Part>
                 <SectionTitle>Lagen runt hörnet</SectionTitle>
                 <TeamList teams={nearby} detail={distance} testID="nearby" />
-                {isLatest && county && county.total > 1 && (
+                {isLatest && county && pages.county && (
                   <Button
                     title={`Alla ${county.total} lag i ${countyName(team.county)}`}
                     kind="light"
-                    href={address('/tabell', { lan: team.county })}
+                    href={`/lan/${pages.county}`}
                     style={styles.more}
                     testID="county"
                   />
                 )}
+              </Part>
+            )}
+
+            {pages.series && (
+              <Part>
+                <SectionTitle>{pages.derbies.length ? 'Serien och derbyna' : 'Serien'}</SectionTitle>
+                <Ways ways={[
+                  [`/serie/${pages.series.slug}`, pages.series.name],
+                  ...pages.derbies.map(({ slug: derby, names }): Way => [`/derby/${derby}`, names.join(' mot ')]),
+                ]}
+                />
               </Part>
             )}
           </Later>
